@@ -226,7 +226,11 @@ public sealed class McpClientService : IAsyncDisposable
                 var rawName = toolElement.GetProperty("name").GetString() ?? "";
                 var description = toolElement.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                 var schema = toolElement.TryGetProperty("inputSchema", out var s) && s.ValueKind == JsonValueKind.Object ? s.Clone() : JsonSchema.Object().ToJson();
-                var definition = new McpToolDefinition(_config.Name, rawName, description ?? $"MCP tool {rawName} on server {_config.Name}", schema, CallToolAsync);
+                var readOnly = toolElement.TryGetProperty("annotations", out var ann)
+                    && ann.ValueKind == JsonValueKind.Object
+                    && ann.TryGetProperty("readOnlyHint", out var ro)
+                    && ro.ValueKind == JsonValueKind.True;
+                var definition = new McpToolDefinition(_config.Name, rawName, description ?? $"MCP tool {rawName} on server {_config.Name}", schema, CallToolAsync, readOnly);
                 _registrations.Add(_tools.Register(definition));
             }
             foreach (var registration in old) registration.Dispose();
@@ -333,7 +337,8 @@ public sealed class McpToolDefinition(
     string rawName,
     string description,
     JsonElement inputSchema,
-    Func<string, JsonElement, Task<string>> call) : ToolDefinition
+    Func<string, JsonElement, Task<string>> call,
+    bool readOnly = false) : ToolDefinition
 {
     public override string Name => $"mcp__{server}__{rawName}";
 
@@ -342,6 +347,10 @@ public sealed class McpToolDefinition(
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Raw(inputSchema);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.String("The tool's text content.");
+
+    public override bool DeferLoading => true;
+
+    public override bool IsConcurrencySafe(JsonElement args) => readOnly;
 
     public override async Task<JsonElement> Execute(JsonElement args, ToolRunContext exec)
     {

@@ -74,6 +74,11 @@ public class HeadlessRunnerTests : BootstrapperTestBase
         Assert.Contains("scripted run completed", envelope.GetProperty("response").GetString());
         Assert.True(File.Exists(Path.Combine(Home, "sessions.db"))); // sqlite default persists the session
         Assert.True(Directory.Exists(Path.Combine(Home, "spills"))); // the full composition booted
+        // Headless CLI runs have no interactive human prompt: interactive-only tools must stay off the wire.
+        Assert.NotNull(server.LastRequestBody);
+        Assert.DoesNotContain("\"ask_user_question\"", server.LastRequestBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"exit_plan_mode\"", server.LastRequestBody, StringComparison.Ordinal);
+        Assert.Contains("\"bash\"", server.LastRequestBody, StringComparison.Ordinal);
     }
 
     [Fact]

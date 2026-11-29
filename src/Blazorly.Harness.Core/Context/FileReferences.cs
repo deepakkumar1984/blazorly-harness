@@ -195,7 +195,7 @@ public static class FileReferences
         if (LooksBinary(buffer, Math.Min(read, SniffBytes)))
         {
             attached.Add(new FileReferenceAttachment(token, path, "binary", "binary files are not attached as text"));
-            blocks.Add(new TextBlock($"\n@{token}: binary file ({info.Length} bytes) — not attached; use the read_image or bash tool instead"));
+            blocks.Add(new TextBlock($"\n@{token}: binary file ({info.Length} bytes) — not attached; use the read or bash tool instead"));
             return;
         }
         var truncated = read > MaxTextBytes;

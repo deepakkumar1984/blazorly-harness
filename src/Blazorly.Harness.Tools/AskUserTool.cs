@@ -30,8 +30,7 @@ public sealed class AskUserTool(HarnessContext ctx) : ToolDefinition<AskUserArgs
     public override string Name => "ask_user_question";
 
     public override string Description =>
-        "Ask the user a concise question when you need confirmation, a choice, or missing information "
-        + "before proceeding. Send one or more questions, each with a stable id that will be echoed in the answer.";
+        "Ask the user concise questions when a choice, confirmation, or missing info is needed before proceeding.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -42,24 +41,24 @@ public sealed class AskUserTool(HarnessContext ctx) : ToolDefinition<AskUserArgs
                 AdditionalProperties = true,
                 Properties = new Dictionary<string, JsonSchema.Schema>
                 {
-                    ["id"] = JsonSchema.String("Stable id for this question; echoed in the answer."),
-                    ["question"] = JsonSchema.String("The specific question to ask the user."),
-                    ["header"] = JsonSchema.String("Optional short heading for the question, such as \"Confirm\" or \"Choose Mode\"."),
+                    ["id"] = JsonSchema.String("Stable id echoed in the answer."),
+                    ["question"] = JsonSchema.String("Question text."),
+                    ["header"] = JsonSchema.String("Short heading."),
                     ["options"] = JsonSchema.Array(new JsonSchema.Schema
                     {
                         Type = "object",
                         AdditionalProperties = true,
                         Properties = new Dictionary<string, JsonSchema.Schema>
                         {
-                            ["label"] = JsonSchema.String("Short user-facing option label."),
-                            ["description"] = JsonSchema.String("One sentence explaining the tradeoff or impact."),
+                            ["label"] = JsonSchema.String("Option label (put recommended first with '(Recommended)')."),
+                            ["description"] = JsonSchema.String("Brief tradeoff."),
                         },
                         Required = ["label"],
-                    }, "Optional choices to show the user. If you recommend one, put it first and append \"(Recommended)\" to that label."),
-                    ["multi_select"] = JsonSchema.Boolean("Whether the user may select more than one option. Defaults to false."),
+                    }),
+                    ["multi_select"] = JsonSchema.Boolean("Allow multiple choices (default false)."),
                 },
                 Required = ["id", "question"],
-            }, "Questions to ask the user before continuing."),
+            }),
         },
         required: ["questions"]);
 

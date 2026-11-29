@@ -39,7 +39,7 @@ public class TeamTests
         var lead = harness.CreateAgent();
         leadId = lead.Id;
 
-        var result = await harness.Tools.Execute(Input(lead, "spawn_teammate", new { label = "researcher" }));
+        var result = await harness.Tools.Execute(Input(lead, "team", new { action = "spawn", label = "researcher" }));
         Assert.False(result.IsError);
 
         var member = Assert.Single(TeamService.Roster(lead.Session));
@@ -251,8 +251,8 @@ public class TeamTests
         var lead = harness.CreateAgent();
 
         var spawn = await service.SpawnTeammateAsync(lead, "scout");
-        var result = await harness.Tools.Execute(Input(lead, "send_message",
-            new { to_session_id = spawn.SessionId, body = "FIND-THE-ANSWER and report back" }));
+        var result = await harness.Tools.Execute(Input(lead, "team",
+            new { action = "send", session_id = spawn.SessionId, body = "FIND-THE-ANSWER and report back" }));
         Assert.False(result.IsError);
         Assert.Equal("pong: answer found", result.Value.GetValueOrDefault().GetProperty("reply").GetString());
 
@@ -271,17 +271,18 @@ public class TeamTests
         new TeamPlugin().Apply(harness.Ctx);
         var lead = harness.CreateAgent();
 
-        var create = await harness.Tools.Execute(Input(lead, "team_task_create", new { title = "write tests" }));
+        var create = await harness.Tools.Execute(Input(lead, "team_task", new { action = "create", title = "write tests" }));
         Assert.False(create.IsError);
-        var taskId = create.Value.GetValueOrDefault().GetProperty("id").GetString();
-        Assert.Equal("open", create.Value.GetValueOrDefault().GetProperty("status").GetString());
+        var createdTask = create.Value.GetValueOrDefault().GetProperty("task");
+        var taskId = createdTask.GetProperty("id").GetString();
+        Assert.Equal("open", createdTask.GetProperty("status").GetString());
 
-        var update = await harness.Tools.Execute(Input(lead, "team_task_update",
-            new { task_id = taskId, status = "in_progress", assignee = "session-sub-1" }));
+        var update = await harness.Tools.Execute(Input(lead, "team_task",
+            new { action = "update", task_id = taskId, status = "in_progress", assignee = "session-sub-1" }));
         Assert.False(update.IsError);
-        Assert.Equal("in_progress", update.Value.GetValueOrDefault().GetProperty("status").GetString());
+        Assert.Equal("in_progress", update.Value.GetValueOrDefault().GetProperty("task").GetProperty("status").GetString());
 
-        var list = await harness.Tools.Execute(Input(lead, "team_task_list", new { }));
+        var list = await harness.Tools.Execute(Input(lead, "team_task", new { action = "list" }));
         Assert.False(list.IsError);
         Assert.Equal(1, list.Value.GetValueOrDefault().GetProperty("tasks").GetArrayLength());
 
@@ -291,12 +292,12 @@ public class TeamTests
         Assert.Equal("in_progress", task.Status);
         Assert.Equal("session-sub-1", task.Assignee);
 
-        var missing = await harness.Tools.Execute(Input(lead, "team_task_update",
-            new { task_id = "task-999", status = "done" }));
+        var missing = await harness.Tools.Execute(Input(lead, "team_task",
+            new { action = "update", task_id = "task-999", status = "done" }));
         Assert.True(missing.IsError);
         Assert.Equal("TASK_NOT_FOUND", missing.Error!.Info!.Code);
 
-        var done = await harness.Tools.Execute(Input(lead, "team_task_update", new { task_id = taskId, status = "done" }));
+        var done = await harness.Tools.Execute(Input(lead, "team_task", new { action = "update", task_id = taskId, status = "done" }));
         Assert.False(done.IsError);
         Assert.Equal("done", Assert.Single(TeamService.Tasks(lead.Session)).Status);
         Assert.Equal("session-sub-1", Assert.Single(TeamService.Tasks(lead.Session)).Assignee); // omitted fields keep values

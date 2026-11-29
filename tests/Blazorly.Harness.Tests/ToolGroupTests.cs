@@ -16,18 +16,40 @@ public sealed class ToolGroupTests : BootstrapperTestBase
     [Fact]
     public void DependentTools_ShareOneGroup()
     {
-        Assert.Single(new[] { "job_list", "job_output", "job_kill" }.Select(Group).Distinct());
-        Assert.Single(new[] { "create_goal", "get_goal", "update_goal" }.Select(Group).Distinct());
-        Assert.Single(new[] { "schedule_create", "schedule_list", "schedule_delete" }.Select(Group).Distinct());
-        Assert.Single(new[] { "subagent_start", "subagent_list", "subagent_send", "subagent_interrupt", "spawn_teammate", "send_message", "team_task_create" }.Select(Group).Distinct());
-        Assert.Single(new[] { "bash", "run_code", "terminal_open", "terminal_send", "terminal_read", "terminal_signal", "terminal_close", "terminal_list" }.Select(Group).Distinct());
-        Assert.Single(new[] { "read", "write", "edit", "grep", "glob", "spill_read" }.Select(Group).Distinct());
+        Assert.Single(new[] { "job", "job_list", "job_output", "job_kill" }.Select(Group).Distinct());
+        Assert.Single(new[] { "goal", "create_goal", "get_goal", "update_goal" }.Select(Group).Distinct());
+        Assert.Single(new[] { "schedule", "schedule_create", "schedule_list", "schedule_delete" }.Select(Group).Distinct());
+        Assert.Single(new[] { "subagent", "team", "team_task", "report", "subagent_start", "spawn_teammate", "team_task_create" }.Select(Group).Distinct());
+        Assert.Single(new[] { "bash", "run_code", "terminal", "terminal_open", "terminal_send" }.Select(Group).Distinct());
+        Assert.Single(new[] { "read", "write", "edit", "grep", "glob", "spill_read", "read_image" }.Select(Group).Distinct());
         Assert.Single(new[] { "ralph", "swarm", "workflow", "review" }.Select(Group).Distinct());
-        Assert.Single(new[] { "session_search", "session_trace", "session_event_read", "session_event_search", "session_event_trace" }.Select(Group).Distinct());
+        Assert.Single(new[] { "session_history", "session_search", "session_trace", "session_event_read" }.Select(Group).Distinct());
         // Distinct families stay distinct — grouping everything together would be no grouping at all.
         Assert.NotEqual(Group("read"), Group("bash"));
-        Assert.NotEqual(Group("job_list"), Group("schedule_list"));
-        Assert.NotEqual(Group("web_search"), Group("session_search"));
+        Assert.NotEqual(Group("job"), Group("schedule"));
+        Assert.NotEqual(Group("web_search"), Group("session_history"));
+    }
+
+    [Fact]
+    public void LegacyToolNames_MigrateToConsolidatedNamesAndDeduplicate()
+    {
+        var migrated = ToolGroups.MigrateToolList([
+            "read", "read_image", "spill_read",
+            "job_list", "job_output", "job_kill",
+            "subagent_start", "subagent_send",
+            "terminal_open", "terminal_read",
+            "session_search", "session_trace",
+            "create_goal", "update_goal",
+            "schedule_create", "schedule_delete",
+            "search_skills",
+            "spawn_teammate", "send_message",
+            "team_task_create", "team_task_update",
+            "bash",
+        ]);
+        Assert.Equal(
+            ["read", "job", "subagent", "terminal", "session_history", "goal", "schedule", "skill", "team", "team_task", "bash"],
+            migrated);
+        Assert.Null(ToolGroups.MigrateToolList(null));
     }
 
     [Fact]
@@ -61,13 +83,14 @@ public sealed class ToolGroupTests : BootstrapperTestBase
         await boot.StartAsync(CancellationToken.None);
         try
         {
-            var registered = boot.Tools.Schemas().Select(s => s.Name).ToList();
+            var registered = boot.Tools.AllSchemas().Select(s => s.Name).ToList();
             // Anything unclaimed would show up as a loose "Add-ons" row in every workspace picker.
             Assert.Empty(registered.Where(name => Group(name) == ToolGroups.Extensions.Id).ToList());
 
             var picker = new SessionFacade(boot, new UiEventBroker()).AvailableTools();
             Assert.Equal(registered.Count, picker.Count);
-            Assert.Contains(picker, o => o.Name == "job_output" && o.Group.Id == "jobs");
+            Assert.Contains(picker, o => o.Name == "job" && o.Group.Id == "jobs");
+            Assert.Contains(picker, o => o.Name == "subagent" && o.Group.Id == "helpers");
             Assert.Contains(picker, o => o.Name == "read" && o.Group.Id == "files");
             Assert.Contains(picker, o => o.Name == "ask_user_question" && o.Group.Id == "questions");
         }

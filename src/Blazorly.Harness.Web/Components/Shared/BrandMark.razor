@@ -1,0 +1,9 @@
+<svg class="brand-mark-svg @ExtraClass" viewBox="0 0 24 24" width="@Size" height="@Size" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <rect x="6.5" y="4.5" width="11" height="15" rx="3.5" />
+    <path d="M3.5 12h17" />
+</svg>
+
+@code {
+    [Parameter] public int Size { get; set; } = 16;
+    [Parameter] public string? ExtraClass { get; set; }
+}

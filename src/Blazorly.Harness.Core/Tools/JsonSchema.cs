@@ -27,9 +27,12 @@ public static class JsonSchema
         /// <summary>Opaque schema passthrough (external contracts, e.g. MCP inputSchema); emitted verbatim, validated loosely.</summary>
         public JsonElement? Raw { get; init; }
 
+        private JsonElement? _cachedJson;
+
         public JsonElement ToJson()
         {
             if (Raw is { } raw) return raw;
+            if (_cachedJson is { } cached) return cached;
             var map = new Dictionary<string, object?>();
             if (Type is not null) map["type"] = Type;
             if (Description is not null) map["description"] = Description;
@@ -48,7 +51,9 @@ public static class JsonSchema
             if (MinLength is not null) map["minLength"] = MinLength;
             if (Minimum is not null) map["minimum"] = Minimum;
             if (Maximum is not null) map["maximum"] = Maximum;
-            return JsonSerializer.SerializeToElement(map, Sessions.SessionJson.Options);
+            var json = JsonSerializer.SerializeToElement(map, Sessions.SessionJson.Options);
+            _cachedJson = json;
+            return json;
         }
     }
 

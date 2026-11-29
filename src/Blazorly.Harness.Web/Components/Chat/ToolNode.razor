@@ -21,7 +21,17 @@
         {
             <span class="tool-state">@(ms >= 1000 ? $"{ms / 1000.0:F1}s" : $"{ms}ms")</span>
         }
-        <span class="tool-state">@(Node.ToolStatus == "running" ? "…" : Node.ToolStatus == "error" ? "✕ failed" : "✓")</span>
+        <span class="tool-state tool-state-@Node.ToolStatus">
+            @if (Node.ToolStatus == "error")
+            {
+                <span>failed</span>
+            }
+            else if (Node.ToolStatus != "running")
+            {
+                <Icon Name="check" Size="12" />
+                <span class="visually-hidden">done</span>
+            }
+        </span>
     </button>
     @if (_expanded)
     {

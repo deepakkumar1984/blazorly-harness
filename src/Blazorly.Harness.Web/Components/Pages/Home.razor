@@ -4,31 +4,53 @@
 @inject NavigationManager Navigation
 
 <div class="workspace-welcome">
-    <span class="brand-mark">⚡</span>
+    <div class="welcome-brand">
+        <span class="brand-mark" aria-hidden="true"><BrandMark Size="18" /></span>
+        <span class="welcome-brand-name">Blazorly <span>Harness</span></span>
+        <span class="welcome-brand-version">@AppVersion.Display</span>
+    </div>
     @if (Facade.Harness.SettingsLoadError is { } loadError)
     {
         <h1>Settings need attention</h1>
         <p role="alert">@loadError</p>
+        <div class="welcome-actions">
+            <a class="primary" href="/settings">Open Settings</a>
+        </div>
     }
     else if (Facade.Harness.Llm.ListProviders().Count == 0)
     {
-        <h1>Set up your provider</h1>
-        <p>No provider is configured. <a href="/settings">Add a provider in Settings</a>, then discover models or enter a model ID.</p>
-        <p>Add a workspace folder from the sidebar to start a chat.</p>
+        <h1>Connect a model provider</h1>
+        <p>Add an API key or local gateway in Settings, then pick a workspace folder to start chatting.</p>
+        <div class="welcome-actions">
+            <a class="primary" href="/settings">Add provider in Settings</a>
+            @if (OpenAddWorkspace is not null)
+            {
+                <button type="button" class="ghost" @onclick="() => OpenAddWorkspace.Invoke()"><Icon Name="plus" Size="13" /> Add workspace</button>
+            }
+        </div>
     }
     else
     {
         <h1>Open a workspace</h1>
-        <p>Add a folder from the sidebar to bring its chats, files, and run commands together.</p>
+        <p>Add a project folder to bring its chats, files, changes, and run commands together.</p>
+        @if (OpenAddWorkspace is not null)
+        {
+            <div class="welcome-actions">
+                <button type="button" class="primary" @onclick="() => OpenAddWorkspace.Invoke()"><Icon Name="plus" Size="13" /> Add workspace</button>
+                <a class="ghost" href="/settings">Settings</a>
+            </div>
+        }
     }
     @if (Facade.LiveSessions().Any())
     {
-        <p>Your existing chats are available in the workspace switcher.</p>
+        <p class="welcome-footnote">Your existing chats are available in the workspace switcher.</p>
     }
 </div>
 
 @code
 {
+    [CascadingParameter(Name = "OpenAddWorkspace")] public Action? OpenAddWorkspace { get; set; }
+
     protected override void OnInitialized()
     {
         // The open workspace is the product surface. Land in its latest chat, not a

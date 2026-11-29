@@ -6,14 +6,14 @@
     <div class="explorer-heading" @oncontextmenu:stopPropagation="true">
         <span class="explorer-title" title="@Root">@FolderName</span>
         <span class="explorer-actions">
-            <button type="button" class="icon" title="New file" aria-label="New file" @onclick='() => BeginCreate("", true)'>
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" /></svg>
+            <button type="button" class="icon icon-svg" title="New file" aria-label="New file" @onclick='() => BeginCreate("", true)'>
+                <Icon Name="file-plus" Size="15" />
             </button>
-            <button type="button" class="icon" title="New folder" aria-label="New folder" @onclick='() => BeginCreate("", false)'>
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14v7H2zM8 8.5v4M6 10.5h4" /></svg>
+            <button type="button" class="icon icon-svg" title="New folder" aria-label="New folder" @onclick='() => BeginCreate("", false)'>
+                <Icon Name="folder-plus" Size="15" />
             </button>
-            <button type="button" class="icon" title="Refresh files" aria-label="Refresh files" @onclick="RefreshFiles">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M13 5A5.5 5.5 0 1 0 13.3 10M13 1.5V5H9.5" /></svg>
+            <button type="button" class="icon icon-svg" title="Refresh files" aria-label="Refresh files" @onclick="RefreshFiles">
+                <Icon Name="refresh" Size="15" />
             </button>
         </span>
     </div>
@@ -200,8 +200,9 @@
         if (string.IsNullOrWhiteSpace(Root)) return;
         _menuFor = target ?? "";
         _menuForIsDir = targetIsDir;
-        _menuX = (int)args.ClientX;
-        _menuY = (int)args.ClientY;
+        var hasPointer = args.ClientX > 0 || args.ClientY > 0;
+        _menuX = hasPointer ? (int)args.ClientX : 180;
+        _menuY = hasPointer ? (int)args.ClientY : 200;
         _deleting = null;
         _menuOpen = true;
         // The container also listens for contextmenu: its handler runs right after this
@@ -390,16 +391,19 @@
         builder.OpenElement(22, "span");
         builder.AddAttribute(23, "class", "file-tree-symbol");
         builder.AddAttribute(24, "aria-hidden", "true");
-        builder.AddContent(25, _creatingFile ? "·" : "▸");
+        builder.OpenComponent<Icon>(25);
+        builder.AddAttribute(26, "Name", _creatingFile ? "file" : "chevron-right");
+        builder.AddAttribute(27, "Size", 12);
+        builder.CloseComponent();
         builder.CloseElement();
-        builder.OpenElement(26, "input");
-        builder.AddAttribute(27, "class", "tree-rename-input");
-        builder.AddAttribute(28, "placeholder", _creatingFile ? "file name — Enter to create" : "folder name — Enter to create");
-        builder.AddAttribute(29, "aria-label", _creatingFile ? "New file name" : "New folder name");
-        builder.AddAttribute(30, "value", _creatingName);
-        builder.AddAttribute(31, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, args => _creatingName = args.Value?.ToString() ?? ""));
-        builder.AddAttribute(32, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, args => OnEditKey(args, true)));
-        builder.AddElementReferenceCapture(33, value => _editInput = value);
+        builder.OpenElement(28, "input");
+        builder.AddAttribute(29, "class", "tree-rename-input");
+        builder.AddAttribute(30, "placeholder", _creatingFile ? "file name — Enter to create" : "folder name — Enter to create");
+        builder.AddAttribute(31, "aria-label", _creatingFile ? "New file name" : "New folder name");
+        builder.AddAttribute(32, "value", _creatingName);
+        builder.AddAttribute(33, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, args => _creatingName = args.Value?.ToString() ?? ""));
+        builder.AddAttribute(34, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, args => OnEditKey(args, true)));
+        builder.AddElementReferenceCapture(35, value => _editInput = value);
         builder.CloseElement();
         builder.CloseElement();
     }
@@ -417,6 +421,8 @@
             var open = _expanded.Contains(node.RelativePath);
             builder.OpenElement(0, "div");
             builder.SetKey(node.RelativePath);
+            builder.OpenElement(37, "div");
+            builder.AddAttribute(38, "class", "code-tree-row" + (node.RelativePath == SelectedPath ? " active" : ""));
             builder.OpenElement(1, "button");
             builder.AddAttribute(2, "type", "button");
             builder.AddAttribute(3, "class", "code-tree-item " + (node.IsDirectory ? "dir" : "file") + (node.RelativePath == SelectedPath ? " active" : ""));
@@ -433,7 +439,10 @@
                 builder.OpenElement(9, "span");
                 builder.AddAttribute(10, "class", "file-tree-symbol");
                 builder.AddAttribute(11, "aria-hidden", "true");
-                builder.AddContent(12, node.IsDirectory ? "▸" : "·");
+                builder.OpenComponent<Icon>(12);
+                builder.AddAttribute(39, "Name", node.IsDirectory ? "chevron-right" : "file");
+                builder.AddAttribute(40, "Size", 12);
+                builder.CloseComponent();
                 builder.CloseElement();
                 builder.OpenElement(13, "input");
                 builder.AddAttribute(14, "class", "tree-rename-input");
@@ -451,9 +460,31 @@
                 builder.OpenElement(9, "span");
                 builder.AddAttribute(10, "class", "file-tree-symbol");
                 builder.AddAttribute(11, "aria-hidden", "true");
-                builder.AddContent(12, node.IsDirectory ? (open ? "▾" : "▸") : "·");
+                builder.OpenComponent<Icon>(12);
+                builder.AddAttribute(41, "Name", node.IsDirectory ? (open ? "chevron-down" : "chevron-right") : "file");
+                builder.AddAttribute(42, "Size", 12);
+                builder.CloseComponent();
                 builder.CloseElement();
+                builder.OpenElement(43, "span");
+                builder.AddAttribute(44, "class", "code-tree-name");
                 builder.AddContent(13, node.Name);
+                builder.CloseElement();
+            }
+            builder.CloseElement();
+            if (_renaming != node.RelativePath)
+            {
+                builder.OpenElement(45, "button");
+                builder.AddAttribute(46, "type", "button");
+                builder.AddAttribute(47, "class", "icon icon-svg code-tree-more");
+                builder.AddAttribute(48, "title", $"Actions for {node.Name}");
+                builder.AddAttribute(49, "aria-label", $"Actions for {node.Name}");
+                builder.AddAttribute(50, "aria-haspopup", "menu");
+                builder.AddAttribute(51, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, args => OpenMenu(node.RelativePath, node.IsDirectory, args)));
+                builder.OpenComponent<Icon>(52);
+                builder.AddAttribute(53, "Name", "more");
+                builder.AddAttribute(54, "Size", 13);
+                builder.CloseComponent();
+                builder.CloseElement();
             }
             builder.CloseElement();
             if (node.IsDirectory && open)

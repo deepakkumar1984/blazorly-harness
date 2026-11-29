@@ -478,13 +478,10 @@ public sealed class CodeModePlugin : HarnessPlugin
         ctx.Effect(tools.Register(new RunCodeTool(tools)).Dispose);
 
         var prompt = ctx.Get<SystemPromptService>(SystemPromptService.ServiceKey);
-        var section = prompt.RegisterSection("tool:run-code", 107, _ =>
-            "Code Mode (run_code): the code is the body of an async C# method — top-level await and return work, "
-            + "and System, System.IO, System.Linq, System.Text.Json, System.Threading.Tasks and System.Collections.Generic are imported. "
-            + "Scripts run Landlock-confined to the session workspace (like bash); full-access runs in-process. "
-            + "Call tools with `await Tools.CallAsync(\"bash\", new { command = \"ls\", description = \"List files\" });` "
-            + "— arguments are anonymous objects matching each tool's schema. Console output and the returned value are "
-            + "both reported; return or print only what matters.");
+        var section = prompt.RegisterSection("tool:run-code", 107, c =>
+            c.HasTool("run_code")
+                ? "Code Mode (run_code): body of an async C# method with Tools.CallAsync(name, args) and Workspace. Return or print only what matters."
+                : "");
         ctx.Effect(section.Dispose);
         return Task.CompletedTask;
     }

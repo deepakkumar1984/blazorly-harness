@@ -311,19 +311,12 @@ public sealed class WorkflowPlugin : HarnessPlugin
         ctx.Effect(tools.Register(new ReviewTool(subagents)).Dispose);
 
         var prompt = ctx.Get<SystemPromptService>(SystemPromptService.ServiceKey);
-        var section = prompt.RegisterSection("delegation-workflows", 108, _ =>
-            "Delegation workflows: workflow runs a fixed sequence of steps, one subagent per step with the previous "
-            + "step's summary as context. ralph pursues an open-ended objective with a bounded loop of fresh subagents. "
-            + "swarm runs wide, independent work in parallel: a planner shards the objective (or you pass explicit "
-            + "tasks), workers execute concurrently, and a reviewer verifies the completed work in the workspace — "
-            + "failed tasks are re-dispatched with the review notes up to max_review_rounds. review spawns one "
-            + "independent reviewer that starts fresh (your scope text is its whole brief), verifies completed work "
-            + "in the workspace, and returns a structured verdict — once per session, so act on the verdict instead "
-            + "of re-reviewing. Delegated children cannot delegate or review; that stays with the lead. Prefer swarm for "
-            + "parallelizable tasks, workflow for known pipelines, ralph when one pass may not suffice. "
-            + "Delegation is expensive — each child is a full session — and shows the user a separate progress card: "
-            + "reserve it for work that is genuinely large, exploratory, or parallelizable. Small tasks (a file edit, "
-            + "a lookup, one command, a short answer) you do yourself, inline.");
+        var section = prompt.RegisterSection("delegation-workflows", 108, c =>
+            c.HasTool("workflow") || c.HasTool("ralph") || c.HasTool("swarm") || c.HasTool("review")
+                ? "Delegation workflows: swarm fans out wide independent work with review, workflow runs fixed sequential steps, "
+                    + "ralph loops fresh subagents toward an objective, and review spawns a one-shot independent reviewer. "
+                    + "Children cannot delegate or review further. Reserve delegation for large or parallelizable work; handle small tasks inline."
+                : "");
         ctx.Effect(section.Dispose);
         return Task.CompletedTask;
     }

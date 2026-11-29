@@ -23,14 +23,21 @@
                             aria-label="@($"{family.Label}: {on} of {group.Count} on")"
                             title="@(on == group.Count ? $"Turn all of {family.Label} off" : $"Turn all of {family.Label} on")"
                             @onclick="() => SetGroup(family.Id, on != group.Count)">
-                        @(on == 0 ? "" : on == group.Count ? "✓" : "–")
+                        @if (on == group.Count)
+                        {
+                            <Icon Name="check" Size="12" />
+                        }
+                        else if (on > 0)
+                        {
+                            <Icon Name="minus" Size="12" />
+                        }
                     </button>
                     <button type="button" class="tool-group-head" aria-expanded="@(open ? "true" : "false")"
                             title="@(open ? "Hide the tools in this group" : "Show the tools in this group")"
                             @onclick="() => ToggleOpen(family.Id)">
                         <span class="tool-group-name">@family.Label</span>
                         <span class="tool-group-count">@on of @group.Count</span>
-                        <span class="tool-group-caret" aria-hidden="true">@(open ? "▾" : "▸")</span>
+                        <span class="tool-group-caret" aria-hidden="true"><Icon Name="@(open ? "chevron-down" : "chevron-right")" Size="12" /></span>
                         <span class="tool-group-hint">@family.Hint</span>
                     </button>
                 </div>

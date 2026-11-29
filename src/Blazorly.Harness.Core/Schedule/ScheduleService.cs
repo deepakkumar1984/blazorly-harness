@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.Tools;
@@ -190,89 +191,99 @@ public sealed class ScheduleService : IAsyncDisposable
     }
 }
 
-/// <summary>Model-facing schedule tools: schedule_create, schedule_list, schedule_delete.</summary>
+/// <summary>Model-facing schedule tool (create/list/delete).</summary>
 public static class SchedulePlugin
 {
     public static void Apply(HarnessContext ctx, ScheduleService service)
     {
         var tools = ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-        ctx.Effect(tools.Register(new ScheduleCreateTool(service)).Dispose);
-        ctx.Effect(tools.Register(new ScheduleListTool(service)).Dispose);
-        ctx.Effect(tools.Register(new ScheduleDeleteTool(service)).Dispose);
+        ctx.Effect(tools.Register(new ScheduleTool(service)).Dispose);
     }
 }
 
-public sealed class ScheduleCreateTool(ScheduleService service) : ToolDefinition<ScheduleCreateTool.Args, ScheduleRecord>
-{
-    public sealed record Args(string Text, int? AfterSeconds = null, string? At = null, int? EverySeconds = null);
+public sealed record ScheduleToolOutput(
+    string Action,
+    ScheduleRecord? Record = null,
+    IReadOnlyList<ScheduleRecord>? Records = null,
+    string? DeletedId = null);
 
-    public override string Name => "schedule_create";
+public sealed class ScheduleTool(ScheduleService service) : ToolDefinition<ScheduleTool.Args, ScheduleToolOutput>
+{
+    public sealed record Args(
+        string Action,
+        string? Text = null,
+        [property: JsonPropertyName("after_seconds")] int? AfterSeconds = null,
+        string? At = null,
+        [property: JsonPropertyName("every_seconds")] int? EverySeconds = null,
+        string? Id = null);
+
+    public override string Name => "schedule";
 
     public override string Description =>
-        "Create a session-local reminder that is delivered as a follow-up turn when this session is idle. "
-        + "Provide exactly one rule: after_seconds (one-shot delay), at (ISO-8601 timestamp), or "
-        + "every_seconds (fixed rate, minimum "
-        + service.Options.MinEverySeconds + ").";
+        "Manage session-local reminders delivered as follow-up turns when idle: "
+        + "'create' requires text and exactly one rule (after_seconds, at ISO-8601, or every_seconds >= "
+        + service.Options.MinEverySeconds + "), 'list' shows pending schedules, 'delete' cancels by id.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["text"] = JsonSchema.String("What the reminder should say."),
-            ["after_seconds"] = JsonSchema.Integer("One-shot delay in seconds."),
-            ["at"] = JsonSchema.String("Absolute ISO-8601 timestamp."),
-            ["every_seconds"] = JsonSchema.Integer("Fixed-rate period in seconds."),
+            ["action"] = JsonSchema.String("Operation: 'create', 'list', or 'delete'.", values:
+            [
+                JsonSerializer.SerializeToElement("create"),
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("delete"),
+            ]),
+            ["text"] = JsonSchema.String("Reminder text ('create')."),
+            ["after_seconds"] = JsonSchema.Integer("One-shot delay in seconds ('create')."),
+            ["at"] = JsonSchema.String("Absolute ISO-8601 timestamp ('create')."),
+            ["every_seconds"] = JsonSchema.Integer("Fixed-rate period in seconds ('create')."),
+            ["id"] = JsonSchema.String("Schedule id to delete ('delete')."),
         },
-        required: ["text"]);
+        required: ["action"]);
 
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object();
-
-    protected override Task<ScheduleRecord> ExecuteTyped(Args args, ToolRunContext exec)
-        => Task.FromResult(service.Create(exec.Agent!.Session.Id, args.Text, args.AfterSeconds, args.At, args.EverySeconds));
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(Args args, ScheduleRecord value)
-        => [new TextBlock($"scheduled {value.Id} ({value.Kind}) due at {DateTimeOffset.FromUnixTimeMilliseconds(value.DueMs):u}: {value.Text}")];
-}
-
-public sealed class ScheduleListTool(ScheduleService service) : ToolDefinition<object, IReadOnlyList<ScheduleRecord>>
-{
-    public override string Name => "schedule_list";
-
-    public override string Description => "List this session's pending schedules.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Array(JsonSchema.Object());
-
-    protected override Task<IReadOnlyList<ScheduleRecord>> ExecuteTyped(object args, ToolRunContext exec)
-        => Task.FromResult(service.List(exec.Agent!.Session.Id));
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(object args, IReadOnlyList<ScheduleRecord> value)
-        => [new TextBlock(value.Count == 0 ? "(no schedules)" : string.Join("\n",
-            value.Select(r => $"{r.Id} {r.Kind} due {DateTimeOffset.FromUnixTimeMilliseconds(r.DueMs):u}{(r.Done ? " done" : "")}: {r.Text}")))];
-}
-
-public sealed class ScheduleDeleteTool(ScheduleService service) : ToolDefinition<ScheduleDeleteTool.Args, string>
-{
-    public sealed record Args(string Id);
-
-    public override string Name => "schedule_delete";
-
-    public override string Description => "Delete a pending schedule by id.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
+    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["id"] = JsonSchema.String("The schedule id from schedule_list."),
+            ["action"] = JsonSchema.String(),
+            ["record"] = JsonSchema.Object(additionalProperties: true),
+            ["records"] = JsonSchema.Array(JsonSchema.Object(additionalProperties: true)),
+            ["deletedId"] = JsonSchema.String(),
         },
-        required: ["id"]);
+        required: ["action"]);
 
-    public override JsonSchema.Schema Output { get; } = JsonSchema.String();
+    protected override bool IsConcurrencySafeTyped(Args args) => args.Action == "list";
 
-    protected override Task<string> ExecuteTyped(Args args, ToolRunContext exec)
+    protected override Task<ScheduleToolOutput> ExecuteTyped(Args args, ToolRunContext exec)
     {
-        service.Delete(exec.Agent!.Session.Id, args.Id);
-        return Task.FromResult($"deleted {args.Id}");
+        var sessionId = exec.Agent?.Session.Id ?? throw new ToolException("NO_AGENT", "schedule tool requires an owning agent");
+        switch (args.Action)
+        {
+            case "create":
+                if (string.IsNullOrWhiteSpace(args.Text))
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "text is required for action 'create'");
+                return Task.FromResult(new ScheduleToolOutput("create",
+                    Record: service.Create(sessionId, args.Text, args.AfterSeconds, args.At, args.EverySeconds)));
+            case "list":
+                return Task.FromResult(new ScheduleToolOutput("list", Records: service.List(sessionId)));
+            case "delete":
+                if (string.IsNullOrWhiteSpace(args.Id))
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "id is required for action 'delete'");
+                service.Delete(sessionId, args.Id);
+                return Task.FromResult(new ScheduleToolOutput("delete", DeletedId: args.Id));
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown schedule action '{args.Action}'");
+        }
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(Args args, string value) => [new TextBlock(value)];
+    protected override IReadOnlyList<ContentBlock> RenderTyped(Args args, ScheduleToolOutput output) => output.Action switch
+    {
+        "create" when output.Record is { } v =>
+            [new TextBlock($"scheduled {v.Id} ({v.Kind}) due at {DateTimeOffset.FromUnixTimeMilliseconds(v.DueMs):u}: {v.Text}")],
+        "list" =>
+            [new TextBlock(output.Records is null || output.Records.Count == 0
+                ? "(no schedules)"
+                : string.Join("\n", output.Records.Select(r => $"{r.Id} {r.Kind} due {DateTimeOffset.FromUnixTimeMilliseconds(r.DueMs):u}{(r.Done ? " done" : "")}: {r.Text}")))],
+        "delete" => [new TextBlock($"deleted {output.DeletedId}")],
+        _ => [new TextBlock("(no output)")],
+    };
 }

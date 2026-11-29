@@ -74,11 +74,18 @@ public static class ToolGroups
         ["bash"] = Commands,
         ["run_code"] = Commands,
         ["run_remote"] = Commands,
+        ["terminal"] = Commands,
+        ["job"] = Jobs,
         ["todo_write"] = Planning,
+        ["goal"] = Planning,
         ["create_goal"] = Planning,
         ["get_goal"] = Planning,
         ["update_goal"] = Planning,
         ["exit_plan_mode"] = Planning,
+        ["schedule"] = Reminders,
+        ["subagent"] = Helpers,
+        ["team"] = Helpers,
+        ["team_task"] = Helpers,
         ["spawn_teammate"] = Helpers,
         ["send_message"] = Helpers,
         ["list_agents"] = Helpers,
@@ -89,10 +96,69 @@ public static class ToolGroups
         ["swarm"] = Workflows,
         ["workflow"] = Workflows,
         ["review"] = Workflows,
+        ["session_history"] = History,
         ["skill"] = Skills,
         ["search_skills"] = Skills,
         ["ask_user_question"] = Questions,
     };
+
+    private static readonly Dictionary<string, string> LegacyAliases = new(StringComparer.Ordinal)
+    {
+        ["read_image"] = "read",
+        ["spill_read"] = "read",
+        ["job_list"] = "job",
+        ["job_output"] = "job",
+        ["job_kill"] = "job",
+        ["subagent_start"] = "subagent",
+        ["subagent_send"] = "subagent",
+        ["subagent_list"] = "subagent",
+        ["subagent_interrupt"] = "subagent",
+        ["terminal_open"] = "terminal",
+        ["terminal_list"] = "terminal",
+        ["terminal_read"] = "terminal",
+        ["terminal_send"] = "terminal",
+        ["terminal_signal"] = "terminal",
+        ["terminal_close"] = "terminal",
+        ["session_search"] = "session_history",
+        ["session_list_events"] = "session_history",
+        ["session_get_event"] = "session_history",
+        ["session_trace"] = "session_history",
+        ["session_event_trace"] = "session_history",
+        ["create_goal"] = "goal",
+        ["get_goal"] = "goal",
+        ["update_goal"] = "goal",
+        ["schedule_create"] = "schedule",
+        ["schedule_list"] = "schedule",
+        ["schedule_delete"] = "schedule",
+        ["search_skills"] = "skill",
+        ["spawn_teammate"] = "team",
+        ["list_agents"] = "team",
+        ["send_message"] = "team",
+        ["interrupt_agent"] = "team",
+        ["wait_agent"] = "team",
+        ["team_task_create"] = "team_task",
+        ["team_task_list"] = "team_task",
+        ["team_task_update"] = "team_task",
+    };
+
+    /// <summary>Maps a retired legacy tool name to its consolidated replacement; current names pass through.</summary>
+    public static string CanonicalizeName(string toolName)
+        => LegacyAliases.TryGetValue(toolName, out var canonical) ? canonical : toolName;
+
+    /// <summary>Migrates a saved tool allow-list by rewriting retired tool names and deduplicating.</summary>
+    public static List<string>? MigrateToolList(IReadOnlyList<string>? tools)
+    {
+        if (tools is null) return null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var migrated = new List<string>(tools.Count);
+        foreach (var raw in tools)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var canonical = CanonicalizeName(raw.Trim());
+            if (seen.Add(canonical)) migrated.Add(canonical);
+        }
+        return migrated;
+    }
 
     /// <summary>The family a tool belongs to; unknown names fall into <see cref="Extensions"/>.</summary>
     public static ToolGroup Of(string toolName)

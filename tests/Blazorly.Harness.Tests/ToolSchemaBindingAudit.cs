@@ -18,6 +18,7 @@ namespace Blazorly.Harness.Tests;
 /// </summary>
 public class ToolSchemaBindingAudit
 {
+    private static readonly Assembly CoreAssembly = typeof(ToolDefinition).Assembly;
     private static readonly Assembly ToolsAssembly = typeof(BuiltInToolsPlugin).Assembly;
 
     [Fact]
@@ -51,7 +52,8 @@ public class ToolSchemaBindingAudit
         var checkedTypes = new List<string>();
         var skipped = new List<string>();
 
-        foreach (var type in ToolsAssembly.GetTypes()
+        foreach (var type in new[] { CoreAssembly, ToolsAssembly }
+            .SelectMany(a => a.GetTypes())
             .Where(t => t is { IsAbstract: false, IsGenericTypeDefinition: false } && typeof(ToolDefinition).IsAssignableFrom(t))
             .OrderBy(t => t.Name, StringComparer.Ordinal))
         {

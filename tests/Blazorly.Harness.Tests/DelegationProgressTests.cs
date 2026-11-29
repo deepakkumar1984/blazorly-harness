@@ -255,7 +255,7 @@ public class DelegationProgressTests
                 : Scripted.Text("lead reply"));
         harness.ScriptedLlm.ChunkDelayMs = 30_000;
         var subagents = SubagentService.Mount(harness.Ctx);
-        harness.Tools.Register(new SubagentListTool(subagents));
+        harness.Tools.Register(new SubagentTool(subagents));
         var lead = harness.CreateAgent();
 
         var started = subagents.SpawnBackgroundAsync(lead, new SubagentRequest(
@@ -263,7 +263,7 @@ public class DelegationProgressTests
         var child = subagents.GetChild(started.SessionId)!;
         await PollAsync(() => child.Status == Blazorly.Harness.Core.Agent.AgentStatus.Running, "child to start running");
 
-        var running = await harness.Tools.Execute(Input(lead, "subagent_list", new { }));
+        var running = await harness.Tools.Execute(Input(lead, "subagent", new { action = "list" }));
         Assert.False(running.IsError);
         var entry = running.Value.GetValueOrDefault().GetProperty("children")[0];
         Assert.True(entry.GetProperty("running").GetBoolean());
@@ -271,13 +271,13 @@ public class DelegationProgressTests
         Assert.Contains("running", running.Content.OfType<TextBlock>().Single().Text);
 
         child.Followup(Message.CreateUserText("poke"));
-        var queued = await harness.Tools.Execute(Input(lead, "subagent_list", new { }));
+        var queued = await harness.Tools.Execute(Input(lead, "subagent", new { action = "list" }));
         Assert.Equal(1, queued.Value.GetValueOrDefault().GetProperty("children")[0].GetProperty("pending").GetInt32());
         Assert.Contains("1 pending", queued.Content.OfType<TextBlock>().Single().Text);
 
         child.Cancel(Blazorly.Harness.Core.Agent.AgentCancelCause.User());
         await child.WhenIdleAsync();
-        var idle = await harness.Tools.Execute(Input(lead, "subagent_list", new { }));
+        var idle = await harness.Tools.Execute(Input(lead, "subagent", new { action = "list" }));
         Assert.False(idle.Value.GetValueOrDefault().GetProperty("children")[0].GetProperty("running").GetBoolean());
         Assert.Contains("idle", idle.Content.OfType<TextBlock>().Single().Text);
     }

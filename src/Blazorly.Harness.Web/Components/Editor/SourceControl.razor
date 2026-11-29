@@ -4,8 +4,8 @@
     <div class="explorer-heading">
         <span class="explorer-title" title="@Root">Changes@(BranchLabel is { } branch ? $" — {branch}" : "")</span>
         <span class="explorer-actions">
-            <button type="button" class="icon" title="Refresh changes" aria-label="Refresh changes" @onclick="RefreshNow">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M13 5A5.5 5.5 0 1 0 13.3 10M13 1.5V5H9.5" /></svg>
+            <button type="button" class="icon icon-svg" title="Refresh changes" aria-label="Refresh changes" @onclick="RefreshNow">
+                <Icon Name="refresh" Size="15" />
             </button>
         </span>
     </div>
@@ -31,17 +31,17 @@
             <textarea class="sc-message" rows="2" placeholder="Commit message" aria-label="Commit message"
                       value="@_message" @oninput="OnMessageInput"></textarea>
             <div class="sc-actions">
-                <button type="button" class="icon sc-commit-icon" disabled="@(!CanCommit)" title="@CommitHint" aria-label="@CommitLabel" @onclick="Commit">
-                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3.2 3.2L12.5 4.5" /></svg>
+                <button type="button" class="icon icon-svg sc-commit-icon" disabled="@(!CanCommit)" title="@CommitHint" aria-label="@CommitLabel" @onclick="Commit">
+                    <Icon Name="check" Size="15" />
                 </button>
-                <button type="button" class="icon" disabled="@(!CanRemote)" title="Fast-forward pull" aria-label="Pull" @onclick="Pull">
-                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8.5M4.7 7.2 8 10.5l3.3-3.3M2.5 13.5h11" /></svg>
+                <button type="button" class="icon icon-svg" disabled="@(!CanRemote)" title="Fast-forward pull" aria-label="Pull" @onclick="Pull">
+                    <Icon Name="arrow-down" Size="15" />
                 </button>
-                <button type="button" class="icon" disabled="@(!CanRemote)" title="Push the current branch" aria-label="Push" @onclick="Push">
-                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.5V2M4.7 5.3 8 2l3.3 3.3M2.5 13.5h11" /></svg>
+                <button type="button" class="icon icon-svg" disabled="@(!CanRemote)" title="Push the current branch" aria-label="Push" @onclick="Push">
+                    <Icon Name="up" Size="15" />
                 </button>
-                <button type="button" class="icon" disabled="@(!CanRemote)" title="Pull then push" aria-label="Sync" @onclick="Sync">
-                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 5A5.5 5.5 0 1 0 13.3 10M13 1.5V5H9.5" /></svg>
+                <button type="button" class="icon icon-svg" disabled="@(!CanRemote)" title="Pull then push" aria-label="Sync" @onclick="Sync">
+                    <Icon Name="sync" Size="15" />
                 </button>
             </div>
         </div>
@@ -64,6 +64,7 @@
 @code {
     [Parameter] public string? Root { get; set; }
     [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<string> OnOpenFile { get; set; }
 
     private string? _root;
     private GitStatus? _status;
@@ -242,32 +243,51 @@
         builder.CloseElement();
         builder.OpenElement(seq++, "button");
         builder.AddAttribute(seq++, "type", "button");
-        builder.AddAttribute(seq++, "class", "icon");
+        builder.AddAttribute(seq++, "class", "icon icon-svg");
         builder.AddAttribute(seq++, "title", staged ? "Unstage all" : "Stage all");
         builder.AddAttribute(seq++, "aria-label", staged ? $"Unstage all {title}" : $"Stage all {title}");
         builder.AddAttribute(seq++, "onclick", EventCallback.Factory.Create(this,
             () => { if (staged) UnstageAll(changes); else StageAll(changes); }));
-        builder.AddContent(seq++, staged ? "−" : "＋");
+        builder.OpenComponent<Icon>(seq++);
+        builder.AddAttribute(seq++, "Name", staged ? "minus" : "plus");
+        builder.AddAttribute(seq++, "Size", 12);
+        builder.CloseComponent();
         builder.CloseElement();
         builder.CloseElement();
         foreach (var change in changes)
         {
+            var path = change.Path;
             builder.OpenElement(seq++, "div");
             builder.AddAttribute(seq++, "class", "sc-row");
-            builder.AddAttribute(seq++, "title", change.Path);
-            builder.OpenElement(seq++, "span");
-            builder.AddAttribute(seq++, "class", "sc-path");
-            builder.AddContent(seq++, change.Display);
-            builder.CloseElement();
+            if (OnOpenFile.HasDelegate)
+            {
+                builder.OpenElement(seq++, "button");
+                builder.AddAttribute(seq++, "type", "button");
+                builder.AddAttribute(seq++, "class", "sc-path sc-path-btn");
+                builder.AddAttribute(seq++, "title", $"Open {change.Path}");
+                builder.AddAttribute(seq++, "onclick", EventCallback.Factory.Create(this, () => OnOpenFile.InvokeAsync(path)));
+                builder.AddContent(seq++, change.Display);
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.OpenElement(seq++, "span");
+                builder.AddAttribute(seq++, "class", "sc-path");
+                builder.AddAttribute(seq++, "title", change.Path);
+                builder.AddContent(seq++, change.Display);
+                builder.CloseElement();
+            }
             builder.OpenElement(seq++, "button");
             builder.AddAttribute(seq++, "type", "button");
-            builder.AddAttribute(seq++, "class", "icon");
+            builder.AddAttribute(seq++, "class", "icon icon-svg");
             builder.AddAttribute(seq++, "title", staged ? $"Unstage {change.Path}" : $"Stage {change.Path}");
             builder.AddAttribute(seq++, "aria-label", staged ? $"Unstage {change.Path}" : $"Stage {change.Path}");
-            var path = change.Path;
             builder.AddAttribute(seq++, "onclick", EventCallback.Factory.Create(this,
                 () => { if (staged) Unstage(path); else Stage(path); }));
-            builder.AddContent(seq++, staged ? "−" : "＋");
+            builder.OpenComponent<Icon>(seq++);
+            builder.AddAttribute(seq++, "Name", staged ? "minus" : "plus");
+            builder.AddAttribute(seq++, "Size", 12);
+            builder.CloseComponent();
             builder.CloseElement();
             builder.CloseElement();
         }

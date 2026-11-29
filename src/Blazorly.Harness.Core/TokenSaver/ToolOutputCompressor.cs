@@ -23,7 +23,7 @@ public static partial class ToolOutputCompressor
 
     private static readonly HashSet<string> FilterableTools = new(StringComparer.Ordinal)
     {
-        "bash", "job_output", "run_code", "run_remote", "grep", "glob",
+        "bash", "job", "job_output", "run_code", "run_remote", "grep", "glob",
     };
 
     /// <summary>

@@ -722,7 +722,12 @@ public class AnthropicAdapterTests
             Messages = [assistantToolCall, toolResult],
         });
 
-        Assert.Equal("be brief", body["system"]);
+        var systemBlocks = Assert.IsType<List<object>>(body["system"]);
+        var systemBlock = Assert.IsType<Dictionary<string, object?>>(Assert.Single(systemBlocks));
+        Assert.Equal("text", systemBlock["type"]);
+        Assert.Equal("be brief", systemBlock["text"]);
+        var systemCache = Assert.IsType<Dictionary<string, object>>(systemBlock["cache_control"]);
+        Assert.Equal("ephemeral", systemCache["type"]);
         Assert.True((bool)body["stream"]!);
         Assert.Equal(AnthropicAdapter.DefaultMaxTokens, body["max_tokens"]);
 
@@ -741,6 +746,54 @@ public class AnthropicAdapterTests
         var toolResultWire = Assert.IsType<Dictionary<string, object?>>(userBlocks.Single());
         Assert.Equal("tool_result", toolResultWire["type"]);
         Assert.Equal("call_1", toolResultWire["tool_use_id"]);
+        var tailCache = Assert.IsType<Dictionary<string, object>>(toolResultWire["cache_control"]);
+        Assert.Equal("ephemeral", tailCache["type"]);
+    }
+
+    [Fact]
+    public void BuildWireBody_MarksToolsAndTailCacheBreakpoints_AndSkipsForSessionTitle()
+    {
+        var adapter = Adapter(_ => Sse(""));
+        var emptySchema = JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone();
+        var body = (Dictionary<string, object?>)adapter.BuildWireBody(new GenerateOptions
+        {
+            Provider = "anthropic",
+            Model = "claude-test",
+            System = "sys",
+            Tools = [new ToolSchema("read", "read", emptySchema), new ToolSchema("edit", "edit", emptySchema)],
+            Messages =
+            [
+                Llm.Message.CreateUserText("turn 1"),
+                Llm.Message.CreateAssistant("anthropic", "claude-test", [new TextBlock("ok")]),
+                Llm.Message.CreateUserText("turn 2"),
+            ],
+        });
+
+        var tools = Assert.IsType<List<object>>(body["tools"]);
+        var firstTool = Assert.IsType<Dictionary<string, object?>>(tools[0]);
+        var lastTool = Assert.IsType<Dictionary<string, object?>>(tools[1]);
+        Assert.False(firstTool.ContainsKey("cache_control"));
+        Assert.Equal("ephemeral", Assert.IsType<Dictionary<string, object>>(lastTool["cache_control"])["type"]);
+
+        var wire = Assert.IsType<List<Dictionary<string, object?>>>(body["messages"]);
+        var firstUser = wire[0];
+        var lastUser = wire[2];
+        Assert.False(Assert.IsType<Dictionary<string, object?>>(Assert.IsType<List<object>>(firstUser["content"]).Single()).ContainsKey("cache_control"));
+        Assert.Equal("ephemeral", Assert.IsType<Dictionary<string, object>>(
+            Assert.IsType<Dictionary<string, object?>>(Assert.IsType<List<object>>(lastUser["content"]).Single())["cache_control"])["type"]);
+
+        // One-shot session-title calls skip cache breakpoints to avoid polluting the cache.
+        var titleBody = (Dictionary<string, object?>)adapter.BuildWireBody(new GenerateOptions
+        {
+            Provider = "anthropic",
+            Model = "claude-test",
+            System = "make a title",
+            Purpose = "session-title",
+            Messages = [Llm.Message.CreateUserText("hi")],
+        });
+        Assert.Equal("make a title", titleBody["system"]);
+        var titleMsg = Assert.Single(Assert.IsType<List<Dictionary<string, object?>>>(titleBody["messages"]));
+        Assert.False(Assert.IsType<Dictionary<string, object?>>(Assert.IsType<List<object>>(titleMsg["content"]).Single()).ContainsKey("cache_control"));
     }
 
     [Fact]

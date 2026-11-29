@@ -421,12 +421,18 @@ public class SkillToolsTests
             new SkillPlugin(new SkillsService(root)).Apply(harness.Ctx);
 
             Assert.NotNull(harness.Tools.Get("skill"));
-            Assert.NotNull(harness.Tools.Get("search_skills"));
+            Assert.Null(harness.Tools.Get("search_skills"));
+            Assert.Contains(harness.Tools.Schemas(), s => s.Name == "skill");
+
+            // Search mode on the unified skill tool.
+            var search = await harness.Tools.Execute(WebAndContextKit.Input("skill", new { query = "beta" }));
+            Assert.False(search.IsError);
+            Assert.Equal("beta", Assert.Single(WebAndContextKit.Json(search).GetProperty("matches").EnumerateArray()).GetProperty("name").GetString());
+
             var section = harness.Prompt.Assemble(null, null).Sections.Single(s => s.Name == "skills");
             Assert.Equal(108, section.Order);
             // On-demand contract: fixed-size pointer, never the catalog.
             Assert.Contains("2 skills installed", section.Text);
-            Assert.Contains("search_skills", section.Text);
             Assert.Contains("skill", section.Text);
             Assert.DoesNotContain("Alpha skill", section.Text);
             Assert.DoesNotContain("Beta skill", section.Text);
@@ -434,6 +440,26 @@ public class SkillToolsTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SkillTool_HiddenFromModelSchemasWhenZeroSkillsInstalled()
+    {
+        var empty = Path.Combine(Path.GetTempPath(), "blazorly-empty-skills-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(empty);
+        try
+        {
+            await using var harness = TestHarness.Create();
+            new SkillPlugin(new SkillsService(empty)).Apply(harness.Ctx);
+
+            Assert.DoesNotContain(harness.Tools.Schemas(), s => s.Name == "skill");
+            Assert.Contains(harness.Tools.AllSchemas(), s => s.Name == "skill");
+            Assert.DoesNotContain(harness.Prompt.Assemble(null, null).Sections, s => s.Name == "skills" && s.Text.Length > 0);
+        }
+        finally
+        {
+            Directory.Delete(empty, recursive: true);
         }
     }
 }
@@ -526,7 +552,7 @@ public class SessionQueryTests
         var otherAgent = await RunAgent(harness, "unrelated small talk");
         new SessionQueryPlugin().Apply(harness.Ctx);
 
-        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_search", new { query = "needle" }, needleAgent));
+        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_history", new { action = "search", query = "needle" }, needleAgent));
         Assert.False(result.IsError);
         var matches = WebAndContextKit.Json(result).GetProperty("matches");
         Assert.Equal(1, matches.GetArrayLength());
@@ -545,7 +571,7 @@ public class SessionQueryTests
         var agent = await RunAgent(harness, "where is the special thing?");
         new SessionQueryPlugin().Apply(harness.Ctx);
 
-        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_search", new { query = "needle" }, agent));
+        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_history", new { action = "search", query = "needle" }, agent));
         Assert.False(result.IsError);
         var match = Assert.Single(WebAndContextKit.Json(result).GetProperty("matches").EnumerateArray());
         Assert.Equal(agent.Session.Id, match.GetProperty("sessionId").GetString());
@@ -558,7 +584,7 @@ public class SessionQueryTests
         await using var harness = TestHarness.Create();
         new SessionQueryPlugin().Apply(harness.Ctx);
 
-        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_search", new { query = "needle" }));
+        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_history", new { action = "search", query = "needle" }));
         Assert.True(result.IsError);
         Assert.Equal("NO_AGENT", result.Error!.Info!.Code);
     }
@@ -585,7 +611,7 @@ public class SessionQueryTests
         new SessionQueryPlugin().Apply(child);
         var agent = harness.CreateAgent();
 
-        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_search", new { query = "persisted needle" }, agent));
+        var result = await harness.Tools.Execute(WebAndContextKit.Input("session_history", new { action = "search", query = "persisted needle" }, agent));
         Assert.False(result.IsError);
         Assert.Contains("session-persisted", WebAndContextKit.Text(result));
         var match = Assert.Single(WebAndContextKit.Json(result).GetProperty("matches").EnumerateArray());
@@ -600,7 +626,7 @@ public class SessionQueryTests
         new SessionQueryPlugin().Apply(harness.Ctx);
 
         var result = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_read", new { session_id = agent.Session.Id }, agent));
+            WebAndContextKit.Input("session_history", new { action = "events", session_id = agent.Session.Id }, agent));
         Assert.False(result.IsError);
         var lines = WebAndContextKit.Text(result).Split('\n');
         Assert.Contains(lines, l => l.EndsWith(" " + SessionEventTypes.TurnStart));
@@ -609,7 +635,7 @@ public class SessionQueryTests
         Assert.All(lines, l => Assert.Matches(@"^\d+ \S+$", l));
 
         var bounded = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_read", new { session_id = agent.Session.Id, from_seq = 1, to_seq = 2 }, agent));
+            WebAndContextKit.Input("session_history", new { action = "events", session_id = agent.Session.Id, from_seq = 1, to_seq = 2 }, agent));
         Assert.False(bounded.IsError);
         var seqs = WebAndContextKit.Json(bounded).GetProperty("events").EnumerateArray()
             .Select(e => e.GetProperty("seq").GetInt32()).ToList();
@@ -624,7 +650,7 @@ public class SessionQueryTests
         new SessionQueryPlugin().Apply(harness.Ctx);
 
         var result = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_read", new { session_id = "session-missing" }));
+            WebAndContextKit.Input("session_history", new { action = "events", session_id = "session-missing" }));
         Assert.True(result.IsError);
         Assert.Equal("SESSION_NOT_FOUND", result.Error!.Info!.Code);
     }
@@ -638,19 +664,19 @@ public class SessionQueryTests
         new SessionQueryPlugin().Apply(harness.Ctx);
 
         var result = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_search", new { session_id = agent.Session.Id, query = "garden" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "search", session_id = agent.Session.Id, query = "garden" }, agent));
         Assert.False(result.IsError);
         var hit = Assert.Single(WebAndContextKit.Json(result).GetProperty("hits").EnumerateArray());
         Assert.Equal("user/message", hit.GetProperty("type").GetString());
         Assert.Contains("garden", hit.GetProperty("snippet").GetString(), StringComparison.OrdinalIgnoreCase);
 
         var scoped = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_search", new { session_id = other.Session.Id, query = "garden" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "search", session_id = other.Session.Id, query = "garden" }, agent));
         Assert.False(scoped.IsError);
         Assert.Empty(WebAndContextKit.Json(scoped).GetProperty("hits").EnumerateArray());
 
         var missing = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_search", new { session_id = "session-missing", query = "garden" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "search", session_id = "session-missing", query = "garden" }, agent));
         Assert.True(missing.IsError);
         Assert.Equal("SESSION_NOT_FOUND", missing.Error!.Info!.Code);
     }
@@ -670,7 +696,7 @@ public class SessionQueryTests
         var agent = harness.CreateAgent();
 
         var fork = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_trace", new { session_id = "session-lineage-fork" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "trace", session_id = "session-lineage-fork" }, agent));
         Assert.False(fork.IsError);
         var forkLineage = WebAndContextKit.Json(fork).GetProperty("lineage").EnumerateArray().ToList();
         Assert.Equal(2, forkLineage.Count);
@@ -679,7 +705,7 @@ public class SessionQueryTests
         Assert.Equal("self", forkLineage[1].GetProperty("relation").GetString());
 
         var parent = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_trace", new { session_id = "session-lineage-parent" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "trace", session_id = "session-lineage-parent" }, agent));
         Assert.False(parent.IsError);
         var parentLineage = WebAndContextKit.Json(parent).GetProperty("lineage").EnumerateArray().ToList();
         Assert.Equal(2, parentLineage.Count);
@@ -688,7 +714,7 @@ public class SessionQueryTests
         Assert.Equal("session-lineage-fork", parentLineage[1].GetProperty("sessionId").GetString());
 
         var missing = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_trace", new { session_id = "session-missing" }, agent));
+            WebAndContextKit.Input("session_history", new { action = "trace", session_id = "session-missing" }, agent));
         Assert.True(missing.IsError);
         Assert.Equal("SESSION_NOT_FOUND", missing.Error!.Info!.Code);
     }
@@ -711,7 +737,7 @@ public class SessionQueryTests
         var agent = harness.CreateAgent();
 
         var result = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_trace", new { session_id = header.Id, seq = 2 }, agent));
+            WebAndContextKit.Input("session_history", new { action = "event_trace", session_id = header.Id, seq = 2 }, agent));
         Assert.False(result.IsError);
         var related = WebAndContextKit.Json(result).GetProperty("related").EnumerateArray().ToList();
         var source = Assert.Single(related, r => r.GetProperty("relation").GetString() == "source");
@@ -720,7 +746,7 @@ public class SessionQueryTests
         Assert.Contains(related, r => r.GetProperty("relation").GetString() == "same-turn" && r.GetProperty("seq").GetInt32() == 0);
 
         var missing = await harness.Tools.Execute(
-            WebAndContextKit.Input("session_event_trace", new { session_id = header.Id, seq = 99 }, agent));
+            WebAndContextKit.Input("session_history", new { action = "event_trace", session_id = header.Id, seq = 99 }, agent));
         Assert.True(missing.IsError);
         Assert.Equal("SESSION_EVENT_NOT_FOUND", missing.Error!.Info!.Code);
     }

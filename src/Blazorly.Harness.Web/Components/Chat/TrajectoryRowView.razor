@@ -1,22 +1,45 @@
 @using System.Text.Json
 @using Blazorly.Harness.Web.Services
 
-<div class="tl-row @StateClass @(Expandable ? "expandable" : "")" @onclick="Toggle">
-    <span class="tl-glyph">@Row.Glyph</span>
-    <span class="tl-label">@Row.Label</span>
-    @if (Row.Detail is { Length: > 0 } detail)
-    {
-        <span class="tl-detail" title="@detail">@detail</span>
-    }
-    @if (Row.DurationMs is { } ms)
-    {
-        <span class="tl-turn-dur">@(ms > 1000 ? $"{ms / 1000.0:F1}s" : $"{Math.Round(ms)}ms")</span>
-    }
-    @if (Row.Meta is { Length: > 0 } meta)
-    {
-        <span class="tl-turn-dur">@meta</span>
-    }
-</div>
+@if (Expandable)
+{
+    <button type="button" class="tl-row @StateClass expandable" aria-expanded="@(_expanded ? "true" : "false")" @onclick="Toggle">
+        <span class="tl-glyph" aria-hidden="true"><Icon Name="@Row.Glyph" Size="12" /></span>
+        <span class="tl-label">@Row.Label</span>
+        @if (Row.Detail is { Length: > 0 } detail)
+        {
+            <span class="tl-detail" title="@detail">@detail</span>
+        }
+        @if (Row.DurationMs is { } ms)
+        {
+            <span class="tl-turn-dur">@(ms > 1000 ? $"{ms / 1000.0:F1}s" : $"{Math.Round(ms)}ms")</span>
+        }
+        @if (Row.Meta is { Length: > 0 } meta)
+        {
+            <span class="tl-turn-dur">@meta</span>
+        }
+        <span class="tl-expand-caret" aria-hidden="true"><Icon Name="@(_expanded ? "chevron-down" : "chevron-right")" Size="11" /></span>
+    </button>
+}
+else
+{
+    <div class="tl-row @StateClass">
+        <span class="tl-glyph" aria-hidden="true"><Icon Name="@Row.Glyph" Size="12" /></span>
+        <span class="tl-label">@Row.Label</span>
+        @if (Row.Detail is { Length: > 0 } detail)
+        {
+            <span class="tl-detail" title="@detail">@detail</span>
+        }
+        @if (Row.DurationMs is { } ms)
+        {
+            <span class="tl-turn-dur">@(ms > 1000 ? $"{ms / 1000.0:F1}s" : $"{Math.Round(ms)}ms")</span>
+        }
+        @if (Row.Meta is { Length: > 0 } meta)
+        {
+            <span class="tl-turn-dur">@meta</span>
+        }
+    </div>
+}
 @if (_expanded)
 {
     <div class="tl-io">

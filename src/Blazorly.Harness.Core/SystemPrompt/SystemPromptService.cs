@@ -11,6 +11,10 @@ public sealed class SystemPromptContext(HarnessContext root, Agent.Agent? agent,
     public string? Cwd { get; } = cwd;
 
     public T Service<T>(string key) where T : class => (Agent?.Ctx ?? root).Get<T>(key);
+
+    /// <summary>True when <paramref name="toolName"/> is currently available to this agent's scope.</summary>
+    public bool HasTool(string toolName)
+        => (Agent?.Ctx ?? root).TryGet<Tools.ToolRuntime>(Tools.ToolRuntime.ServiceKey)?.IsAvailable(toolName, Agent?.ScopeKey) == true;
 }
 
 public sealed record AssembledSection(string Name, int Order, string Text);

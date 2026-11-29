@@ -9,10 +9,15 @@ public sealed record SkillSummary(string Name, string Description);
 
 /// <summary>
 /// Scans skill roots for &lt;dir&gt;/SKILL.md files: frontmatter between leading --- lines supplies
-/// name and description; the body is the full instruction markdown.
+/// name and description; the body is the full instruction markdown. Cached by root/file timestamps
+/// so per-step prompt assembly does not re-read every SKILL.md from disk.
 /// </summary>
 public sealed class SkillsService(params string[] roots)
 {
+    private readonly object _cacheGate = new();
+    private string? _cacheFingerprint;
+    private IReadOnlyList<SkillSummary>? _cachedList;
+
     public IReadOnlyList<string> Roots { get; } = roots;
 
     /// <summary>Skill discovery roots, in precedence order (first hit wins on name
@@ -27,8 +32,17 @@ public sealed class SkillsService(params string[] roots)
         Path.Combine(Environment.CurrentDirectory, ".blazorly", "skills"),
     ];
 
+    public bool HasAny() => List().Count > 0;
+
     public IReadOnlyList<SkillSummary> List()
     {
+        var fingerprint = ComputeFingerprint();
+        lock (_cacheGate)
+        {
+            if (_cachedList is not null && string.Equals(_cacheFingerprint, fingerprint, StringComparison.Ordinal))
+                return _cachedList;
+        }
+
         var byName = new Dictionary<string, SkillSummary>(StringComparer.Ordinal);
         foreach (var root in Roots)
         {
@@ -42,7 +56,35 @@ public sealed class SkillsService(params string[] roots)
                 byName.TryAdd(name, new SkillSummary(name, description ?? ""));
             }
         }
-        return [.. byName.Values.OrderBy(s => s.Name, StringComparer.Ordinal)];
+        IReadOnlyList<SkillSummary> result = [.. byName.Values.OrderBy(s => s.Name, StringComparer.Ordinal)];
+        lock (_cacheGate)
+        {
+            _cacheFingerprint = fingerprint;
+            _cachedList = result;
+        }
+        return result;
+    }
+
+    private string ComputeFingerprint()
+    {
+        var sb = new StringBuilder();
+        foreach (var root in Roots)
+        {
+            if (!Directory.Exists(root))
+            {
+                sb.Append(root).Append(":0;");
+                continue;
+            }
+            sb.Append(root).Append(':').Append(Directory.GetLastWriteTimeUtc(root).Ticks).Append(':');
+            foreach (var dir in Directory.EnumerateDirectories(root).OrderBy(d => d, StringComparer.Ordinal))
+            {
+                var file = Path.Combine(dir, "SKILL.md");
+                if (File.Exists(file))
+                    sb.Append(Path.GetFileName(dir)).Append('=').Append(File.GetLastWriteTimeUtc(file).Ticks).Append(',');
+            }
+            sb.Append(';');
+        }
+        return sb.ToString();
     }
 
     /// <summary>Ranked lexical search over name + description. Empty query returns
@@ -114,86 +156,44 @@ public sealed class SkillsService(params string[] roots)
     }
 }
 
-public sealed record SkillArgs(string Name);
+public sealed record SkillArgs(string? Name = null, string? Query = null, int? Limit = null);
 
-public sealed record SkillOutput(string Name, string Description, string Body);
+public sealed record SkillOutput(
+    string Mode, // "load" | "search"
+    string? Name = null,
+    string? Description = null,
+    string? Body = null,
+    IReadOnlyList<SkillSummary>? Matches = null,
+    int? TotalInstalled = null);
 
-/// <summary>skill: load one skill's full instruction markdown by name.</summary>
+/// <summary>skill: search installed skills by keyword or load one skill's full instruction markdown by name.</summary>
 public sealed class SkillTool(SkillsService skills) : ToolDefinition<SkillArgs, SkillOutput>
-{
-    public override string Name => "skill";
-
-    public override string Description =>
-        "Load a skill's full instructions by name. Call search_skills first to find the "
-        + "matching skill, then call this with its name before starting the task it covers.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["name"] = JsonSchema.String("Name of the skill to load, as returned by search_skills."),
-        },
-        required: ["name"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["name"] = JsonSchema.String(),
-            ["description"] = JsonSchema.String(),
-            ["body"] = JsonSchema.String(),
-        },
-        required: ["name", "description", "body"]);
-
-    protected override bool IsConcurrencySafeTyped(SkillArgs args) => true;
-
-    protected override Task<SkillOutput> ExecuteTyped(SkillArgs args, ToolRunContext exec)
-    {
-        var summary = skills.List().FirstOrDefault(s => string.Equals(s.Name, args.Name, StringComparison.OrdinalIgnoreCase));
-        if (summary is null)
-            throw new ToolException("UNKNOWN_SKILL", $"no skill named '{args.Name}' is installed");
-        var body = skills.ReadBody(summary.Name)
-            ?? throw new ToolException("UNKNOWN_SKILL", $"skill '{summary.Name}' could not be read");
-        return Task.FromResult(new SkillOutput(summary.Name, summary.Description, body));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SkillArgs args, SkillOutput output)
-        => [new TextBlock(output.Body)];
-
-    protected override ToolCallView? PresentCallTyped(SkillArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "read",
-        Title = args.Name,
-        Description = "load skill instructions",
-    };
-}
-
-public sealed record SearchSkillsArgs(string Query, int? Limit = null);
-
-public sealed record SearchSkillsOutput(IReadOnlyList<SkillSummary> Matches, int TotalInstalled);
-
-/// <summary>search_skills: keyword search over installed skill names + descriptions.
-/// Returns only name/description pairs; call skill with the name to load the body.</summary>
-public sealed class SearchSkillsTool(SkillsService skills) : ToolDefinition<SearchSkillsArgs, SearchSkillsOutput>
 {
     public const int MaxLimit = 20;
 
-    public override string Name => "search_skills";
+    public override string Name => "skill";
 
     public override string Description =>
-        "Search installed skills by task keywords over skill names and descriptions. "
-        + "Returns name + description matches only; call skill with the name to load full instructions.";
+        "Search or load installed skills. Pass 'query' (or omit args to list all) to find matching skill names/descriptions, "
+        + "or pass 'name' to load a skill's full instructions before starting the task it covers.";
+
+    public override bool IsAvailable => skills.HasAny();
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["query"] = JsonSchema.String("Keywords describing the task, e.g. 'release notes' or 'pdf'. Empty lists skills by name."),
-            ["limit"] = JsonSchema.Integer("Max matches to return. Defaults to 10, capped at 20."),
-        },
-        required: ["query"]);
+            ["name"] = JsonSchema.String("Exact skill name to load full instructions."),
+            ["query"] = JsonSchema.String("Keywords to search skill names and descriptions. Empty or omitted lists skills."),
+            ["limit"] = JsonSchema.Integer("Max matches when searching (default 10, max 20)."),
+        });
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
+            ["mode"] = JsonSchema.String(),
+            ["name"] = JsonSchema.String(),
+            ["description"] = JsonSchema.String(),
+            ["body"] = JsonSchema.String(),
             ["matches"] = JsonSchema.Array(new JsonSchema.Schema
             {
                 Type = "object",
@@ -207,39 +207,46 @@ public sealed class SearchSkillsTool(SkillsService skills) : ToolDefinition<Sear
             }),
             ["totalInstalled"] = JsonSchema.Integer(),
         },
-        required: ["matches", "totalInstalled"]);
+        required: ["mode"]);
 
-    protected override bool IsConcurrencySafeTyped(SearchSkillsArgs args) => true;
+    protected override bool IsConcurrencySafeTyped(SkillArgs args) => true;
 
-    protected override Task<SearchSkillsOutput> ExecuteTyped(SearchSkillsArgs args, ToolRunContext exec)
+    protected override Task<SkillOutput> ExecuteTyped(SkillArgs args, ToolRunContext exec)
     {
+        if (!string.IsNullOrWhiteSpace(args.Name))
+        {
+            var requested = args.Name.Trim();
+            var summary = skills.List().FirstOrDefault(s => string.Equals(s.Name, requested, StringComparison.OrdinalIgnoreCase));
+            if (summary is null)
+                throw new ToolException("UNKNOWN_SKILL", $"no skill named '{requested}' is installed");
+            var body = skills.ReadBody(summary.Name)
+                ?? throw new ToolException("UNKNOWN_SKILL", $"skill '{summary.Name}' could not be read");
+            return Task.FromResult(new SkillOutput("load", Name: summary.Name, Description: summary.Description, Body: body));
+        }
+
         var limit = Math.Clamp(args.Limit ?? 10, 1, MaxLimit);
         var matches = skills.Search(args.Query ?? "", limit);
-        return Task.FromResult(new SearchSkillsOutput(matches, skills.List().Count));
+        return Task.FromResult(new SkillOutput("search", Matches: matches, TotalInstalled: skills.List().Count));
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SearchSkillsArgs args, SearchSkillsOutput output)
+    protected override IReadOnlyList<ContentBlock> RenderTyped(SkillArgs args, SkillOutput output)
     {
-        if (output.Matches.Count == 0)
-            return [new TextBlock($"No skills match '{args.Query}' ({output.TotalInstalled} installed).")];
+        if (output.Mode == "load") return [new TextBlock(output.Body ?? "")];
+        if (output.Matches is null || output.Matches.Count == 0)
+            return [new TextBlock($"No skills match '{args.Query ?? ""}' ({output.TotalInstalled ?? 0} installed).")];
         var builder = new StringBuilder();
         foreach (var match in output.Matches)
             builder.Append("- ").Append(match.Name).Append(": ").AppendLine(match.Description);
         return [new TextBlock(builder.ToString().TrimEnd())];
     }
 
-    protected override ToolCallView? PresentCallTyped(SearchSkillsArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "search",
-        Title = args.Query,
-        Description = "search skills",
-    };
+    protected override ToolCallView? PresentCallTyped(SkillArgs args) => !string.IsNullOrWhiteSpace(args.Name)
+        ? new() { Card = "generic", Kind = "read", Title = args.Name, Description = "load skill instructions" }
+        : new() { Card = "generic", Kind = "search", Title = args.Query ?? "*", Description = "search skills" };
 }
 
-/// <summary>Mounts the skill search + load tools plus a fixed-size system-prompt pointer.
-/// The catalog itself is never injected: the prompt carries only the installed count,
-/// and name/description pairs return via search_skills on demand.</summary>
+/// <summary>Mounts the unified skill tool plus a fixed-size system-prompt pointer.
+/// Both the tool and pointer stay hidden when zero skills are installed.</summary>
 public sealed class SkillPlugin : HarnessPlugin
 {
     public override string Name => "skills";
@@ -256,9 +263,8 @@ public sealed class SkillPlugin : HarnessPlugin
         ctx.Provide("skills", Skills);
         var tools = ctx.Get<ToolRuntime>("tools");
         ctx.Effect(tools.Register(new SkillTool(Skills)).Dispose);
-        ctx.Effect(tools.Register(new SearchSkillsTool(Skills)).Dispose);
         var prompt = ctx.Get<Core.SystemPrompt.SystemPromptService>("systemPrompt");
-        var section = prompt.RegisterSection("skills", 108, _ => RenderPointer(Skills.List().Count));
+        var section = prompt.RegisterSection("skills", 108, c => c.HasTool("skill") ? RenderPointer(Skills.List().Count) : "");
         ctx.Effect(section.Dispose);
         return Task.CompletedTask;
     }
@@ -266,7 +272,7 @@ public sealed class SkillPlugin : HarnessPlugin
     public static string RenderPointer(int installed)
     {
         if (installed == 0) return "";
-        return $"{installed} skills installed. Call search_skills with task keywords to find one, "
+        return $"{installed} skills installed. Call skill with query keywords to find one, "
             + "then skill with its name to load full instructions before starting the task it covers.";
     }
 

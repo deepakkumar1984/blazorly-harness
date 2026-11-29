@@ -118,11 +118,12 @@ public class DelegationGuardTests
         var child = subagents.GetChild(spawned.SessionId)!;
 
         var childTools = harness.Tools.Schemas(child.ScopeKey).Select(s => s.Name).ToHashSet();
-        Assert.Empty(childTools.Intersect(SubagentService.DelegationToolNames));
+        Assert.Empty(childTools.Intersect(SubagentService.ChildDeniedToolNames));
         Assert.Contains("bash", childTools); // ordinary work tools stay available
 
         var leadTools = harness.Tools.Schemas(lead.ScopeKey).Select(s => s.Name).ToHashSet();
-        Assert.Contains("subagent_start", leadTools);
+        Assert.Contains("subagent", leadTools);
+        Assert.Contains("team", leadTools);
         Assert.Contains("review", leadTools);
     }
 

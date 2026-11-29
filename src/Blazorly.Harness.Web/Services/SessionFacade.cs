@@ -40,10 +40,10 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     /// <summary>One row of the workspace tool picker: the tool plus the family it is shown under.</summary>
     public sealed record ToolOption(string Name, string Description, Core.Tools.ToolGroup Group);
 
-    /// <summary>Every globally registered tool, grouped into capability families for the picker —
-    /// tools that only work together (job_list / job_output / job_kill) share one row.</summary>
+    /// <summary>Every globally registered tool (including deferred and conditionally hidden tools),
+    /// grouped into capability families for the picker.</summary>
     public IReadOnlyList<ToolOption> AvailableTools()
-        => [.. harness.Tools.Schemas().Select(s => new ToolOption(s.Name, s.Description, Core.Tools.ToolGroups.Of(s.Name)))];
+        => [.. harness.Tools.AllSchemas().Select(s => new ToolOption(s.Name, s.Description, Core.Tools.ToolGroups.Of(s.Name)))];
 
     /// <summary>The global default tool selection (Settings → Capabilities); null = every tool.</summary>
     public IReadOnlyCollection<string>? DefaultEnabledTools => harness.Settings.DefaultEnabledTools;

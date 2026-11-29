@@ -3,28 +3,33 @@
 <div class="json-tree">
     @foreach (var row in Rows())
     {
-        <div class="jt-row @(row.Expandable ? "expandable" : "")" style="padding-left:@(row.Depth * 14)px" @onclick="() => Toggle(row)">
-            @if (row.Expandable)
-            {
-                <span class="jt-arrow">@(_open.Contains(row.Path) ? "▾" : "▸")</span>
-            }
-            else
-            {
-                <span class="jt-arrow"></span>
-            }
-            @if (row.Key.Length > 0)
-            {
-                <span class="jt-key">@row.Key:</span>
-            }
-            @if (row.Scalar is { } scalar)
-            {
-                <span class="jt-scalar @row.Kind">@scalar</span>
-            }
-            else
-            {
-                <span class="jt-meta">@row.Kind @(row.Size) @(row.Size == 1 ? "entry" : "entries") @(_open.Contains(row.Path) ? "" : "…")</span>
-            }
-        </div>
+        var open = IsOpen(row);
+        @if (row.Expandable)
+        {
+            <button type="button" class="jt-row expandable" style="padding-left:@(row.Depth * 14)px"
+                    aria-expanded="@(open ? "true" : "false")" @onclick="() => Toggle(row)">
+                <span class="jt-arrow" aria-hidden="true"><Icon Name="@(open ? "chevron-down" : "chevron-right")" Size="11" /></span>
+                @if (row.Key.Length > 0)
+                {
+                    <span class="jt-key">@row.Key:</span>
+                }
+                <span class="jt-meta">@row.Kind @(row.Size) @(row.Size == 1 ? "entry" : "entries") @(open ? "" : "…")</span>
+            </button>
+        }
+        else
+        {
+            <div class="jt-row" style="padding-left:@(row.Depth * 14)px">
+                <span class="jt-arrow" aria-hidden="true"></span>
+                @if (row.Key.Length > 0)
+                {
+                    <span class="jt-key">@row.Key:</span>
+                }
+                @if (row.Scalar is { } scalar)
+                {
+                    <span class="jt-scalar @row.Kind">@scalar</span>
+                }
+            </div>
+        }
     }
 </div>
 
@@ -37,10 +42,15 @@
     private readonly HashSet<string> _open = new(StringComparer.Ordinal);
     private readonly HashSet<string> _closed = new(StringComparer.Ordinal);
 
+    private bool IsOpen(TreeRow row) => IsOpen(row.Path, row.Depth);
+
+    private bool IsOpen(string path, int depth)
+        => !_closed.Contains(path) && (_open.Contains(path) || depth < AutoCollapseDepth);
+
     private void Toggle(TreeRow row)
     {
         if (!row.Expandable) return;
-        if (_open.Contains(row.Path))
+        if (IsOpen(row))
         {
             _open.Remove(row.Path);
             _closed.Add(row.Path);
@@ -91,9 +101,7 @@
         };
         rows.Add(new TreeRow(depth, key, path, kind, scalar, expandable, size));
         if (!expandable) return;
-        var isOpen = _closed.Contains(path) ? false
-            : _open.Contains(path) || depth < AutoCollapseDepth;
-        if (!isOpen) return;
+        if (!IsOpen(path, depth)) return;
         if (node.ValueKind == JsonValueKind.Object)
         {
             foreach (var property in node.EnumerateObject())

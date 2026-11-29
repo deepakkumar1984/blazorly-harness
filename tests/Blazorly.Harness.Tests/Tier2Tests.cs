@@ -55,25 +55,28 @@ public class SpillTests : IDisposable
         var result = await harness.Tools.Execute(Input(agent, new { label = "A" }));
         Assert.False(result.IsError);
         var content = Assert.IsType<TextBlock>(result.Content.Single()).Text;
-        Assert.Contains("spilled as 'spill_1'", content);                    // locator note
+        var spill = spills.Describe("spill_1")!;
+        Assert.Contains("spilled as 'spill_1' to", content);                 // locator note with disk path
+        Assert.Contains(spill.Path, content);                                // readable via standard read/grep
         Assert.Contains("HEAD-A-", content);                                 // head preview
         Assert.EndsWith("TAIL-A", content);                                  // tail preview
         Assert.True(content.Length < 2_000);                                 // bounded preview
-        Assert.Equal(50_014, spills.Describe("spill_1")!.Chars);              // full text stored
+        Assert.Equal(50_014, spill.Chars);                                   // full text stored
+        Assert.Null(harness.Tools.Get("spill_read"));                        // retired in favor of read/grep
 
-        // spill_read retrieves windows.
+        // Standard read retrieves the spilled file directly by path.
         var window = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "spill_read",
-            Arguments = JsonSerializer.SerializeToElement(new { spill_id = "spill_1", offset = 0, max_chars = 100 }),
+            Name = "read",
+            Arguments = JsonSerializer.SerializeToElement(new { file_path = spill.Path, offset = 1, limit = 20 }),
             CallId = "call_read_1",
             Signal = CancellationToken.None,
             Agent = agent,
         });
-        Assert.False(window.IsError);
+        Assert.False(window.IsError, window.Error?.Message ?? "no error");
         var text = Assert.IsType<TextBlock>(window.Content.Single()).Text;
         Assert.Contains("HEAD-A-", text);
-        Assert.Contains("remaining_chars:", text);
+        Assert.Contains("TAIL-A", text);
     }
 
     [Fact]
@@ -395,6 +398,54 @@ public class ScheduleTests : IAsyncDisposable, IDisposable
             _schedules.Create(_agent.Session.Id, "too fast", afterSeconds: null, at: null, everySeconds: 0));
     }
 
+    [Fact]
+    public async Task ScheduleTool_BindsSnakeCaseAfterAndEverySeconds()
+    {
+        var created = await _harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "schedule",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "create", text = "check build", after_seconds = 3600 }),
+            CallId = "call_sched_1",
+            Signal = CancellationToken.None,
+            Agent = _agent,
+        });
+        Assert.False(created.IsError, created.Error?.Message ?? "no error");
+        var id = created.Value!.Value.GetProperty("record").GetProperty("id").GetString()!;
+
+        var repeated = await _harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "schedule",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "create", text = "poll status", every_seconds = 120 }),
+            CallId = "call_sched_2",
+            Signal = CancellationToken.None,
+            Agent = _agent,
+        });
+        Assert.False(repeated.IsError, repeated.Error?.Message ?? "no error");
+        Assert.Equal(120, repeated.Value!.Value.GetProperty("record").GetProperty("everySeconds").GetInt32());
+
+        var listed = await _harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "schedule",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "list" }),
+            CallId = "call_sched_3",
+            Signal = CancellationToken.None,
+            Agent = _agent,
+        });
+        Assert.False(listed.IsError);
+        Assert.Equal(2, listed.Value!.Value.GetProperty("records").GetArrayLength());
+
+        var deleted = await _harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "schedule",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "delete", id }),
+            CallId = "call_sched_4",
+            Signal = CancellationToken.None,
+            Agent = _agent,
+        });
+        Assert.False(deleted.IsError);
+        Assert.Single(_schedules.List(_agent.Session.Id));
+    }
+
     public async ValueTask DisposeAsync() => await _schedules.DisposeAsync();
     public void Dispose() => _harness.Ctx.DisposeAsync().AsTask().GetAwaiter().GetResult();
 }
@@ -424,6 +475,7 @@ public class McpClientTests : IAsyncDisposable
                 send({"jsonrpc": "2.0", "id": msg["id"], "result": {"tools": [{
                     "name": "echo",
                     "description": "Echo the given text.",
+                    "annotations": {"readOnlyHint": True},
                     "inputSchema": {"type": "object",
                                     "properties": {"text": {"type": "string", "description": "text to echo"}},
                                     "required": ["text"]}}]}})
@@ -464,22 +516,57 @@ public class McpClientTests : IAsyncDisposable
             var tool = harness.Tools.Get("mcp__testsrv__echo");
             Assert.NotNull(tool);
             Assert.Contains("Echo the given text.", tool!.Description);
+            Assert.True(tool.DeferLoading);
+            // readOnlyHint annotation maps directly to parallel execution safety.
+            Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("mcp__testsrv__echo", JsonSerializer.SerializeToElement(new { text = "hi" }), null));
 
-            // Raw schema passthrough reaches the model-facing schemas.
-            var schema = harness.Tools.Schemas().Single(s => s.Name == "mcp__testsrv__echo");
+            // Deferred MCP tools stay out of the wire schema array; tool_search + tool_invoke stand in.
+            var wireNames = harness.Tools.Schemas().Select(s => s.Name).ToHashSet();
+            Assert.DoesNotContain("mcp__testsrv__echo", wireNames);
+            Assert.Contains("tool_search", wireNames);
+            Assert.Contains("tool_invoke", wireNames);
+
+            // UI pickers and AllSchemas still expose the full schema.
+            var schema = harness.Tools.AllSchemas().Single(s => s.Name == "mcp__testsrv__echo");
             Assert.Contains("\"text\"", schema.Parameters.GetRawText());
 
             var agent = harness.CreateAgent();
-            var result = await harness.Tools.Execute(new ToolExecutionInput
+            // Cache-safe progressive discovery: tool_search finds the schema, tool_invoke runs it.
+            var searched = await harness.Tools.Execute(new ToolExecutionInput
+            {
+                Name = "tool_search",
+                Arguments = JsonSerializer.SerializeToElement(new { query = "echo" }),
+                CallId = "call_mcp_search",
+                Signal = CancellationToken.None,
+                Agent = agent,
+            });
+            Assert.False(searched.IsError, searched.Error?.Message ?? "no error");
+            var searchText = Assert.IsType<TextBlock>(searched.Content.Single()).Text;
+            Assert.Contains("mcp__testsrv__echo", searchText);
+            Assert.Contains("\"text\"", searchText);
+
+            var invoked = await harness.Tools.Execute(new ToolExecutionInput
+            {
+                Name = "tool_invoke",
+                Arguments = JsonSerializer.SerializeToElement(new { name = "mcp__testsrv__echo", arguments = new { text = "hello mcp" } }),
+                CallId = "call_mcp_invoke",
+                Signal = CancellationToken.None,
+                Agent = agent,
+            });
+            Assert.False(invoked.IsError, invoked.Error?.Message ?? "no error");
+            Assert.Contains("echo: hello mcp", Assert.IsType<TextBlock>(invoked.Content.Single()).Text);
+
+            // Direct execution still works too (e.g. if deferred loading is toggled off).
+            var direct = await harness.Tools.Execute(new ToolExecutionInput
             {
                 Name = "mcp__testsrv__echo",
-                Arguments = JsonSerializer.SerializeToElement(new { text = "hello mcp" }),
+                Arguments = JsonSerializer.SerializeToElement(new { text = "direct mcp" }),
                 CallId = "call_mcp_1",
                 Signal = CancellationToken.None,
                 Agent = agent,
             });
-            Assert.False(result.IsError);
-            Assert.Contains("echo: hello mcp", Assert.IsType<TextBlock>(result.Content.Single()).Text);
+            Assert.False(direct.IsError);
+            Assert.Contains("echo: direct mcp", Assert.IsType<TextBlock>(direct.Content.Single()).Text);
         }
         finally
         {

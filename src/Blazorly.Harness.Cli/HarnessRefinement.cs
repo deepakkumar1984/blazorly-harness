@@ -202,7 +202,7 @@ public static class HarnessRefinement
             + "Allowed keys: schemaVersion, name, parentId, instructions, toolGuidance, settings, files. "
             + "Settings may contain only tokenSaverToolOutput, tokenSaverTerseOutput, tokenSaverMinimalCode, answerStyle, compactionThreshold, compactionPrunerChars. "
             + "Files may contain skills/<name>/SKILL.md (name and description frontmatter), their scripts/<file>, and scripts/<file>. "
-            + "Keep edits small, ship every referenced helper, and use skills discoverable through search_skills. No permissions, credentials, plugins or host settings. ";
+            + "Keep edits small, ship every referenced helper, and use skills discoverable through the skill tool. No permissions, credentials, plugins or host settings. ";
 
         async Task<HarnessProfile> Draft(string kind, string instruction)
         {

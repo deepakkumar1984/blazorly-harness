@@ -112,48 +112,48 @@ public class TerminalTests
         var start = Directory.CreateTempSubdirectory("bz-term-start").FullName;
         var agent = harness.CreateAgent(cwd: start);
 
-        var opened = await harness.Tools.Execute(TestInput.For(agent, "terminal_open", new { type = "shell" }));
+        var opened = await harness.Tools.Execute(TestInput.For(agent, "terminal", new { action = "open", type = "shell" }));
         Assert.False(opened.IsError);
         var sessionId = opened.V().GetProperty("sessionId").GetString()!;
         Assert.StartsWith("term_", sessionId);
 
-        var hello = await harness.Tools.Execute(TestInput.For(agent, "terminal_send",
-            new { session_id = sessionId, text = "echo hello" }));
+        var hello = await harness.Tools.Execute(TestInput.For(agent, "terminal",
+            new { action = "send", session_id = sessionId, text = "echo hello" }));
         Assert.False(hello.IsError);
         Assert.Contains("hello", hello.V().GetProperty("output").GetString());
 
         // state persists: cd then pwd in the same shell. The cd's prompt-settle can lag under
         // host load, so poll pwd until the shell reports the moved cwd (bounded).
-        await harness.Tools.Execute(TestInput.For(agent, "terminal_send",
-            new { session_id = sessionId, text = "cd /tmp" }));
+        await harness.Tools.Execute(TestInput.For(agent, "terminal",
+            new { action = "send", session_id = sessionId, text = "cd /tmp" }));
         string pwdOutput = "";
         for (var attempt = 0; attempt < 25 && !pwdOutput.Contains("/tmp"); attempt++)
         {
-            var pwd = await harness.Tools.Execute(TestInput.For(agent, "terminal_send",
-                new { session_id = sessionId, text = "pwd" }));
+            var pwd = await harness.Tools.Execute(TestInput.For(agent, "terminal",
+                new { action = "send", session_id = sessionId, text = "pwd" }));
             pwdOutput = pwd.V().GetProperty("output").GetString()!;
             if (!pwdOutput.Contains("/tmp")) await Task.Delay(200);
         }
         Assert.Contains("/tmp", pwdOutput);
         Assert.DoesNotContain(start, pwdOutput);
 
-        var read = await harness.Tools.Execute(TestInput.For(agent, "terminal_read",
-            new { session_id = sessionId }));
+        var read = await harness.Tools.Execute(TestInput.For(agent, "terminal",
+            new { action = "read", session_id = sessionId }));
         Assert.False(read.IsError);
         Assert.Contains("hello", read.V().GetProperty("text").GetString());
 
-        var list = await harness.Tools.Execute(TestInput.For(agent, "terminal_list", new { }));
+        var list = await harness.Tools.Execute(TestInput.For(agent, "terminal", new { action = "list" }));
         Assert.False(list.IsError);
         Assert.Contains(list.V().GetProperty("sessions").EnumerateArray(),
             s => s.GetProperty("sessionId").GetString() == sessionId);
 
-        var closed = await harness.Tools.Execute(TestInput.For(agent, "terminal_close",
-            new { session_id = sessionId }));
+        var closed = await harness.Tools.Execute(TestInput.For(agent, "terminal",
+            new { action = "close", session_id = sessionId }));
         Assert.False(closed.IsError);
         Assert.True(closed.V().GetProperty("closed").GetBoolean());
 
-        var afterClose = await harness.Tools.Execute(TestInput.For(agent, "terminal_send",
-            new { session_id = sessionId, text = "echo gone" }));
+        var afterClose = await harness.Tools.Execute(TestInput.For(agent, "terminal",
+            new { action = "send", session_id = sessionId, text = "echo gone" }));
         Assert.True(afterClose.IsError);
         Assert.Equal("NO_SESSION", afterClose.Error?.Info?.Code);
     }
@@ -166,23 +166,23 @@ public class TerminalTests
         var owner = harness.CreateAgent();
         var stranger = harness.CreateAgent();
 
-        var opened = await harness.Tools.Execute(TestInput.For(owner, "terminal_open", new { type = "shell", name = "build" }));
+        var opened = await harness.Tools.Execute(TestInput.For(owner, "terminal", new { action = "open", type = "shell", name = "build" }));
         var sessionId = opened.V().GetProperty("sessionId").GetString()!;
 
-        var foreignSend = await harness.Tools.Execute(TestInput.For(stranger, "terminal_send",
-            new { session_id = sessionId, text = "echo nope" }));
+        var foreignSend = await harness.Tools.Execute(TestInput.For(stranger, "terminal",
+            new { action = "send", session_id = sessionId, text = "echo nope" }));
         Assert.True(foreignSend.IsError);
         Assert.Equal("NOT_OWNER", foreignSend.Error?.Info?.Code);
 
-        var foreignList = await harness.Tools.Execute(TestInput.For(stranger, "terminal_list", new { }));
+        var foreignList = await harness.Tools.Execute(TestInput.For(stranger, "terminal", new { action = "list" }));
         Assert.Empty(foreignList.V().GetProperty("sessions").EnumerateArray());
 
-        var foreignClose = await harness.Tools.Execute(TestInput.For(stranger, "terminal_close",
-            new { session_id = sessionId }));
+        var foreignClose = await harness.Tools.Execute(TestInput.For(stranger, "terminal",
+            new { action = "close", session_id = sessionId }));
         Assert.True(foreignClose.IsError);
 
-        var ownedClose = await harness.Tools.Execute(TestInput.For(owner, "terminal_close",
-            new { session_id = sessionId }));
+        var ownedClose = await harness.Tools.Execute(TestInput.For(owner, "terminal",
+            new { action = "close", session_id = sessionId }));
         Assert.False(ownedClose.IsError);
     }
 
@@ -194,8 +194,8 @@ public class TerminalTests
 
         var result = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "terminal_list",
-            Arguments = JsonSerializer.SerializeToElement(new { }),
+            Name = "terminal",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "list" }),
             CallId = Ids.NewCallId(),
             Signal = CancellationToken.None,
         });

@@ -56,6 +56,13 @@ public sealed record HeadlessResult
 /// </summary>
 public static class HeadlessRunner
 {
+    /// <summary>Interactive UI-only tools excluded from non-interactive headless runs.</summary>
+    public static IReadOnlySet<string> HeadlessDeniedTools { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ask_user_question",
+        "exit_plan_mode",
+    };
+
     public static async Task<HeadlessResult> RunAsync(HeadlessOptions options, CancellationToken ct = default)
     {
         HarnessBootstrapper? bootstrapper = null;
@@ -84,6 +91,7 @@ public static class HeadlessRunner
             var agent = options.ResumeSessionId is { } resume
                 ? await bootstrapper.Loop.ResumeAsync(resume, route).ConfigureAwait(false)
                 : bootstrapper.Loop.Create(new SessionMeta(Cwd: workspace.Root), route);
+            agent.Ctx.Effect(bootstrapper.Tools.Restrict(agent.ScopeKey, deny: HeadlessDeniedTools).Dispose);
             if (!string.IsNullOrWhiteSpace(options.Effort))
                 agent.Options = agent.Options with { ReasoningEffort = options.Effort };
 

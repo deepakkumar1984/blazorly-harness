@@ -27,7 +27,7 @@ public class GoalTests
         new GoalPlugin().Apply(harness.Ctx);
         var agent = harness.CreateAgent();
 
-        var result = await harness.Tools.Execute(Input(agent, "create_goal", new { objective = "ship the goals feature", max_goal_rounds = 3 }));
+        var result = await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "ship the goals feature", max_goal_rounds = 3 }));
         Assert.False(result.IsError);
         Assert.Contains("Goal created", Assert.IsType<TextBlock>(result.Content.Single()).Text);
 
@@ -44,9 +44,9 @@ public class GoalTests
 
         // omitted cap defaults to 5; the goal section rides the system prompt
         var other = harness.CreateAgent();
-        Assert.False((await harness.Tools.Execute(Input(other, "create_goal", new { objective = "default cap" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(other, "goal", new { action = "create", objective = "default cap" }))).IsError);
         Assert.Equal(GoalService.DefaultMaxRounds, GoalService.Active(other.Session)!.MaxRounds);
-        Assert.Contains(harness.Prompt.Assemble(agent, null).Sections, s => s.Name == "goal" && s.Text.Contains("create_goal"));
+        Assert.Contains(harness.Prompt.Assemble(agent, null).Sections, s => s.Name == "goal" && s.Text.Contains("goal tool"));
     }
 
     [Fact]
@@ -55,26 +55,26 @@ public class GoalTests
         await using var harness = TestHarness.Create();
         new GoalPlugin().Apply(harness.Ctx);
         var agent = harness.CreateAgent();
-        await harness.Tools.Execute(Input(agent, "create_goal", new { objective = "write docs", max_goal_rounds = 5 }));
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "write docs", max_goal_rounds = 5 }));
 
-        Assert.False((await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "pause" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal", new { action = "pause" }))).IsError);
         Assert.Null(GoalService.Active(agent.Session));
         Assert.Equal(GoalStatus.Paused, GoalService.Fold(agent.Session)!.Status);
 
-        Assert.False((await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "block", reason = "missing credentials" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal", new { action = "block", reason = "missing credentials" }))).IsError);
         var blocked = GoalService.Fold(agent.Session)!;
         Assert.Equal(GoalStatus.Blocked, blocked.Status);
         Assert.Equal("missing credentials", blocked.BlockedReason);
 
-        Assert.False((await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "resume" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal", new { action = "resume" }))).IsError);
         var resumed = GoalService.Active(agent.Session);
         Assert.NotNull(resumed);
         Assert.Null(resumed!.BlockedReason);
 
-        Assert.False((await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "edit", objective = "write the docs and tests" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal", new { action = "edit", objective = "write the docs and tests" }))).IsError);
         Assert.Equal("write the docs and tests", GoalService.Active(agent.Session)!.Objective);
 
-        Assert.False((await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "complete" }))).IsError);
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal", new { action = "complete" }))).IsError);
         Assert.Null(GoalService.Active(agent.Session));
         Assert.Equal(GoalStatus.Complete, GoalService.Fold(agent.Session)!.Status);
     }
@@ -85,9 +85,9 @@ public class GoalTests
         await using var harness = TestHarness.Create();
         new GoalPlugin().Apply(harness.Ctx);
         var agent = harness.CreateAgent();
-        await harness.Tools.Execute(Input(agent, "create_goal", new { objective = "needs a reason to block" }));
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "needs a reason to block" }));
 
-        var result = await harness.Tools.Execute(Input(agent, "update_goal", new { operation = "block" }));
+        var result = await harness.Tools.Execute(Input(agent, "goal", new { action = "block" }));
         Assert.True(result.IsError);
         Assert.Equal(ToolErrorCodes.InvalidArgs, result.Error!.Info!.Code);
     }
@@ -98,7 +98,7 @@ public class GoalTests
         await using var harness = TestHarness.Create(_ => Scripted.Text("ok"));
         new GoalPlugin().Apply(harness.Ctx);
         var agent = harness.CreateAgent();
-        await harness.Tools.Execute(Input(agent, "create_goal", new { objective = "write the report", max_goal_rounds = 2 }));
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "write the report", max_goal_rounds = 2 }));
 
         agent.Followup(Message.CreateUserText("start"));
         await agent.WhenIdleAsync();
@@ -117,7 +117,7 @@ public class GoalTests
         await using var harness = TestHarness.Create(_ => Scripted.Text("ok"));
         new GoalPlugin().Apply(harness.Ctx);
         var agent = harness.CreateAgent();
-        await harness.Tools.Execute(Input(agent, "create_goal", new { objective = "one shot", max_goal_rounds = 1 }));
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "one shot", max_goal_rounds = 1 }));
 
         agent.Followup(Message.CreateUserText("start"));
         await agent.WhenIdleAsync();

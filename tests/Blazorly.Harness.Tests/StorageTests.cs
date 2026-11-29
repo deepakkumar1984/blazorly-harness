@@ -268,7 +268,7 @@ public class AttachmentTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadImageToolAttachesValidImages()
+    public async Task ReadToolAttachesValidImagesAndDefersImageBlock()
     {
         var cwd = Path.Combine(_root, "project");
         Directory.CreateDirectory(cwd);
@@ -279,13 +279,15 @@ public class AttachmentTests : IDisposable
         var imagePath = Path.Combine(cwd, "tiny.png");
         await File.WriteAllBytesAsync(imagePath, TinyPng);
 
+        var deferred = new List<Blazorly.Harness.Llm.Message>();
         var result = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "read_image",
+            Name = "read",
             Arguments = JsonSerializer.SerializeToElement(new { file_path = "tiny.png" }),
             CallId = "c1",
             Signal = CancellationToken.None,
             Agent = agent,
+            DeferContextAsync = msg => { deferred.Add(msg); return Task.CompletedTask; },
         });
         Assert.False(result.IsError, result.Error?.Message ?? "no error");
 
@@ -298,10 +300,15 @@ public class AttachmentTests : IDisposable
         var stored = await service.ReadAsync(attachmentId);
         Assert.NotNull(stored);
         Assert.Equal(TinyPng, stored!.Data);
+
+        var deferredMsg = Assert.Single(deferred);
+        var imgBlock = Assert.Single(deferredMsg.Content.OfType<Blazorly.Harness.Llm.ImageBlock>());
+        Assert.Equal(attachmentId, imgBlock.AttachmentId);
+        Assert.Equal("image/png", imgBlock.MimeType);
     }
 
     [Fact]
-    public async Task ReadImageToolRejectsNonImages()
+    public async Task ReadToolReadsPlainTextWithoutImageAttachment()
     {
         var cwd = Path.Combine(_root, "project");
         Directory.CreateDirectory(cwd);
@@ -314,18 +321,19 @@ public class AttachmentTests : IDisposable
 
         var result = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "read_image",
+            Name = "read",
             Arguments = JsonSerializer.SerializeToElement(new { file_path = "notes.txt" }),
             CallId = "c1",
             Signal = CancellationToken.None,
             Agent = agent,
         });
-        Assert.True(result.IsError);
-        Assert.Equal("UNSUPPORTED_IMAGE", result.Error!.Info!.Code);
+        Assert.False(result.IsError, result.Error?.Message ?? "no error");
+        Assert.Equal("not an image", result.Value!.Value.GetProperty("lines")[0].GetProperty("text").GetString());
+        Assert.False(result.Value!.Value.TryGetProperty("attachmentId", out var att) && att.ValueKind == JsonValueKind.String);
     }
 
     [Fact]
-    public async Task ReadImageToolEnforcesTheSizeCap()
+    public async Task ReadToolEnforcesImageSizeCap()
     {
         var cwd = Path.Combine(_root, "project");
         Directory.CreateDirectory(cwd);
@@ -333,14 +341,14 @@ public class AttachmentTests : IDisposable
         new AttachmentPlugin(Path.Combine(_root, "attachments")).Apply(harness.Ctx);
         var agent = harness.CreateAgent(cwd);
 
-        var oversized = new byte[ReadImageTool.MaxBytes + 1];
+        var oversized = new byte[ReadTool.MaxImageBytes + 1];
         OversizedPngHeader().CopyTo(oversized);
         var imagePath = Path.Combine(cwd, "huge.png");
         await File.WriteAllBytesAsync(imagePath, oversized);
 
         var result = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "read_image",
+            Name = "read",
             Arguments = JsonSerializer.SerializeToElement(new { file_path = "huge.png" }),
             CallId = "c1",
             Signal = CancellationToken.None,

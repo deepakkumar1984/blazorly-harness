@@ -84,6 +84,10 @@ public abstract class ToolDefinition
 
     public virtual int? TimeoutMs => null;
     public virtual bool IsConcurrencySafe(JsonElement args) => false;
+    /// <summary>When false, the tool is omitted from model-facing schemas (e.g. skill when 0 skills are installed).</summary>
+    public virtual bool IsAvailable => true;
+    /// <summary>When true, the tool stays out of the wire tools array and is discovered via tool_search + tool_invoke.</summary>
+    public virtual bool DeferLoading => false;
     public virtual ToolCallView? PresentCall(JsonElement args) => null;
     public virtual ToolResultView? PresentResult(JsonElement args, ToolExecutionResult result) => null;
 

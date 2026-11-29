@@ -329,13 +329,13 @@ public class TeamConcurrencyTests
         new SubagentToolsPlugin().Apply(harness.Ctx);
         var lead = harness.CreateAgent();
 
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("spawn_teammate", JsonSerializer.SerializeToElement(new { label = "a" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("send_message", JsonSerializer.SerializeToElement(new { to_session_id = "x", body = "y" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("interrupt_agent", JsonSerializer.SerializeToElement(new { session_id = "x" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("wait_agent", JsonSerializer.SerializeToElement(new { session_id = "x" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team_task_create", JsonSerializer.SerializeToElement(new { title = "t" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("subagent_start", JsonSerializer.SerializeToElement(new { prompt = "p" }), lead.ScopeKey));
-        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("subagent_send", JsonSerializer.SerializeToElement(new { session_id = "x", prompt = "p" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team", JsonSerializer.SerializeToElement(new { action = "spawn", label = "a" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team", JsonSerializer.SerializeToElement(new { action = "send", session_id = "x", body = "y" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team", JsonSerializer.SerializeToElement(new { action = "interrupt", session_id = "x" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team", JsonSerializer.SerializeToElement(new { action = "wait", session_id = "x" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("team_task", JsonSerializer.SerializeToElement(new { action = "create", title = "t" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("subagent", JsonSerializer.SerializeToElement(new { action = "start", prompt = "p" }), lead.ScopeKey));
+        Assert.Equal(ToolRuntime.Mode.Parallel, harness.Tools.ExecutionMode("subagent", JsonSerializer.SerializeToElement(new { action = "send", session_id = "x", prompt = "p" }), lead.ScopeKey));
     }
 
     [Fact]
@@ -356,10 +356,10 @@ public class TeamConcurrencyTests
         var first = await service.SpawnTeammateAsync(lead, "one");
         var second = await service.SpawnTeammateAsync(lead, "two");
 
-        var sendOne = harness.Tools.Execute(Input(lead, "send_message",
-            new { to_session_id = first.SessionId, body = "TASK-ONE" }));
-        var sendTwo = harness.Tools.Execute(Input(lead, "send_message",
-            new { to_session_id = second.SessionId, body = "TASK-TWO" }));
+        var sendOne = harness.Tools.Execute(Input(lead, "team",
+            new { action = "send", session_id = first.SessionId, body = "TASK-ONE" }));
+        var sendTwo = harness.Tools.Execute(Input(lead, "team",
+            new { action = "send", session_id = second.SessionId, body = "TASK-TWO" }));
         var results = await Task.WhenAll(sendOne, sendTwo);
 
         Assert.All(results, r => Assert.False(r.IsError));
@@ -392,8 +392,8 @@ public class TeamConcurrencyTests
 
         // two sends race at the per-child gate; both must deliver exactly one turn each
         var sends = await Task.WhenAll(
-            harness.Tools.Execute(Input(lead, "send_message", new { to_session_id = target, body = "SLOW-TASK" })),
-            harness.Tools.Execute(Input(lead, "send_message", new { to_session_id = target, body = "FAST-TASK" })));
+            harness.Tools.Execute(Input(lead, "team", new { action = "send", session_id = target, body = "SLOW-TASK" })),
+            harness.Tools.Execute(Input(lead, "team", new { action = "send", session_id = target, body = "FAST-TASK" })));
         Assert.All(sends, r => Assert.False(r.IsError));
         Assert.Equal("slow reply", sends[0].Value.GetValueOrDefault().GetProperty("reply").GetString());
         Assert.Equal("fast reply", sends[1].Value.GetValueOrDefault().GetProperty("reply").GetString());

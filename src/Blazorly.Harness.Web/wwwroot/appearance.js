@@ -29,26 +29,26 @@
         { id: "terminal", name: "Terminal", description: "Hacker green", dark: true, accent: "matrix" }
     ];
 
-    // Each accent carries a light-theme and a dark-theme lightness so the same
-    // choice stays legible on both families of palettes.
+    // Each accent carries WCAG-verified light-theme and dark-theme lightness values
+    // so foreground links, tabs, and filled buttons stay ≥4.5:1 on both palette families.
     const accents = [
-        { id: "iris", name: "Iris", h: 256, s: 80, l: 60, ld: 70, hex: "#7347eb", hexDark: "#9675f0" },
-        { id: "coral", name: "Coral", h: 12, s: 90, l: 56, ld: 64, hex: "#f4522a", hexDark: "#f67251" },
-        { id: "rose", name: "Rose", h: 335, s: 80, l: 55, ld: 66, hex: "#e8307d", hexDark: "#ee639d" },
-        { id: "sun", name: "Sunny", h: 40, s: 96, l: 48, ld: 56, hex: "#f0a205", hexDark: "#fbb323" },
-        { id: "lime", name: "Lime", h: 85, s: 70, l: 38, ld: 52, hex: "#6ca51d", hexDark: "#93da2f" },
-        { id: "mint", name: "Mint", h: 160, s: 75, l: 34, ld: 48, hex: "#16986c", hexDark: "#1fd699" },
-        { id: "matrix", name: "Matrix", h: 135, s: 90, l: 36, ld: 50, hex: "#09ae32", hexDark: "#0df246" },
-        { id: "sky", name: "Sky", h: 208, s: 92, l: 48, ld: 60, hex: "#0a82eb", hexDark: "#3b9ff7" },
-        { id: "indigo", name: "Indigo", h: 228, s: 80, l: 55, ld: 68, hex: "#3055e8", hexDark: "#6c86ef" },
+        { id: "iris", name: "Iris", h: 256, s: 78, l: 54, ld: 72, hex: "#5f2ee5", hexDark: "#9e80ef" },
+        { id: "coral", name: "Coral", h: 12, s: 86, l: 44, ld: 65, hex: "#d13610", hexDark: "#f37859" },
+        { id: "rose", name: "Rose", h: 335, s: 76, l: 45, ld: 68, hex: "#ca1c64", hexDark: "#eb6fa3" },
+        { id: "sun", name: "Sunny", h: 36, s: 94, l: 32, ld: 60, hex: "#9e6105", hexDark: "#f9ac39" },
+        { id: "lime", name: "Lime", h: 88, s: 72, l: 28, ld: 56, hex: "#4b7b14", hexDark: "#94e03e" },
+        { id: "mint", name: "Mint", h: 160, s: 78, l: 28, ld: 50, hex: "#107f5a", hexDark: "#1ce3a1" },
+        { id: "matrix", name: "Matrix", h: 135, s: 86, l: 28, ld: 52, hex: "#0a8529", hexDark: "#1bee50" },
+        { id: "sky", name: "Sky", h: 208, s: 90, l: 39, ld: 63, hex: "#0a69bd", hexDark: "#4ca6f6" },
+        { id: "indigo", name: "Indigo", h: 228, s: 78, l: 49, ld: 71, hex: "#1b42de", hexDark: "#7b92ef" },
         { id: "mono", name: "Mono", h: 250, s: 8, l: 14, ld: 92, hex: "#222127", hexDark: "#eae9ec" }
     ];
 
     const fonts = [
-        { id: "playful", name: "Playful", description: "Bricolage Grotesque + Inter" },
-        { id: "clean", name: "Clean", description: "Inter, crisp and familiar" },
+        { id: "clean", name: "Studio", description: "DM Sans, crisp and balanced" },
+        { id: "playful", name: "Expressive", description: "Bricolage Grotesque + DM Sans" },
         { id: "friendly", name: "Friendly", description: "Nunito, soft and round" },
-        { id: "techy", name: "Techy", description: "Space Grotesk + DM Sans" },
+        { id: "techy", name: "Geometric", description: "Space Grotesk + DM Sans" },
         { id: "editorial", name: "Editorial", description: "Fraunces + Lora" },
         { id: "mono", name: "Mono", description: "JetBrains Mono everywhere" },
         { id: "system", name: "System", description: "Your device's fonts" }
@@ -61,10 +61,10 @@
     ];
 
     const textSizes = [
-        { id: "sm", name: "Compact", px: 14, sample: "0.45rem" },
-        { id: "md", name: "Default", px: 16, sample: "0.58rem" },
-        { id: "lg", name: "Large", px: 17.5, sample: "0.72rem" },
-        { id: "xl", name: "Extra large", px: 19, sample: "0.86rem" }
+        { id: "sm", name: "Compact", px: 14, sample: "0.8125rem" },
+        { id: "md", name: "Default", px: 16, sample: "0.9375rem" },
+        { id: "lg", name: "Large", px: 17.5, sample: "1.0625rem" },
+        { id: "xl", name: "Extra large", px: 19, sample: "1.25rem" }
     ];
 
     const radii = [
@@ -90,7 +90,7 @@
     const legacyThemes = { dark: "ocean", light: "mist", graphite: "graphite", forest: "forest", dusk: "midnight" };
     const legacyFonts = { inter: "clean", manrope: "friendly", system: "system", serif: "editorial" };
 
-    const deviceTheme = window.matchMedia("(prefers-color-scheme: light)");
+    const deviceTheme = window.matchMedia("(prefers-color-scheme: dark)");
     const subscribers = new Map();
     let nextSubscriber = 0;
     let persisted = true;
@@ -181,10 +181,16 @@
 
     function accentCss(theme) {
         const { h, s, l } = resolveAccent(theme);
+        const contrast = contrastOf(h, s, l);
         const mono = s < 20;
-        return `:root { --accent: hsl(${h} ${s}% ${l}%); --accent-contrast: ${contrastOf(h, s, l)};`
-            + ` --brand-2: ${mono ? `hsl(${h} ${s}% ${Math.min(l + 18, 60)}%)` : `hsl(${(h + 28) % 360} ${Math.min(s, 90)}% ${Math.min(l + 3, 66)}%)`};`
-            + ` --brand-3: ${mono ? `hsl(${h} ${s}% ${Math.min(l + 34, 72)}%)` : `hsl(${(h + 135) % 360} 100% 68%)`}; }\n`;
+        const brand2 = mono
+            ? `hsl(${h} ${s}% ${l < 50 ? Math.max(l - 6, 6) : Math.max(l - 8, 78)}%)`
+            : `hsl(${(h + 12) % 360} ${Math.min(s, 88)}% ${contrast === paper ? Math.max(l - 5, 22) : Math.min(l + 4, 82)}%)`;
+        const brand3 = mono
+            ? `hsl(${h} ${s}% ${Math.min(l + 12, 96)}%)`
+            : `hsl(${(h + 348) % 360} ${Math.min(s, 88)}% ${contrast === paper ? Math.min(l + 3, 56) : Math.min(l + 7, 86)}%)`;
+        return `:root { --accent: hsl(${h} ${s}% ${l}%); --accent-contrast: ${contrast};`
+            + ` --brand-2: ${brand2}; --brand-3: ${brand3}; }\n`;
     }
 
     function resolveAccentOption(theme) {

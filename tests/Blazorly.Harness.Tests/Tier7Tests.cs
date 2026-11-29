@@ -27,7 +27,7 @@ public class SubagentToolPipelineTests
             if (sessionId.Contains("sub")) return Scripted.Text(childReply);
             if (!hasToolResults)
             {
-                return Scripted.ToolCalls(("subagent_start", new { prompt = "FRESH-CHILD-TASK", description = "delegate the work" }));
+                return Scripted.ToolCalls(("subagent", new { action = "start", prompt = "FRESH-CHILD-TASK", description = "delegate the work" }));
             }
             return Scripted.Text("parent done");
         });
@@ -79,7 +79,7 @@ public class SubagentToolPipelineTests
             if (sessionId.Contains("sub")) return Scripted.Text("background child finished its work");
             if (!hasToolResults)
             {
-                return Scripted.ToolCalls(("subagent_start", new { prompt = "BACKGROUND-TASK", mode = "background" }));
+                return Scripted.ToolCalls(("subagent", new { action = "start", prompt = "BACKGROUND-TASK", mode = "background" }));
             }
             return Scripted.Text("parent done");
         });
@@ -111,8 +111,9 @@ public class SubagentToolPipelineTests
             if (sessionId.Contains("sub")) return Scripted.Text("42");
             if (!hasToolResults)
             {
-                return Scripted.ToolCalls(("subagent_start", new
+                return Scripted.ToolCalls(("subagent", new
                 {
+                    action = "start",
                     prompt = "STRUCTURED-TASK",
                     output_schema = JsonSerializer.Deserialize<JsonElement>("{\"type\":\"integer\"}"),
                 }));
@@ -135,8 +136,9 @@ public class SubagentToolPipelineTests
             if (sessionId.Contains("sub")) return Scripted.Text("I refuse to emit JSON");
             if (!hasToolResults)
             {
-                return Scripted.ToolCalls(("subagent_start", new
+                return Scripted.ToolCalls(("subagent", new
                 {
+                    action = "start",
                     prompt = "STRUCTURED-TASK",
                     output_schema = JsonSerializer.Deserialize<JsonElement>("{\"type\":\"integer\"}"),
                 }));
@@ -161,11 +163,11 @@ public class SubagentToolPipelineTests
         {
             var allText = string.Join("\n", options.Messages.SelectMany(m => m.Content).OfType<TextBlock>().Select(b => b.Text));
             if (allText.Contains("Task: FORK-CHILD-TASK")) return Scripted.Text("fork child done");
-            if (options.Messages.SelectMany(m => m.Content).OfType<ToolCallBlock>().Any(c => c.Name == "subagent_start"))
+            if (options.Messages.SelectMany(m => m.Content).OfType<ToolCallBlock>().Any(c => c.Name == "subagent"))
                 return Scripted.Text("parent done");
             if (allText.Contains("FORK-NOW"))
             {
-                return Scripted.ToolCalls(("subagent_start", new { prompt = "FORK-CHILD-TASK", fork = true }));
+                return Scripted.ToolCalls(("subagent", new { action = "start", prompt = "FORK-CHILD-TASK", fork = true }));
             }
             if (options.Messages.SelectMany(m => m.Content).OfType<ToolResultBlock>().Any()) return Scripted.Text("context seeded");
             return Scripted.ToolCalls(("bash", new { command = "echo seed", description = "seed context" }));
@@ -192,7 +194,84 @@ public class SubagentToolPipelineTests
             .Select(b => b.Text));
         Assert.Contains("SEED-CONTEXT", childText);
         Assert.Contains("fork child done", childText);
-}
+    }
+
+    [Fact]
+    public async Task SubagentStart_RolesAndSlimPrompt_EnforceReadOnlyAndVerdictGate()
+    {
+        var seenSchemas = new Dictionary<string, HashSet<string>>();
+        var seenPrompts = new Dictionary<string, string>();
+        var harness = TestHarness.Create(options =>
+        {
+            var sid = options.SessionId ?? "";
+            if (sid.Contains("sub"))
+            {
+                seenSchemas[sid] = (options.Tools ?? []).Select(t => t.Name).ToHashSet();
+                seenPrompts[sid] = options.System ?? "";
+                return Scripted.Text("""{"verdict":"pass","notes":"clean diff","issues":[],"followups":[]}""");
+            }
+            return Scripted.Text("lead done");
+        });
+        await using var _ = harness;
+        var subagents = SubagentService.Mount(harness.Ctx);
+        new SubagentToolsPlugin().Apply(harness.Ctx);
+        new AskUserPlugin().Apply(harness.Ctx);
+        new PlanModePlugin().Apply(harness.Ctx);
+        var lead = harness.CreateAgent();
+
+        // Explorer role: read-only tools only, slim subagent prompt without answer-style bloat.
+        var explore = await harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "subagent",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "start", prompt = "inspect repo", role = "explorer" }),
+            CallId = "call_exp",
+            Signal = CancellationToken.None,
+            Agent = lead,
+        });
+        Assert.False(explore.IsError, explore.Error?.Message ?? "no error");
+        var expId = explore.Value!.Value.GetProperty("session_id").GetString()!;
+        Assert.Contains("read", seenSchemas[expId]);
+        Assert.Contains("glob", seenSchemas[expId]);
+        Assert.Contains("grep", seenSchemas[expId]);
+        Assert.DoesNotContain("write", seenSchemas[expId]);
+        Assert.DoesNotContain("edit", seenSchemas[expId]);
+        Assert.DoesNotContain("todo_write", seenSchemas[expId]);
+        Assert.DoesNotContain("subagent", seenSchemas[expId]);
+        Assert.DoesNotContain("ask_user_question", seenSchemas[expId]);
+        Assert.DoesNotContain("exit_plan_mode", seenSchemas[expId]);
+        Assert.Contains("delegated Senior Software Engineering subagent", seenPrompts[expId]);
+        Assert.DoesNotContain("## 7. Response Format", seenPrompts[expId]);
+
+        // Reviewer role: read-only tools, structured verdict, once per parent session.
+        var review = await harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "subagent",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "start", prompt = "review patch", role = "reviewer" }),
+            CallId = "call_rev1",
+            Signal = CancellationToken.None,
+            Agent = lead,
+        });
+        Assert.False(review.IsError, review.Error?.Message ?? "no error");
+        var revId = review.Value!.Value.GetProperty("session_id").GetString()!;
+        Assert.Contains("read", seenSchemas[revId]);
+        Assert.DoesNotContain("write", seenSchemas[revId]);
+        Assert.Equal("pass", review.Value!.Value.GetProperty("verdict").GetString());
+        Assert.Contains("Reviewer verdict: pass", LastText(review));
+
+        var secondReview = await harness.Tools.Execute(new ToolExecutionInput
+        {
+            Name = "subagent",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "start", prompt = "review again", role = "reviewer" }),
+            CallId = "call_rev2",
+            Signal = CancellationToken.None,
+            Agent = lead,
+        });
+        Assert.True(secondReview.IsError);
+        Assert.Equal("REVIEW_LIMIT", secondReview.Error!.Info!.Code);
+
+        static string LastText(ToolExecutionResult r)
+            => string.Join("\n", r.Content.OfType<TextBlock>().Select(b => b.Text));
+    }
 }
 
 public class E2bClientTests

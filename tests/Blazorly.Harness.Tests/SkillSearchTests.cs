@@ -61,8 +61,8 @@ public sealed class SkillSearchTests
     public void SystemPrompt_Pointer_IsFixedSize_NeverListsCatalog()
     {
         var pointer = SkillPlugin.RenderPointer(2);
-        Assert.Contains("search_skills", pointer);
         Assert.Contains("skill", pointer);
+        Assert.Contains("query", pointer);
         Assert.DoesNotContain("release", pointer, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("paperwork", pointer, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("", SkillPlugin.RenderPointer(0));

@@ -75,7 +75,8 @@ public sealed class WorkspaceAgentService
             var allow = WorkspaceFor(agent.Session.Header.Cwd)?.EnabledTools
                 ?? _harness.Settings.DefaultEnabledTools;
             if (allow is null) return;
-            var restriction = _harness.Tools.Restrict(agent.ScopeKey, new HashSet<string>(allow, StringComparer.Ordinal));
+            var migrated = Core.Tools.ToolGroups.MigrateToolList(allow)!;
+            var restriction = _harness.Tools.Restrict(agent.ScopeKey, new HashSet<string>(migrated, StringComparer.Ordinal));
             _restrictions[agent.Id] = new Entry(agent, restriction);
         }
     }

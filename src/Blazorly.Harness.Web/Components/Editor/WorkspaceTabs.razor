@@ -10,25 +10,25 @@
         }
         @foreach (var tab in WorkspaceUi.Tabs)
         {
-            <div class="code-tab @(WorkspaceUi.ActiveTabKey == tab.Key ? "active" : "")" @key="tab.Key">
+            <div class="code-tab @(WorkspaceUi.ActiveTabKey == tab.Key ? "active" : "")" role="presentation" @key="tab.Key">
                 <button type="button" class="code-tab-name" role="tab"
                         aria-selected="@(WorkspaceUi.ActiveTabKey == tab.Key ? "true" : "false")"
                         aria-label="@(tab.IsChat ? $"Chat: {tab.Title}" : tab.Title)"
                         title="@(tab.RelativePath ?? tab.Title)" @onclick="() => OnActivate.InvokeAsync(tab)">
                     @if (tab.IsChat)
                     {
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3h11v7H9l-3.5 3v-3h-3z" /></svg>
+                        <Icon Name="chat" Size="14" />
                     }
                     else
                     {
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v4h3" /></svg>
+                        <Icon Name="file" Size="14" />
                     }
                     <span class="workspace-tab-title">@tab.Title</span>
-                    @if (tab.Dirty) { <span class="code-dirty" aria-label="Unsaved">●</span> }
+                    @if (tab.Dirty) { <span class="code-dirty" aria-label="Unsaved"><Icon Name="dot" Size="8" /></span> }
                 </button>
-                <button type="button" class="icon code-tab-close" title="Close tab"
+                <button type="button" class="icon icon-svg code-tab-close" title="Close tab"
                         aria-label="@(tab.IsChat ? $"Close chat {tab.Title}" : $"Close {tab.Title}")"
-                        @onclick="() => OnClose.InvokeAsync(tab)">×</button>
+                        @onclick="() => OnClose.InvokeAsync(tab)"><Icon Name="close" Size="11" /></button>
             </div>
         }
     </div>

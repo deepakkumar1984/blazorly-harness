@@ -1,0 +1,94 @@
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+
+<div class="modal-overlay @OverlayClass" @onmousedown="ArmOverlay" @onclick="OnOverlayClick">
+    <div class="modal @CssClass" role="@Role" aria-modal="true"
+         aria-labelledby="@(string.IsNullOrWhiteSpace(Title) ? null : _titleId)"
+         aria-label="@(string.IsNullOrWhiteSpace(Title) ? AriaLabel : null)"
+         tabindex="-1"
+         @ref="_dialog"
+         @onmousedown:stopPropagation="true"
+         @onclick:stopPropagation="true"
+         @onkeydown="OnKeyDown">
+        @if (!string.IsNullOrWhiteSpace(Title) || HeaderExtra is not null)
+        {
+            <div class="modal-head">
+                @if (!string.IsNullOrWhiteSpace(Subtitle))
+                {
+                    <div class="modal-head-text">
+                        <h3 id="@_titleId">@Title</h3>
+                        <div class="modal-subtitle">@Subtitle</div>
+                    </div>
+                }
+                else if (!string.IsNullOrWhiteSpace(Title))
+                {
+                    <h3 id="@_titleId">@Title</h3>
+                }
+                @HeaderExtra
+                <button type="button" class="icon icon-svg modal-close" title="Close (Esc)" aria-label="Close"
+                        disabled="@CloseDisabled" @onclick="TryClose">
+                    <Icon Name="close" Size="12" />
+                </button>
+            </div>
+        }
+        @ChildContent
+        @if (Footer is not null)
+        {
+            <div class="modal-actions">
+                @Footer
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string Role { get; set; } = "dialog";
+    [Parameter] public string CssClass { get; set; } = "";
+    [Parameter] public string OverlayClass { get; set; } = "";
+    [Parameter] public bool CloseDisabled { get; set; }
+    [Parameter] public bool CloseOnBackdrop { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? HeaderExtra { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    private readonly string _titleId = $"modal-title-{Guid.NewGuid():N}";
+    private ElementReference _dialog;
+    private bool _overlayPressed;
+    private bool _opened;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _opened = true;
+        try { await Js.InvokeVoidAsync("blazorly.modal.open", _dialog); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
+    }
+
+    private void ArmOverlay() => _overlayPressed = true;
+
+    private async Task OnOverlayClick()
+    {
+        var armed = _overlayPressed;
+        _overlayPressed = false;
+        if (armed && CloseOnBackdrop) await TryClose();
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await TryClose();
+    }
+
+    private Task TryClose()
+        => CloseDisabled || !OnClose.HasDelegate ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_opened) return;
+        try { await Js.InvokeVoidAsync("blazorly.modal.close"); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
+    }
+}

@@ -151,16 +151,18 @@ public class PatchTests : IDisposable
         // llm/tools/frobnicate have no Enable flags: warned and skipped, nothing changes.
         var settings = Patched("""{"disable": ["llm", "tools", "frobnicate"]}""");
         Assert.True(settings.EnableWeb);
-        Assert.True(settings.EnableCodeMode);
-        Assert.True(settings.EnableTerminals);
+        Assert.True(settings.EnablePlanMode);
+        Assert.True(settings.EnableAskUser);
+        Assert.False(settings.EnableCodeMode);
+        Assert.False(settings.EnableTerminals);
     }
 
     [Fact]
     public void Disable_TurnsFlagsOff()
     {
-        var settings = Patched("""{"disable": ["terminals", "workflows"]}""");
-        Assert.False(settings.EnableTerminals);
-        Assert.False(settings.EnableWorkflows);
+        var settings = Patched("""{"disable": ["plan-mode", "ask-user"]}""");
+        Assert.False(settings.EnablePlanMode);
+        Assert.False(settings.EnableAskUser);
         Assert.True(settings.EnableWeb);
     }
 
@@ -184,13 +186,16 @@ public class BootCompositionTests : BootstrapperTestBase
         try
         {
             var applied = boot.AppliedPlugins.ToList();
-            foreach (var name in new[] { "llm", "systemPrompt", "tools", "sessions", "agents", "agentLoop", "web", "session-query" })
+            foreach (var name in new[] { "llm", "systemPrompt", "tools", "sessions", "agents", "agentLoop", "web", "plan-mode", "skills" })
                 Assert.Contains(name, applied);
             Assert.True(applied.IndexOf("systemPrompt") < applied.IndexOf("tools"));
             Assert.True(applied.IndexOf("sessions") < applied.IndexOf("projections"));
             Assert.True(applied.IndexOf("agents") < applied.IndexOf("agentLoop"));
             Assert.True(applied.IndexOf("tools") < applied.IndexOf("web"));
-            Assert.True(applied.IndexOf("tools") < applied.IndexOf("session-query"));
+            Assert.True(applied.IndexOf("tools") < applied.IndexOf("plan-mode"));
+            // Opt-in heavy/niche capabilities stay unloaded by default to keep the toolset lean.
+            foreach (var optIn in new[] { "session-query", "terminals", "code-mode", "workflows", "goals", "schedule", "teams" })
+                Assert.DoesNotContain(optIn, applied);
             Assert.Equal(applied.Count, applied.Distinct().Count()); // no duplicates
             Assert.NotNull(boot.Loop);
             Assert.NotNull(boot.Sessions);

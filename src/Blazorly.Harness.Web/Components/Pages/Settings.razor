@@ -11,13 +11,20 @@
 <div class="settings-page">
     <div class="settings-topbar">
         <div class="settings-title">
-            <button class="icon settings-back" title="Back to workspace" aria-label="Back to workspace" @onclick="GoBack">←</button>
-            <div><span class="settings-eyebrow">PREFERENCES</span><h1>Settings</h1></div>
+            <button class="icon settings-back" title="Back to workspace" aria-label="Back to workspace" @onclick="GoBack"><Icon Name="chevron-left" Size="16" /></button>
+            <div><h1>Settings</h1></div>
         </div>
         <div class="settings-actions">
+            @if (_savedNotice is { Length: > 0 })
+            {
+                <span class="settings-saved-pill" role="status" aria-live="polite">
+                    <Icon Name="check" Size="12" />
+                    <span>@_savedNotice</span>
+                </span>
+            }
             @if (_tab is not ("appearance" or "updates"))
             {
-                <button class="primary" @onclick="Save" disabled="@(Facade.Harness.SettingsLoadError is not null)">Save settings</button>
+                <button type="button" class="primary" @onclick="Save" disabled="@(Facade.Harness.SettingsLoadError is not null)">Save settings</button>
             }
         </div>
     </div>
@@ -92,7 +99,7 @@
                     <summary>Good to know</summary>
                     <div class="saver-body">
                         <p>Plain styles use short sentences and common words, and explain a technical word the first time it appears. When an answer explains a process with three or more steps, the assistant can add a small diagram — the app draws it as a picture in the chat.</p>
-                        <p>Saved as <code>answerStyle</code> in <code>@Facade.Harness.SettingsFilePath</code>. A workspace's own ⚙ Agent setup instructions still apply; this choice controls only how answers are written.</p>
+                        <p>Saved as <code>answerStyle</code> in <code>@Facade.Harness.SettingsFilePath</code>. A workspace's own Agent setup instructions still apply; this choice controls only how answers are written.</p>
                     </div>
                 </details>
                 break;
@@ -251,12 +258,12 @@
                 <div class="provider-table-wrap">
                     <table class="provider-table">
                         <thead>
-                            <tr><th>Provider</th><th>API type</th><th>Models</th><th><span class="visually-hidden">Actions</span></th></tr>
+                            <tr><th>Provider</th><th>API type</th><th>Key</th><th>Models</th><th><span class="visually-hidden">Actions</span></th></tr>
                         </thead>
                         <tbody>
                             @if (ProviderRows.Count == 0)
                             {
-                                <tr><td colspan="4" class="custom-empty">no providers configured yet</td></tr>
+                                <tr><td colspan="5" class="custom-empty">No providers configured yet. Add one below to start chatting.</td></tr>
                             }
                             @foreach (var row in ProviderRows)
                             {
@@ -273,13 +280,14 @@
                                         }
                                     </td>
                                     <td><span class="api-chip">@row.ApiTypeLabel</span></td>
+                                    <td><span class="key-pill @row.KeyClass">@row.KeyStatus</span></td>
                                     <td><span class="provider-cell-models" title="@row.ModelsTitle">@row.ModelsSummary</span></td>
                                     <td class="provider-actions">
                                         <button type="button" class="ghost small" @onclick="() => DiscoverProviderRow(row)" disabled="@(_rowDiscovering is not null || Facade.Harness.SettingsLoadError is not null)">
                                             @(_rowDiscovering == row.Id ? "Loading…" : "Discover")
                                         </button>
                                         <button type="button" class="ghost small" @onclick="() => EditProvider(row)" disabled="@(Facade.Harness.SettingsLoadError is not null)">Edit</button>
-                                        <button type="button" class="icon danger" title="Remove provider" @onclick="() => RemoveProvider(row)" disabled="@(Facade.Harness.SettingsLoadError is not null)">✕</button>
+                                        <button type="button" class="icon icon-svg danger" title="Remove provider" aria-label="@($"Remove {row.DisplayName}")" @onclick="() => AskRemoveProvider(row)" disabled="@(Facade.Harness.SettingsLoadError is not null)"><Icon Name="close" Size="12" /></button>
                                     </td>
                                 </tr>
                             }
@@ -287,10 +295,10 @@
                     </table>
                 </div>
                 <div class="discover-row">
-                    <button type="button" class="ghost" @onclick="AddProvider" disabled="@(Facade.Harness.SettingsLoadError is not null)">＋ Add provider</button>
+                    <button type="button" class="ghost" @onclick="AddProvider" disabled="@(Facade.Harness.SettingsLoadError is not null)"><Icon Name="plus" Size="12" /> Add provider</button>
                     @if (_rowDiscoverError is not null)
                     {
-                        <span class="discover-error">@_rowDiscoverError</span>
+                        <span class="discover-error" role="alert">@_rowDiscoverError</span>
                     }
                 </div>
                 break;
@@ -334,21 +342,26 @@
                 <div class="settings-block">
                     <span class="settings-block-title">Default tools for every workspace</span>
                     <ToolGroupPicker Tools="_pickerTools" Enabled="_defaultTools" EnabledChanged="OnDefaultToolsChanged"
-                                     Hint="What agents may use in workspaces that have no ⚙ Agent setup selection of their own — a workspace's own choice always wins over this. Everything on means “every tool”, including ones added later (MCP servers, plugins); anything less is exactly that list." />
+                                     Hint="What agents may use in workspaces that have no Agent setup selection of their own — a workspace's own choice always wins over this. Everything on means “every tool”, including ones added later (MCP servers, plugins); anything less is exactly that list." />
                     <p class="settings-note">Applies to live chats when you Save. The switches below unregister a capability from the app entirely and apply after a restart.</p>
                 </div>
-                <label>
-                    <span>Capabilities</span>
-                    <div class="settings-toggles">
-                        @foreach (var (key, label) in Toggles)
-                        {
-                            <label class="toggle">
-                                <input type="checkbox" checked="@(GetToggle(key))" @onchange="e => SetToggle(key, e.Value)" />
-                                <span>@label</span>
-                            </label>
-                        }
-                    </div>
-                </label>
+                <div class="cap-groups">
+                    @foreach (var group in CapabilityGroups)
+                    {
+                        <section class="cap-group">
+                            <h2 class="cap-group-title">@group.Title</h2>
+                            <div class="settings-toggles cap-grid">
+                                @foreach (var (key, label) in group.Items)
+                                {
+                                    <label class="toggle">
+                                        <input type="checkbox" checked="@(GetToggle(key))" @onchange="e => SetToggle(key, e.Value)" />
+                                        <span>@label</span>
+                                    </label>
+                                }
+                            </div>
+                        </section>
+                    }
+                </div>
                 @if (_settings.EnableWeb)
                 {
                     <label>
@@ -433,16 +446,15 @@
 {
     @* No backdrop dismissal by design: selection drags released outside the dialog and
        context-menu clicks land on the overlay as clicks, which used to discard the
-       typed key/URL/model list. Dismissal is explicit: ✕, Cancel, or Escape. *@
-    <div class="modal-overlay">
-        <div class="modal provider-modal" role="dialog" aria-modal="true" aria-label="Provider" @onkeydown="OnModalKey">
-            <div class="modal-head">
-                <h3>@(_isNewProvider ? "Add provider" : $"Edit {_providerModal.Title}")</h3>
-                <button class="icon modal-close" title="Close (Esc)" @onclick="CloseProviderModal">✕</button>
-            </div>
+       typed key/URL/model list. Dismissal is explicit: Close, Cancel, or Escape. *@
+    <Modal Title="@(_isNewProvider ? "Add provider" : $"Edit {_providerModal.Title}")"
+           CssClass="provider-modal"
+           CloseOnBackdrop="false"
+           OnClose="CloseProviderModal">
+        <ChildContent>
             @if (_providerModalError is { Length: > 0 })
             {
-                <div class="discover-error">@_providerModalError</div>
+                <div class="discover-error" role="alert">@_providerModalError</div>
             }
             <div class="provider-grid">
                 <div class="provider-col-fields">
@@ -589,12 +601,31 @@
                     </div>
                 </div>
             </div>
-            <div class="modal-actions">
-                <button class="primary" @onclick="SaveProviderModal">Save provider</button>
-                <button class="ghost" @onclick="CloseProviderModal">Cancel</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CloseProviderModal">Cancel</button>
+            <button type="button" class="primary" @onclick="SaveProviderModal">Save provider</button>
+        </Footer>
+    </Modal>
+}
+
+@if (_confirmRemoveProvider is { } removing)
+{
+    <Modal Title="Remove provider?" Role="alertdialog" CssClass="confirm-modal" OnClose="CancelRemoveProvider">
+        <ChildContent>
+            <p class="confirm-text">
+                Remove “@removing.DisplayName” from your configured providers? Its saved key, base URL override, and discovered model list will be cleared from settings.
+            </p>
+            @if (removing.IsActive)
+            {
+                <p class="form-hint" role="status">This is currently your default provider. New sessions will need another default provider selected.</p>
+            }
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CancelRemoveProvider">Cancel</button>
+            <button type="button" class="danger" @onclick="ConfirmRemoveProvider">Remove provider</button>
+        </Footer>
+    </Modal>
 }
 
 @code {
@@ -748,10 +779,14 @@
     }
 
     private bool _disposed;
+    private string? _savedNotice;
+    private System.Timers.Timer? _savedTimer;
+    private ProviderRow? _confirmRemoveProvider;
 
     public void Dispose()
     {
         _disposed = true;
+        _savedTimer?.Dispose();
         // Navigating away aborts a hung request instead of leaving it to time out.
         try { _modalListCts?.Cancel(); }
         catch (ObjectDisposedException) { }
@@ -1255,6 +1290,7 @@
         Facade.Harness.ApplyProviderSelection();
         SyncDefaultSelection();
         Facade.Harness.SaveSettings();
+        FlashSaved("Provider saved");
     }
 
     private void CloseProviderModal()
@@ -1266,18 +1302,19 @@
         _providerModalError = "";
     }
 
-    private void OnModalKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") CloseProviderModal();
-    }
+    private void AskRemoveProvider(ProviderRow row) => _confirmRemoveProvider = row;
 
-    private void RemoveProvider(ProviderRow row)
+    private void CancelRemoveProvider() => _confirmRemoveProvider = null;
+
+    private void ConfirmRemoveProvider()
     {
+        if (_confirmRemoveProvider is not { } row) return;
+        _confirmRemoveProvider = null;
         _settings.RemoveProvider(row.Id);
         Facade.Harness.ApplyProviderSelection();
         SyncDefaultSelection();
         Facade.Harness.SaveSettings();
-        StateHasChanged();
+        FlashSaved("Provider removed");
     }
 
     /// <summary>Keeps the default-model dropdown in step after the table adds, edits,
@@ -1315,26 +1352,34 @@
         }
     }
 
-    private static readonly (string Key, string Label)[] Toggles =
+    private static readonly (string Title, (string Key, string Label)[] Items)[] CapabilityGroups =
     [
-        ("web", "Web tools (web_search, web_fetch)"),
-        ("skills", "Skills"),
-        ("askuser", "ask_user_question tool"),
-        ("sessionquery", "Session-query tools"),
-        ("goals", "Goals"),
-        ("planmode", "Plan mode"),
-        ("autoplan", "Auto plan mode (complex briefs plan first)"),
-        ("codemode", "run_code (C# scripting)"),
-        ("terminals", "Persistent terminals"),
-        ("workflows", "Workflows + ralph"),
-        ("teams", "Agent teams (experimental)"),
-        ("lsp", "LSP (requires BLAZORLY_LSP command)"),
-        ("hooks", "Hooks bridge (~/.blazorly/hooks.json)"),
-        ("projectinstructions", "Project instructions (AGENTS.md / CLAUDE.md)"),
-        ("autotitles", "Auto session titles"),
-        ("spill", "Tool-output spill (~/.blazorly/spills)"),
-        ("schedule", "Schedule reminders"),
-        ("mcp", "MCP servers (~/.blazorly/mcp.json)"),
+        ("Core workflow", [
+            ("planmode", "Plan mode"),
+            ("autoplan", "Auto plan mode (complex briefs plan first)"),
+            ("goals", "Goals"),
+            ("askuser", "ask_user_question tool"),
+            ("autotitles", "Auto session titles"),
+            ("sessionquery", "Session-query tools"),
+        ]),
+        ("Developer tools", [
+            ("web", "Web tools (web_search, web_fetch)"),
+            ("codemode", "run_code (C# scripting)"),
+            ("terminals", "Persistent terminals"),
+            ("lsp", "LSP (requires BLAZORLY_LSP command)"),
+            ("spill", "Tool-output spill (~/.blazorly/spills)"),
+        ]),
+        ("Multi-agent & automation", [
+            ("workflows", "Workflows + ralph"),
+            ("teams", "Agent teams (experimental)"),
+            ("schedule", "Schedule reminders"),
+        ]),
+        ("Integrations & extensibility", [
+            ("skills", "Skills"),
+            ("projectinstructions", "Project instructions (AGENTS.md / CLAUDE.md)"),
+            ("hooks", "Hooks bridge (~/.blazorly/hooks.json)"),
+            ("mcp", "MCP servers (~/.blazorly/mcp.json)"),
+        ]),
     ];
 
     private bool GetToggle(string key) => key switch
@@ -1389,6 +1434,27 @@
 
     private void GoBack() => Navigation.NavigateTo("/");
 
+    private void FlashSaved(string message)
+    {
+        _savedNotice = message;
+        _savedTimer?.Stop();
+        _savedTimer ??= CreateSavedTimer();
+        _savedTimer.Start();
+        StateHasChanged();
+    }
+
+    private System.Timers.Timer CreateSavedTimer()
+    {
+        var timer = new System.Timers.Timer(3200) { AutoReset = false };
+        timer.Elapsed += (_, _) => _ = InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            _savedNotice = null;
+            StateHasChanged();
+        });
+        return timer;
+    }
+
     private void Save()
     {
         if (_settings.ApiKey is { Length: > 0 } key)
@@ -1401,6 +1467,6 @@
         Facade.Harness.SaveSettings();
         // A changed default tool selection must reach chats that are already open.
         Facade.Harness.WorkspaceAgents?.RefreshAll();
-        Navigation.NavigateTo("/");
+        FlashSaved("Settings saved");
     }
 }

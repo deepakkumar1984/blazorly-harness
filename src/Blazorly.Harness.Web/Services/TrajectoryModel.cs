@@ -125,7 +125,7 @@ public static class TrajectoryBuilder
                         }
                         target.Rows.Add(new TrajectoryRow(
                             "tool",
-                            failed ? "✕" : "✓",
+                            failed ? "close" : "check",
                             name,
                             OneLine(text),
                             failed ? "error" : "completed",
@@ -139,7 +139,7 @@ public static class TrajectoryBuilder
                         var target = step ?? turn?.OpenTail();
                         if (target is null) continue;
                         var message = SessionEventRead.MessageOf(e);
-                        target.Rows.Add(new TrajectoryRow("user", "❯", "you", OneLine(message.FlattenText())));
+                        target.Rows.Add(new TrajectoryRow("user", "user", "you", OneLine(message.FlattenText())));
                         continue;
                     }
                 case SessionEventTypes.AssistantMessage:
@@ -149,14 +149,14 @@ public static class TrajectoryBuilder
                         var payload = SessionEventRead.AssistantMessageOf(e);
                         var reasoning = string.Join(" ", payload.Message.Content.OfType<ReasoningBlock>().Select(b => b.Text)).Trim();
                         if (reasoning.Length > 0)
-                            target.Rows.Add(new TrajectoryRow("thought", "◌", "thought", OneLine(reasoning)));
+                            target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought", OneLine(reasoning)));
                         var text = string.Join("\n", payload.Message.Content.OfType<TextBlock>().Select(b => b.Text)).Trim();
                         if (text.Length > 0 || payload.Interrupted == true)
                         {
                             var meta = payload.Usage is { } usage ? $"{usage.InputTokens} in · {usage.OutputTokens} out" : null;
                             target.Rows.Add(new TrajectoryRow(
                                 "assistant",
-                                "◆",
+                                "chat",
                                 "assistant",
                                 OneLine(text) is { Length: > 0 } line ? line : "(interrupted)",
                                 payload.Interrupted == true ? "interrupted" : null,
@@ -182,7 +182,7 @@ public static class TrajectoryBuilder
         {
             var call = SessionEventRead.ToolCallOf(pending.Call);
             pending.Step.Rows.Add(new TrajectoryRow(
-                "tool", "…", call.Name, OneLine(call.Arguments), "running", ArgsJson: call.Arguments));
+                "tool", "progress", call.Name, OneLine(call.Arguments), "running", ArgsJson: call.Arguments));
         }
 
         return new TrajectoryModel(
@@ -196,19 +196,19 @@ public static class TrajectoryBuilder
 
     private static TrajectoryRow? ChipOf(SessionEvent e) => e.Type switch
     {
-        SessionEventTypes.CompactionStart => new TrajectoryRow("chip", "✷", "compaction started", null),
-        SessionEventTypes.CompactionSummary => new TrajectoryRow("chip", "✷", "compaction summary", null),
-        SessionEventTypes.CompactionEnd => new TrajectoryRow("chip", "✷", "compaction done", null),
-        SessionEventTypes.CompactionPrune => new TrajectoryRow("chip", "✷", "tool outputs pruned", NumberDetail(e, "prunedChars", "chars")),
-        SessionEventTypes.LlmRetry => new TrajectoryRow("chip", "↻", "retry scheduled", RetryDetail(e)),
-        SessionEventTypes.LlmRetryStarted => new TrajectoryRow("chip", "↻", "retrying request", null),
-        SessionEventTypes.SessionTitle => new TrajectoryRow("chip", "✎", "titled", SafeTitle(e)),
-        SessionEventTypes.SandboxMode => new TrajectoryRow("chip", "⛨", "sandbox", SafeDetail(e, "mode")),
-        SessionEventTypes.TodoWrite => new TrajectoryRow("chip", "☰", "todos updated", $"{SessionEventRead.TodosOf(e).Count} entries"),
-        SessionEventTypes.TodoClear => new TrajectoryRow("chip", "☰", "todos cleared", null),
-        SessionEventTypes.GoalChange => new TrajectoryRow("chip", "◎", "goal changed", null),
-        SessionEventTypes.PlanMode => new TrajectoryRow("chip", "▣", "plan mode", SafeDetail(e, "enabled")),
-        SessionEventTypes.ScheduleChange => new TrajectoryRow("chip", "⏰", "schedule changed", null),
+        SessionEventTypes.CompactionStart => new TrajectoryRow("chip", "layers", "compaction started", null),
+        SessionEventTypes.CompactionSummary => new TrajectoryRow("chip", "layers", "compaction summary", null),
+        SessionEventTypes.CompactionEnd => new TrajectoryRow("chip", "layers", "compaction done", null),
+        SessionEventTypes.CompactionPrune => new TrajectoryRow("chip", "layers", "tool outputs pruned", NumberDetail(e, "prunedChars", "chars")),
+        SessionEventTypes.LlmRetry => new TrajectoryRow("chip", "refresh", "retry scheduled", RetryDetail(e)),
+        SessionEventTypes.LlmRetryStarted => new TrajectoryRow("chip", "refresh", "retrying request", null),
+        SessionEventTypes.SessionTitle => new TrajectoryRow("chip", "pencil", "titled", SafeTitle(e)),
+        SessionEventTypes.SandboxMode => new TrajectoryRow("chip", "shield", "sandbox", SafeDetail(e, "mode")),
+        SessionEventTypes.TodoWrite => new TrajectoryRow("chip", "tasks", "todos updated", $"{SessionEventRead.TodosOf(e).Count} entries"),
+        SessionEventTypes.TodoClear => new TrajectoryRow("chip", "tasks", "todos cleared", null),
+        SessionEventTypes.GoalChange => new TrajectoryRow("chip", "flag", "goal changed", null),
+        SessionEventTypes.PlanMode => new TrajectoryRow("chip", "plan", "plan mode", SafeDetail(e, "enabled")),
+        SessionEventTypes.ScheduleChange => new TrajectoryRow("chip", "clock", "schedule changed", null),
         _ => null,
     };
 

@@ -18,6 +18,7 @@ public sealed class FakeOpenAiServer : IDisposable
     private readonly HttpListener _listener = new();
     public string BaseUrl { get; }
     public int Requests { get; private set; }
+    public string? LastRequestBody { get; private set; }
     private readonly int _chunkDelayMs;
 
     public FakeOpenAiServer(int chunkDelayMs = 0)
@@ -59,6 +60,7 @@ public sealed class FakeOpenAiServer : IDisposable
         {
             using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
             var body = reader.ReadToEnd();
+            LastRequestBody = body;
             Requests++;
             if (ctx.Request.Url!.AbsolutePath.EndsWith("/models"))
             {

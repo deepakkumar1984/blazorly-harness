@@ -39,24 +39,19 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
     public override string Name => "bash";
 
     public override string Description =>
-        "Execute a bash command (bash -c) and return its stdout/stderr. Each call runs in a fresh shell: "
-        + "no state (cwd, variables, functions) persists between calls — pass workdir instead of using cd. "
-        + "Non-zero exits are reported as [exit code: N]. Long output is truncated to its tail. "
-        + "File mutations are confined to the session workspace by the sandbox; a blocked write reports "
-        + "[sandbox: ...] — a policy denial, not a bug. Never background with shell operators "
-        + "(&, nohup, disown, setsid, \"... &\"): a shell-backgrounded child inherits the call's output pipes, "
-        + "so a foreground call would hang waiting for output that never closes. For long-running commands "
-        + "(servers, watchers, tails) set run_in_background: true instead: it returns a job id immediately; "
-        + "collect with job_output, stop with job_kill.";
+        "Execute a bash command (bash -c) and return stdout/stderr. Each call is a fresh shell — pass workdir instead of cd. "
+        + "Non-zero exits report [exit code: N]; long output truncates to its tail. "
+        + "Never background with shell operators (&, nohup, disown): for servers/watchers set run_in_background: true "
+        + "and manage the returned job id with the job tool (output/kill).";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
             ["command"] = JsonSchema.String("The bash command to execute."),
-            ["description"] = JsonSchema.String("Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI)."),
-            ["timeoutMs"] = JsonSchema.Number("Timeout in milliseconds; the command is killed on expiry."),
-            ["workdir"] = JsonSchema.String("Working directory for this command. Defaults to the session workspace."),
-            ["run_in_background"] = JsonSchema.Boolean("Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies. Required for servers/watchers — never use shell & for those."),
+            ["description"] = JsonSchema.String("Concise active-voice summary (5-10 words, shown in UI)."),
+            ["timeoutMs"] = JsonSchema.Number("Timeout in milliseconds; kills the command on expiry."),
+            ["workdir"] = JsonSchema.String("Working directory (defaults to session workspace)."),
+            ["run_in_background"] = JsonSchema.Boolean("Start in background and return a job id immediately (manage via job tool; no timeout)."),
         },
         required: ["command", "description"]);
 
@@ -180,7 +175,7 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
             stderr += (stderr.Length > 0 && !stderr.EndsWith('\n') ? "\n" : "")
                 + "[bash: output pipes stayed open after the shell exited — a shell-backgrounded child (&, nohup, disown) "
                 + "is holding them. The process tree was terminated. Re-run servers/watchers with run_in_background: true "
-                + "and read them with job_output; stop them with job_kill.]";
+                + "and manage them with the job tool (output/kill).]";
         }
 
         var (truncatedOut, truncatedAt) = Truncate(stdout);
@@ -286,7 +281,7 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
     {
         if (output.Kind == "background")
         {
-            return [new TextBlock($"Started background job {output.JobId}: {args.Description}. Read its output with job_output; stop it with job_kill.")];
+            return [new TextBlock($"Started background job {output.JobId}: {args.Description}. Read its output with job (action: \"output\"); stop it with job (action: \"kill\").")];
         }
         var builder = new StringBuilder();
         if (output.Stdout.Length > 0)

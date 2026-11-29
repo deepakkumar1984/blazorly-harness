@@ -95,11 +95,15 @@ public sealed class ToolRuntime
     private readonly ScopedLayers<ToolLayer> _layers = new();
     private readonly List<ToolGuard> _guards = [];
     private readonly SystemPrompt.SystemPromptService _systemPrompt;
+    private readonly ToolSearchTool _toolSearch;
+    private readonly ToolInvokeTool _toolInvoke;
 
     public ToolRuntime(HarnessContext ctx, SystemPrompt.SystemPromptService systemPrompt)
     {
         _ctx = ctx;
         _systemPrompt = systemPrompt;
+        _toolSearch = new ToolSearchTool(this);
+        _toolInvoke = new ToolInvokeTool(this);
     }
 
     public static ToolRuntime Mount(HarnessContext ctx, SystemPrompt.SystemPromptService systemPrompt)
@@ -107,8 +111,16 @@ public sealed class ToolRuntime
         var runtime = new ToolRuntime(ctx, systemPrompt);
         ctx.Provide(ServiceKey, runtime);
         systemPrompt.RegisterToolProvider(scope => runtime.Schemas(scope));
+        systemPrompt.RegisterSection("tools:deferred", 110, context => runtime.RenderDeferredPromptHint(context.Agent?.ScopeKey));
         return runtime;
     }
+
+    /// <summary>
+    /// When true (default), tools with <see cref="ToolDefinition.DeferLoading"/> = true stay out of
+    /// the wire tool array and are discovered/invoked via <c>tool_search</c> + <c>tool_invoke</c>.
+    /// Keeps the wire tools prefix immutable and bounded even with large MCP servers.
+    /// </summary>
+    public bool DeferredLoadingEnabled { get; set; } = true;
 
     /// <summary>
     /// Deployment timeout policy: per-call deadline for tools that do not declare their own
@@ -152,16 +164,90 @@ public sealed class ToolRuntime
         return Disposable.Of(() => _guards.Remove(guard));
     }
 
-    public ToolDefinition? Get(string name, object? scopeKey = null) => View(scopeKey).GetValueOrDefault(name);
+    public ToolDefinition? Get(string name, object? scopeKey = null)
+    {
+        var view = View(scopeKey);
+        if (view.TryGetValue(name, out var found)) return found;
+        if (DeferredLoadingEnabled && name is ToolSearchTool.ToolName or ToolInvokeTool.ToolName
+            && HasDeferredTools(view))
+        {
+            return name == ToolSearchTool.ToolName ? _toolSearch : _toolInvoke;
+        }
+        return null;
+    }
+
+    /// <summary>True when <paramref name="name"/> is admitted in <paramref name="scopeKey"/> and currently available.</summary>
+    public bool IsAvailable(string name, object? scopeKey = null)
+        => Get(name, scopeKey) is { IsAvailable: true };
 
     /// <summary>Debug/diagnostic access to registered scope keys.</summary>
     public IReadOnlyCollection<object> ScopedKeys => _layers.ScopedKeys;
 
+    /// <summary>
+    /// Model-facing schemas for <paramref name="scopeKey"/>: excludes unavailable tools and,
+    /// when <see cref="DeferredLoadingEnabled"/> is on, replaces deferred tools with
+    /// <c>tool_search</c> and <c>tool_invoke</c>.
+    /// </summary>
     public IReadOnlyList<ToolSchema> Schemas(object? scopeKey = null)
+    {
+        var view = View(scopeKey);
+        var direct = new List<ToolDefinition>(view.Count);
+        var hasDeferred = false;
+        foreach (var (_, tool) in view)
+        {
+            if (!tool.IsAvailable) continue;
+            if (DeferredLoadingEnabled && tool.DeferLoading)
+            {
+                hasDeferred = true;
+                continue;
+            }
+            direct.Add(tool);
+        }
+        if (hasDeferred)
+        {
+            direct.Add(_toolSearch);
+            direct.Add(_toolInvoke);
+        }
+        direct.Sort((a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+        return [.. direct.Select(t => new ToolSchema(t.Name, t.Description, t.Parameters.ToJson()))];
+    }
+
+    /// <summary>Every registered, restriction-admitted tool (including deferred and conditionally hidden tools) for UI pickers.</summary>
+    public IReadOnlyList<ToolSchema> AllSchemas(object? scopeKey = null)
     {
         var view = View(scopeKey);
         return [.. view.OrderBy(kv => kv.Key, StringComparer.Ordinal)
             .Select(kv => new ToolSchema(kv.Value.Name, kv.Value.Description, kv.Value.Parameters.ToJson()))];
+    }
+
+    /// <summary>Deferred tools admitted in <paramref name="scopeKey"/>, ordered by name.</summary>
+    public IReadOnlyList<ToolDefinition> DeferredDefinitions(object? scopeKey = null)
+    {
+        var view = View(scopeKey);
+        return [.. view.Values
+            .Where(t => t.IsAvailable && t.DeferLoading)
+            .OrderBy(t => t.Name, StringComparer.Ordinal)];
+    }
+
+    private static bool HasDeferredTools(Dictionary<string, ToolDefinition> view)
+        => view.Values.Any(t => t.IsAvailable && t.DeferLoading);
+
+    private string RenderDeferredPromptHint(object? scopeKey)
+    {
+        if (!DeferredLoadingEnabled) return "";
+        var deferred = DeferredDefinitions(scopeKey);
+        if (deferred.Count == 0) return "";
+        if (deferred.Count <= 12)
+        {
+            return "On-demand tools (call tool_search to inspect parameters, tool_invoke to run): "
+                + string.Join(", ", deferred.Select(t => t.Name)) + ".";
+        }
+        var groups = deferred
+            .GroupBy(t => ToolGroups.Of(t.Name).Label, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key} ({g.Count()})");
+        return $"{deferred.Count} on-demand tools available across: {string.Join(", ", groups)}. "
+            + "Call tool_search with keywords to inspect schemas, then tool_invoke to run.";
     }
 
     /// <summary>Fails closed: only an exact concurrency-safe classification runs parallel.</summary>

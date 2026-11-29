@@ -155,26 +155,56 @@ public sealed class AnthropicAdapter : LlmAdapter
         foreach (var chunk in fold.ToChunks()) yield return chunk;
     }
 
+    private static Dictionary<string, object?> EphemeralCacheControl() => new() { ["type"] = "ephemeral" };
+
     /// <summary>Absent fields are omitted, never null: System.Text.Json writes null
-    /// dictionary values through, and strict gateways (Azure Pydantic) 400 on them.</summary>
+    /// dictionary values through, and strict gateways (Azure Pydantic) 400 on them.
+    /// Prompt-caching breakpoints ride on the static system prompt, the last tool schema,
+    /// and the latest user turn (omitted on one-shot title calls).</summary>
     public object BuildWireBody(GenerateOptions options)
     {
+        var cacheable = options.Purpose != "session-title";
+        var wireMessages = BuildWireMessages(options);
+        if (cacheable) MarkLastUserMessageCacheBreakpoint(wireMessages);
+
         var body = new Dictionary<string, object?>
         {
             ["model"] = options.Model,
             ["max_tokens"] = options.MaxTokens ?? DefaultMaxTokens,
             ["stream"] = true,
-            ["messages"] = BuildWireMessages(options),
+            ["messages"] = wireMessages,
         };
-        if (!string.IsNullOrEmpty(options.System)) body["system"] = options.System;
+        if (!string.IsNullOrEmpty(options.System))
+        {
+            body["system"] = cacheable
+                ? new List<object>
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["type"] = "text",
+                        ["text"] = options.System,
+                        ["cache_control"] = EphemeralCacheControl(),
+                    },
+                }
+                : options.System;
+        }
         if (options.Tools is { Count: > 0 })
         {
-            body["tools"] = options.Tools.Select(t => (object)new
+            var wireTools = new List<object>(options.Tools.Count);
+            for (var i = 0; i < options.Tools.Count; i++)
             {
-                name = t.Name,
-                description = t.Description,
-                input_schema = ToolParameterSchemas.Normalize(t.Parameters),
-            }).ToList();
+                var t = options.Tools[i];
+                var entry = new Dictionary<string, object?>
+                {
+                    ["name"] = t.Name,
+                    ["description"] = t.Description,
+                    ["input_schema"] = ToolParameterSchemas.Normalize(t.Parameters),
+                };
+                if (cacheable && i == options.Tools.Count - 1)
+                    entry["cache_control"] = EphemeralCacheControl();
+                wireTools.Add(entry);
+            }
+            body["tools"] = wireTools;
         }
         var thinking = BuildThinkingFields(options);
         foreach (var (key, value) in thinking) body[key] = value;
@@ -182,6 +212,20 @@ public sealed class AnthropicAdapter : LlmAdapter
         if (options.Temperature is not null && !ThinkingEnabled(thinking)) body["temperature"] = options.Temperature;
         if (options.Stop is { Count: > 0 }) body["stop_sequences"] = options.Stop.ToList();
         return body;
+    }
+
+    private static void MarkLastUserMessageCacheBreakpoint(List<Dictionary<string, object?>> wireMessages)
+    {
+        for (var i = wireMessages.Count - 1; i >= 0; i--)
+        {
+            if (wireMessages[i]["role"] as string != "user") continue;
+            if (wireMessages[i]["content"] is List<object> blocks && blocks.Count > 0
+                && blocks[^1] is Dictionary<string, object?> lastBlock)
+            {
+                lastBlock["cache_control"] = EphemeralCacheControl();
+            }
+            break;
+        }
     }
 
     /// <summary>

@@ -21,6 +21,19 @@ public class ContextPluginTests
     }
 
     [Fact]
+    public async Task TimeContextPlugin_AnchorsPerSessionForCacheStability()
+    {
+        await using var harness = TestHarness.Create();
+        new Core.Context.TimeContextPlugin(TimeSpan.FromHours(1)).Apply(harness.Ctx);
+        var agent = harness.CreateAgent();
+
+        var first = harness.Prompt.Assemble(agent, null).ContextSections.Single(s => s.Name == "time").Text;
+        var second = harness.Prompt.Assemble(agent, null).ContextSections.Single(s => s.Name == "time").Text;
+        Assert.Equal(first, second);
+        Assert.Contains("Current time:", first);
+    }
+
+    [Fact]
     public void TmuxListing_FailsSoft_WhenTmuxIsAbsentOrIdle()
     {
         // On this machine either state is acceptable: no binary, or no server → "".

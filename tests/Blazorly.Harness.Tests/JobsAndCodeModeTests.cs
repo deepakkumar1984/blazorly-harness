@@ -66,17 +66,17 @@ public class JobsAndCodeModeTests
         var sleepId = jobs.StartProcess("bash", "sleep it off", BashPsi("sleep 30"));
 
         // The sleep job is guaranteed mid-flight; the echo job may settle at any point.
-        var running = await Run(harness, "job_list", new { });
+        var running = await Run(harness, "job", new { action = "list" });
         Assert.False(running.IsError);
         var listed = Assert.IsType<TextBlock>(running.Content.Single()).Text;
         Assert.Contains($"{sleepId} [running] bash — sleep it off", listed);
         Assert.Contains($"{echoId} [", listed);
 
         await WaitForStatus(jobs, echoId, "done");
-        var settled = await Run(harness, "job_list", new { });
+        var settled = await Run(harness, "job", new { action = "list" });
         Assert.Contains($"{echoId} [done] bash — print hi", Assert.IsType<TextBlock>(settled.Content.Single()).Text);
 
-        var output = await Run(harness, "job_output", new { job_id = echoId });
+        var output = await Run(harness, "job", new { action = "output", job_id = echoId });
         Assert.False(output.IsError);
         Assert.Contains("hi", Assert.IsType<TextBlock>(output.Content.Single()).Text);
         Assert.NotNull(output.Value);
@@ -84,7 +84,7 @@ public class JobsAndCodeModeTests
         Assert.Equal("done", output.Value.Value.GetProperty("status").GetString());
         Assert.Equal("hi\n", output.Value.Value.GetProperty("output").GetString());
 
-        var kill = await Run(harness, "job_kill", new { job_id = sleepId });
+        var kill = await Run(harness, "job", new { action = "kill", job_id = sleepId });
         Assert.False(kill.IsError);
         Assert.Equal(sleepId, kill.Value!.Value.GetProperty("jobId").GetString());
         Assert.True(kill.Value.Value.GetProperty("killed").GetBoolean());
@@ -98,7 +98,7 @@ public class JobsAndCodeModeTests
     public async Task JobOutput_UnknownJob_FailsClosed()
     {
         await using var harness = CreateHarness();
-        var result = await Run(harness, "job_output", new { job_id = "job_nope" });
+        var result = await Run(harness, "job", new { action = "output", job_id = "job_nope" });
         Assert.True(result.IsError);
         Assert.Equal("UNKNOWN_JOB", result.Error!.Info!.Code);
     }
@@ -109,7 +109,7 @@ public class JobsAndCodeModeTests
         await using var harness = TestHarness.Create();
         new JobsPlugin().Apply(harness.Ctx);
         Assert.NotNull(harness.Ctx.TryGet<JobsRuntime>(JobsRuntime.ServiceKey));
-        var listed = await Run(harness, "job_list", new { });
+        var listed = await Run(harness, "job", new { action = "list" });
         Assert.False(listed.IsError);
         Assert.Contains("No background jobs.", Assert.IsType<TextBlock>(listed.Content.Single()).Text);
     }

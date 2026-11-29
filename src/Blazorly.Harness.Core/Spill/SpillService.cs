@@ -20,9 +20,9 @@ public sealed record SpillOptions
 public sealed record SpillRef(string Id, string Path, int Chars, string Source);
 
 /// <summary>
-/// Persists oversized tool output to disk and hands back a locator (dsh's spill store).
-/// Files live under <c>&lt;root&gt;/&lt;sessionId&gt;/&lt;id&gt;.txt</c>; the in-memory index
-/// maps ids to metadata for the spill_read tool.
+/// Persists oversized tool output to disk and hands back a preview + file path locator.
+/// Files live under <c>&lt;root&gt;/&lt;sessionId&gt;/&lt;id&gt;.txt</c> so the model can
+/// inspect them directly with <c>read</c> (offset/limit) or <c>grep</c>.
 /// </summary>
 public sealed class SpillService
 {
@@ -38,7 +38,7 @@ public sealed class SpillService
         Directory.CreateDirectory(root);
     }
 
-    /// <summary>Mounts the store, the post-execute spill policy, and the spill_read tool.</summary>
+    /// <summary>Mounts the spill store and the post-execute spill policy.</summary>
     public static SpillService Mount(HarnessContext ctx, string root, SpillOptions? options = null)
     {
         var service = new SpillService(root)
@@ -47,7 +47,6 @@ public sealed class SpillService
         };
         ctx.Provide(ServiceKey, service);
         SpillPolicy.Mount(ctx, service);
-        ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey).Register(new SpillReadTool(service));
         return service;
     }
 
@@ -84,7 +83,7 @@ public sealed class SpillService
         var head = text[..Math.Min(Options.HeadChars, text.Length)];
         var tailStart = Math.Max(Options.HeadChars, text.Length - Options.TailChars);
         var tail = text.Length > tailStart ? text[tailStart..] : string.Empty;
-        return $"{head}\n[…{spill.Chars} chars spilled as '{spill.Id}'; call spill_read with spill_id=\"{spill.Id}\" to read it in windows]\n{tail}";
+        return $"{head}\n[…{spill.Chars} chars spilled as '{spill.Id}' to {spill.Path}; use read (with offset/limit) or grep on that path to inspect it]\n{tail}";
     }
 }
 
@@ -117,40 +116,4 @@ public static class SpillPolicy
                 return next(value);
             });
     }
-}
-
-/// <summary>Retrieves windows of spilled output by locator id.</summary>
-public sealed class SpillReadTool(SpillService spills) : ToolDefinition<SpillReadTool.Args, string>
-{
-    public sealed record Args(
-        [property: JsonPropertyName("spill_id")] string SpillId,
-        int? Offset = null,
-        int? MaxChars = null);
-
-    public override string Name => "spill_read";
-
-    public override string Description =>
-        "Read a window of output that was spilled to disk because it exceeded the inline size limit. "
-        + "Use the spill id from the '[output spilled …]' note; page with offset until remaining_chars is 0.";
-
-    public override int? TimeoutMs => 30_000;
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["spill_id"] = JsonSchema.String("The spill id from the output note, e.g. spill_1."),
-            ["offset"] = JsonSchema.Integer("Character offset to start reading from (default 0)."),
-            ["max_chars"] = JsonSchema.Integer("Window size in characters (default 4000)."),
-        },
-        required: ["spill_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.String("The requested window of the spilled output plus a remaining_chars note.");
-
-    protected override Task<string> ExecuteTyped(Args args, ToolRunContext exec)
-    {
-        var (text, remaining) = spills.Read(args.SpillId, args.Offset ?? 0, args.MaxChars);
-        return Task.FromResult(text + $"\n[remaining_chars: {remaining}]");
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(Args args, string value) => [new TextBlock(value)];
 }

@@ -14,7 +14,7 @@
     @if (Active is null)
     {
         <div class="code-placeholder">
-            <svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m17 14-10 10 10 10m14-20 10 10-10 10M28 8l-8 32" /></svg>
+            <span class="code-placeholder-icon" aria-hidden="true"><Icon Name="code" Size="32" /></span>
             <h2>Your workspace, ready to edit</h2>
             <p>Choose a file from the Files tab on the left. Your open files stay here when you return to chat.</p>
             <button type="button" class="ghost" @onclick="WorkspaceUi.ShowFiles">Browse workspace files</button>
@@ -50,42 +50,37 @@
 
 @if (_pendingDiscard is { } pending)
 {
-    <div class="modal-overlay" @onclick="CancelDiscard">
-        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="Unsaved changes" @onclick:stopPropagation="true">
-            <div class="modal-head">
-                <h3>Unsaved changes</h3>
-                <button class="icon modal-close" title="Cancel" @onclick="CancelDiscard">×</button>
-            </div>
+    <Modal Title="Unsaved changes" Role="alertdialog" CssClass="confirm-modal" OnClose="CancelDiscard">
+        <ChildContent>
             <p class="confirm-text">@Path.GetFileName(pending) has unsaved edits. @(_discardReload ? "Reloading replaces your edits with the version on disk." : "Save your changes before closing this file?")</p>
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CancelDiscard">Cancel</button>
-                <button class="danger" @onclick="DiscardConfirmed">@(_discardReload ? "Discard and reload" : "Discard and close")</button>
-                @if (!_discardReload)
-                {
-                    <button class="primary" @onclick="SaveAndClose">Save and close</button>
-                }
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CancelDiscard">Cancel</button>
+            <button type="button" class="danger" @onclick="DiscardConfirmed">@(_discardReload ? "Discard and reload" : "Discard and close")</button>
+            @if (!_discardReload)
+            {
+                <button type="button" class="primary" @onclick="SaveAndClose">Save and close</button>
+            }
+        </Footer>
+    </Modal>
 }
 
 @if (_pendingCloseAll)
 {
-    <div class="modal-overlay" @onclick="CancelCloseAll">
-        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="Close all tabs" @onclick:stopPropagation="true">
-            <div class="modal-head"><h3>Save changes before closing?</h3></div>
+    <Modal Title="Save changes before closing?" Role="alertdialog" CssClass="confirm-modal" CloseDisabled="@_savingAll" OnClose="CancelCloseAll">
+        <ChildContent>
             <p class="confirm-text">These files have unsaved edits. All open chat and file tabs will close.</p>
             <ul class="unsaved-file-list">
                 @foreach (var tab in _tabs.Where(t => t.Dirty)) { <li>@tab.Relative</li> }
             </ul>
             @if (_closeAllError is not null) { <div class="form-error" role="alert">@_closeAllError</div> }
-            <div class="modal-actions">
-                <button class="ghost" disabled="@_savingAll" @onclick="CancelCloseAll">Cancel</button>
-                <button class="danger" disabled="@_savingAll" @onclick="CloseAllFiles">Discard and close all</button>
-                <button class="primary" disabled="@_savingAll" @onclick="SaveAllAndClose">@(_savingAll ? "Saving…" : "Save all and close")</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" disabled="@_savingAll" @onclick="CancelCloseAll">Cancel</button>
+            <button type="button" class="danger" disabled="@_savingAll" @onclick="CloseAllFiles">Discard and close all</button>
+            <button type="button" class="primary" disabled="@_savingAll" @onclick="SaveAllAndClose">@(_savingAll ? "Saving…" : "Save all and close")</button>
+        </Footer>
+    </Modal>
 }
 
 @code {

@@ -721,8 +721,8 @@ public class SessionSearchIndexTests : IDisposable
 
         var result = await harness.Tools.Execute(new ToolExecutionInput
         {
-            Name = "session_search",
-            Arguments = JsonSerializer.SerializeToElement(new { query = "needle" }),
+            Name = "session_history",
+            Arguments = JsonSerializer.SerializeToElement(new { action = "search", query = "needle" }),
             CallId = "call_test",
             Signal = CancellationToken.None,
             Agent = agent,

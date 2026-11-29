@@ -8,12 +8,12 @@
 
 <div class="app-shell">
     <div class="mobile-bar">
-        <button class="icon mobile-menu" title="Toggle navigation" aria-label="Toggle navigation" @onclick='() => _drawerOpen = !_drawerOpen'>☰</button>
+        <button type="button" class="icon icon-svg mobile-menu" title="Toggle navigation" aria-label="Toggle navigation" @onclick='() => _drawerOpen = !_drawerOpen'><Icon Name="menu" Size="17" /></button>
         <span class="mobile-title">Blazorly <span>Harness</span></span>
     </div>
     <aside class="sidebar @(_drawerOpen ? "open" : "")" aria-label="Workspace navigation" @onkeydown="OnSidebarKey">
         <div class="brand">
-            <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6.5" y="4.5" width="11" height="15" rx="3.5" /><path d="M3.5 12h17" /></svg></span>
+            <span class="brand-mark" aria-hidden="true"><BrandMark Size="20" /></span>
             <span class="brand-text">
                 <span class="brand-name">Blazorly <span>Harness</span></span>
                 <span class="brand-version">@AppVersion.Display
@@ -23,15 +23,15 @@
                     }
                 </span>
             </span>
-            <a class="icon brand-settings" href="/settings" title="Settings" aria-label="Settings">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+            <a class="icon icon-svg brand-settings" href="/settings" title="Settings" aria-label="Settings">
+                <Icon Name="gear" Size="16" />
             </a>
         </div>
         <div class="ws-switch">
             <button type="button" class="ws-current" title="Switch workspace — @ActiveWorkspaceRoot" aria-haspopup="menu" aria-expanded="@(_switcherOpen ? "true" : "false")" @onclick="ToggleSwitcher">
                 <span class="ws-current-row">
                     <span class="ws-current-name">@ActiveWorkspaceLabel</span>
-                    <span class="ws-caret" aria-hidden="true">▾</span>
+                    <span class="ws-caret" aria-hidden="true"><Icon Name="chevron-down" Size="12" /></span>
                 </span>
             </button>
             @if (_switcherOpen)
@@ -47,9 +47,9 @@
                                 <span class="ws-option-name">@workspace.Name @(selected ? "· current" : "")</span>
                                 <span class="ws-option-root">@workspace.Root</span>
                             </button>
-                            <button type="button" class="icon" role="menuitem" title="Agent setup — instructions & tools" aria-label="@($"Agent setup for {workspace.Name}")" @onclick="() => AskAgentSetup(workspace)">⚙</button>
-                            <button type="button" class="icon" role="menuitem" title="Rename workspace" aria-label="@($"Rename {workspace.Name}")" @onclick="() => AskRenameWorkspace(workspace)">✎</button>
-                            <button type="button" class="icon danger" role="menuitem" title="Delete workspace and its files" aria-label="@($"Delete {workspace.Name}")" @onclick="() => AskRemoveWorkspace(workspace)">✕</button>
+                            <button type="button" class="icon icon-svg" role="menuitem" title="Agent setup — instructions & tools" aria-label="@($"Agent setup for {workspace.Name}")" @onclick="() => AskAgentSetup(workspace)"><Icon Name="gear" Size="14" /></button>
+                            <button type="button" class="icon icon-svg" role="menuitem" title="Rename workspace" aria-label="@($"Rename {workspace.Name}")" @onclick="() => AskRenameWorkspace(workspace)"><Icon Name="pencil" Size="14" /></button>
+                            <button type="button" class="icon icon-svg danger" role="menuitem" title="Remove workspace" aria-label="@($"Remove {workspace.Name}")" @onclick="() => AskRemoveWorkspace(workspace)"><Icon Name="close" Size="12" /></button>
                         </div>
                     }
                     @if (UnfiledCount > 0)
@@ -59,23 +59,25 @@
                             <span class="ws-option-root">@UnfiledCount chat(s) with no folder</span>
                         </button>
                     }
-                    <button type="button" class="ws-add" role="menuitem" @onclick="OpenAddFromSwitcher">＋ Add workspace</button>
+                    <button type="button" class="ws-add" role="menuitem" @onclick="OpenAddFromSwitcher"><Icon Name="plus" Size="12" /> Add workspace</button>
                 </div>
             }
         </div>
-        <div class="workspace-nav-tabs" role="tablist" aria-label="Workspace explorer" @onkeydown="OnWorkspaceTabKey">
-            <button type="button" id="workspace-chats-tab" role="tab" title="Chats" aria-label="Chats" tabindex="@(WorkspaceUi.SidebarTab == "chats" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "chats" ? "true" : "false")" aria-controls="workspace-chats-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "chats" ? "active" : "")" @onclick="WorkspaceUi.ShowChats">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3h11v7H9l-3.5 3v-3h-3z" /></svg>
-                <span class="nav-count">@VisibleLive().Count()</span>
-            </button>
-            <button type="button" id="workspace-files-tab" role="tab" title="Files" aria-label="Files" tabindex="@(WorkspaceUi.SidebarTab == "files" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "files" ? "true" : "false")" aria-controls="workspace-files-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "files" ? "active" : "")" @onclick="WorkspaceUi.ShowFiles">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14v7H2zM2 4V2.5h4l1.5 1.5H13v1.5" /></svg>
-            </button>
-            <button type="button" id="workspace-changes-tab" role="tab" title="Changes" aria-label="Changes" tabindex="@(WorkspaceUi.SidebarTab == "changes" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "changes" ? "true" : "false")" aria-controls="workspace-changes-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "changes" ? "active" : "")" @onclick="WorkspaceUi.ShowChanges">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="8" r="1.5" /><path d="M4.5 5.2v5.6M4.5 8h5.3" /></svg>
-            </button>
-            <button type="button" class="workspace-nav-tab workspace-nav-add" title="New chat" aria-label="New chat" @onclick="NewChatInActive" @onkeydown:stopPropagation="true">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" /></svg>
+        <div class="workspace-nav-bar">
+            <div class="workspace-nav-tabs" role="tablist" aria-label="Workspace explorer" @onkeydown="OnWorkspaceTabKey">
+                <button type="button" id="workspace-chats-tab" role="tab" title="Chats" aria-label="Chats" tabindex="@(WorkspaceUi.SidebarTab == "chats" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "chats" ? "true" : "false")" aria-controls="workspace-chats-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "chats" ? "active" : "")" @onclick="WorkspaceUi.ShowChats">
+                    <Icon Name="chat" Size="15" />
+                    <span class="nav-count">@VisibleLive().Count()</span>
+                </button>
+                <button type="button" id="workspace-files-tab" role="tab" title="Files" aria-label="Files" tabindex="@(WorkspaceUi.SidebarTab == "files" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "files" ? "true" : "false")" aria-controls="workspace-files-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "files" ? "active" : "")" @onclick="WorkspaceUi.ShowFiles">
+                    <Icon Name="folder" Size="15" />
+                </button>
+                <button type="button" id="workspace-changes-tab" role="tab" title="Changes" aria-label="Changes" tabindex="@(WorkspaceUi.SidebarTab == "changes" ? 0 : -1)" aria-selected="@(WorkspaceUi.SidebarTab == "changes" ? "true" : "false")" aria-controls="workspace-changes-panel" class="workspace-nav-tab @(WorkspaceUi.SidebarTab == "changes" ? "active" : "")" @onclick="WorkspaceUi.ShowChanges">
+                    <Icon Name="branch" Size="15" />
+                </button>
+            </div>
+            <button type="button" class="workspace-nav-tab workspace-nav-add" title="New chat" aria-label="New chat" @onclick="NewChatInActive">
+                <Icon Name="plus" Size="15" />
             </button>
         </div>
         <section id="workspace-chats-panel" class="workspace-sidebar-panel" role="tabpanel" aria-labelledby="workspace-chats-tab" hidden="@(WorkspaceUi.SidebarTab != "chats")">
@@ -108,10 +110,10 @@
                             <span class="session-dot @(item.Running ? "running" : "")"></span>
                             <span class="session-title">@item.Title</span>
                         </a>
-                        <button class="icon archive" title="@(item.Archived ? "Unarchive" : "Archive")" @onclick="() => ToggleArchive(item.Id, item.Archived)">
-                            @(item.Archived ? "↩" : "🗄")
+                        <button class="icon icon-svg archive" title="@(item.Archived ? "Unarchive" : "Archive")" aria-label="@(item.Archived ? "Unarchive" : "Archive")" @onclick="() => ToggleArchive(item.Id, item.Archived)">
+                            <Icon Name="@(item.Archived ? "restore" : "archive")" Size="14" />
                         </button>
-                        <button class="icon danger delete" title="Delete chat" @onclick="() => AskDelete(item)">🗑</button>
+                        <button class="icon icon-svg danger delete" title="Delete chat" aria-label="Delete chat" @onclick="() => AskDelete(item)"><Icon Name="trash" Size="14" /></button>
                     </div>
                 }
                 @if (!VisibleLive().Any())
@@ -122,8 +124,8 @@
                 {
                     <div class="workspace-group">
                         <button type="button" class="workspace-head archived-toggle" aria-expanded="@(_archivedOpen ? "true" : "false")" @onclick="ToggleShowArchived">
-                            <span class="workspace-name">🗄 @($"{VisibleArchived().Count()} archived")</span>
-                            <span class="workspace-actions"><span class="icon">@(_archivedOpen ? "▴" : "▾")</span></span>
+                            <span class="workspace-name">@($"{VisibleArchived().Count()} archived")</span>
+                            <span class="workspace-actions"><span class="icon" aria-hidden="true"><Icon Name="@(_archivedOpen ? "chevron-up" : "chevron-down")" Size="12" /></span></span>
                         </button>
                         @if (_archivedOpen)
                         {
@@ -134,8 +136,8 @@
                                         <span class="session-dot"></span>
                                         <span class="session-title">@item.Title</span>
                                     </a>
-                                    <button class="icon archive" title="Unarchive" @onclick="() => ToggleArchive(item.Id, true)">↩</button>
-                                    <button class="icon danger delete" title="Delete chat" @onclick="() => AskDelete(item)">🗑</button>
+                                    <button class="icon icon-svg archive" title="Unarchive" aria-label="Unarchive" @onclick="() => ToggleArchive(item.Id, true)"><Icon Name="restore" Size="14" /></button>
+                                    <button class="icon icon-svg danger delete" title="Delete chat" aria-label="Delete chat" @onclick="() => AskDelete(item)"><Icon Name="trash" Size="14" /></button>
                                 </div>
                             }
                         }
@@ -148,29 +150,29 @@
             <WorkspaceExplorer Root="@ExplorerRoot" SelectedPath="@WorkspaceUi.ActiveFile" Visible="@(WorkspaceUi.SidebarTab == "files")" OnOpenFile="OpenWorkspaceFile" OnDeleted="OnExplorerDeleted" OnRenamed="OnExplorerRenamed" />
         </section>
         <section id="workspace-changes-panel" class="workspace-sidebar-panel" role="tabpanel" aria-labelledby="workspace-changes-tab" hidden="@(WorkspaceUi.SidebarTab != "changes")">
-            <SourceControl Root="@ExplorerRoot" Visible="@(WorkspaceUi.SidebarTab == "changes")" />
+            <SourceControl Root="@ExplorerRoot" Visible="@(WorkspaceUi.SidebarTab == "changes")" OnOpenFile="OpenWorkspaceFile" />
         </section>
     </aside>
-    <main class="chat-pane">@Body</main>
+    <main class="chat-pane">
+        <CascadingValue Value="@((Action)OpenAddWorkspace)" Name="OpenAddWorkspace">
+            @Body
+        </CascadingValue>
+    </main>
 </div>
 @if (_drawerOpen)
 {
-    <button class="sidebar-scrim" aria-label="Close navigation" @onclick='() => _drawerOpen = false'></button>
+    <button type="button" class="sidebar-scrim" aria-label="Close navigation" @onclick='() => _drawerOpen = false'></button>
 }
 
 @if (_showAddWorkspace)
 {
-    <div class="modal-overlay" @onmousedown="ArmOverlayClose" @onclick="() => OverlayClick(CloseAddWorkspace)">
-        <div class="modal" role="dialog" aria-modal="true" aria-label="Add workspace" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true" @onkeydown="OnModalKey">
-            <div class="modal-head">
-                <h3>Add workspace</h3>
-                <button class="icon modal-close" title="Close (Esc)" @onclick="CloseAddWorkspace">✕</button>
-            </div>
+    <Modal Title="Add workspace" OnClose="CloseAddWorkspace">
+        <ChildContent>
             <div class="browse-quick">
                 <span class="browse-quick-label">Jump to</span>
-                <button type="button" class="chip" @onclick='() => Browse(Facade.HomeDirectory)'>🏠 home</button>
+                <button type="button" class="chip" @onclick='() => Browse(Facade.HomeDirectory)'><Icon Name="home" Size="12" /> home</button>
                 <button type="button" class="chip" @onclick='() => Browse(Path.GetPathRoot(_browsePath) ?? "/")'>@(Path.GetPathRoot(_browsePath) ?? "/")</button>
-                <button type="button" class="chip" @onclick="BrowseParent" disabled="@(_browseParent is null)" title="Up one folder">↑ up</button>
+                <button type="button" class="chip" @onclick="BrowseParent" disabled="@(_browseParent is null)" title="Up one folder"><Icon Name="up" Size="12" /> up</button>
             </div>
             <div class="browse-path"><code>@_browsePath</code></div>
             <div class="browse-list">
@@ -181,7 +183,7 @@
                 @foreach (var entry in _browseEntries)
                 {
                     <button type="button" class="browse-entry" @onclick="() => Browse(entry.FullPath)">
-                        <span class="browse-entry-icon">📁</span><span class="browse-entry-name">@entry.Name</span>
+                        <span class="browse-entry-icon" aria-hidden="true"><Icon Name="folder" Size="14" /></span><span class="browse-entry-name">@entry.Name</span>
                         @if (entry.Empty)
                         {
                             <span class="browse-entry-hint" title="This folder has no files yet">empty</span>
@@ -203,76 +205,98 @@
             </label>
             @if (_workspaceError is { Length: > 0 })
             {
-                <div class="form-error">@_workspaceError</div>
+                <div class="form-error" role="alert">@_workspaceError</div>
             }
             <label class="browse-check">
                 <input type="checkbox" @bind="_startChatAfterAdd" />
                 <span>Open a new chat in it right away</span>
             </label>
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CloseAddWorkspace">Cancel</button>
-                <button class="primary" @onclick="AddWorkspace">Add workspace</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CloseAddWorkspace">Cancel</button>
+            <button type="button" class="primary" @onclick="AddWorkspace">Add workspace</button>
+        </Footer>
+    </Modal>
 }
 
 @if (_confirmRemoveWorkspace is { } remove)
 {
-    <div class="modal-overlay" @onmousedown="ArmOverlayClose" @onclick="() => OverlayClick(CloseDeleteWorkspace)">
-        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="Delete workspace" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true">
-            <div class="modal-head">
-                <h3>Delete workspace permanently?</h3>
-                <button class="icon modal-close" title="Cancel" disabled="@_workspaceDeleteBusy" @onclick="CloseDeleteWorkspace">✕</button>
-            </div>
-            <p class="confirm-text">
-                Delete “@remove.Name”, its chats and child sessions, their attachments, and the local folder below with all its files.
-                Active work will be stopped. This cannot be undone.
-            </p>
-            <p class="confirm-text workspace-delete-path"><code>@remove.Root</code></p>
-            @if (_workspaceDeletePreview is { } preview)
+    var nameMatches = string.Equals(_deleteWorkspaceConfirmName.Trim(), remove.Name.Trim(), StringComparison.Ordinal);
+    <Modal Title="@(_deleteWorkspaceFiles ? "Delete workspace permanently?" : "Remove workspace?")"
+           Role="alertdialog" CssClass="confirm-modal" CloseDisabled="@_workspaceDeleteBusy" OnClose="CloseDeleteWorkspace">
+        <ChildContent>
+            @if (!_deleteWorkspaceFiles)
             {
-                <p class="confirm-text">@preview.Sessions.Count session(s), including child sessions, will be deleted.</p>
+                <p class="confirm-text">
+                    Remove “@remove.Name” from Blazorly Harness. Your local folder and files on disk will stay completely untouched.
+                </p>
+                <p class="confirm-text workspace-delete-path"><code>@remove.Root</code></p>
             }
-            else if (_workspaceDeleteError is null) { <p class="confirm-text">Checking workspace contents…</p> }
+            else
+            {
+                <p class="confirm-text">
+                    Permanently delete “@remove.Name”, its chats and child sessions, their attachments, and the local folder below with all its files.
+                    Active work will be stopped. This cannot be undone.
+                </p>
+                <p class="confirm-text workspace-delete-path"><code>@remove.Root</code></p>
+                @if (_workspaceDeletePreview is { } preview)
+                {
+                    <p class="confirm-text">@preview.Sessions.Count session(s), including child sessions, will be permanently deleted.</p>
+                }
+                else if (_workspaceDeleteError is null) { <p class="confirm-text">Checking workspace contents…</p> }
+            }
+            <label class="browse-check danger-optin">
+                <input type="checkbox" disabled="@_workspaceDeleteBusy" checked="@_deleteWorkspaceFiles" @onchange="OnDeleteWorkspaceFilesToggle" />
+                <span>Also permanently delete local folder and all files on disk</span>
+            </label>
+            @if (_deleteWorkspaceFiles)
+            {
+                <label class="browse-pick danger-confirm-field">
+                    <span>Type <code>@remove.Name</code> to confirm permanent deletion</span>
+                    <input type="text" disabled="@_workspaceDeleteBusy" placeholder="@remove.Name" @bind="_deleteWorkspaceConfirmName" @bind:event="oninput" />
+                </label>
+            }
             @if (_workspaceDeleteError is not null) { <div class="form-error" role="alert">@_workspaceDeleteError</div> }
-            <div class="modal-actions">
-                <button class="ghost" disabled="@_workspaceDeleteBusy" @onclick="CloseDeleteWorkspace">Cancel</button>
-                <button class="danger" disabled="@(_workspaceDeleteBusy || _workspaceDeletePreview is null)" @onclick="() => RemoveWorkspaceConfirmed(remove)">@(_workspaceDeleteBusy ? "Deleting…" : "Delete workspace and files")</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" disabled="@_workspaceDeleteBusy" @onclick="CloseDeleteWorkspace">Cancel</button>
+            @if (_deleteWorkspaceFiles)
+            {
+                <button type="button" class="danger" disabled="@(_workspaceDeleteBusy || _workspaceDeletePreview is null || !nameMatches)" @onclick="() => RemoveWorkspaceConfirmed(remove)">
+                    @(_workspaceDeleteBusy ? "Deleting…" : "Delete workspace and files")
+                </button>
+            }
+            else
+            {
+                <button type="button" class="primary" disabled="@_workspaceDeleteBusy" @onclick="() => UnlinkWorkspaceConfirmed(remove)">
+                    Remove from Blazorly
+                </button>
+            }
+        </Footer>
+    </Modal>
 }
 
 @if (_renameWorkspace is { } rename)
 {
-    <div class="modal-overlay" @onmousedown="ArmOverlayClose" @onclick="() => OverlayClick(CloseRenameWorkspace)">
-        <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-label="Rename workspace" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true">
-            <div class="modal-head">
-                <h3>Rename workspace</h3>
-                <button class="icon modal-close" title="Cancel" @onclick="CloseRenameWorkspace">✕</button>
-            </div>
+    <Modal Title="Rename workspace" CssClass="confirm-modal" OnClose="CloseRenameWorkspace">
+        <ChildContent>
             <label class="browse-pick">
                 <span>Display name</span>
                 <input type="text" @bind="_renameWorkspaceName" @bind:event="oninput" @onkeydown="OnRenameKey" />
             </label>
             <p class="confirm-text"><code>@rename.Root</code></p>
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CloseRenameWorkspace">Cancel</button>
-                <button class="primary" disabled="@string.IsNullOrWhiteSpace(_renameWorkspaceName)" @onclick="RenameWorkspace">Save name</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CloseRenameWorkspace">Cancel</button>
+            <button type="button" class="primary" disabled="@string.IsNullOrWhiteSpace(_renameWorkspaceName)" @onclick="RenameWorkspace">Save name</button>
+        </Footer>
+    </Modal>
 }
 
 @if (_agentSetupWorkspace is { } setup)
 {
-    <div class="modal-overlay" @onmousedown="ArmOverlayClose" @onclick="() => OverlayClick(CloseAgentSetup)">
-        <div class="modal agent-setup-modal" role="dialog" aria-modal="true" aria-label="Agent setup" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true" @onkeydown="OnAgentSetupKey">
-            <div class="modal-head">
-                <h3>Agent setup — @setup.Name</h3>
-                <button class="icon modal-close" title="Close (Esc)" @onclick="CloseAgentSetup">✕</button>
-            </div>
+    <Modal Title="@($"Agent setup — {setup.Name}")" CssClass="agent-setup-modal" OnClose="CloseAgentSetup">
+        <ChildContent>
             <p class="confirm-text">
                 Applies to every chat in this workspace (and the subagents they spawn). Saved on the
                 workspace only — other workspaces keep the defaults. <code>@setup.Root</code>
@@ -303,36 +327,36 @@
             {
                 <div class="form-error" role="alert">@_agentSetupError</div>
             }
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CloseAgentSetup">Cancel</button>
-                <button class="primary" @onclick="SaveAgentSetup">Save agent setup</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CloseAgentSetup">Cancel</button>
+            <button type="button" class="primary" @onclick="SaveAgentSetup">Save agent setup</button>
+        </Footer>
+    </Modal>
 }
 
 @if (_confirmDelete is { } doomed)
 {
-    <div class="modal-overlay" @onmousedown="ArmOverlayClose" @onclick='() => OverlayClick(() => _confirmDelete = null)'>
-        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="Delete chat" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true">
-            <div class="modal-head">
-                <h3>Delete chat?</h3>
-                <button class="icon modal-close" title="Cancel" @onclick='() => _confirmDelete = null'>✕</button>
-            </div>
+    <Modal Title="Delete chat?" Role="alertdialog" CssClass="confirm-modal" OnClose="() => _confirmDelete = null">
+        <ChildContent>
             <p class="confirm-text">
                 “@doomed.Title” and its entire transcript will be permanently deleted.
                 This cannot be undone.
             </p>
+            @if (doomed.Running)
+            {
+                <p class="form-hint" role="status">Stop the active run in this chat before deleting it.</p>
+            }
             @if (_deleteError is { Length: > 0 })
             {
-                <div class="form-error">@_deleteError</div>
+                <div class="form-error" role="alert">@_deleteError</div>
             }
-            <div class="modal-actions">
-                <button class="ghost" @onclick='() => _confirmDelete = null'>Cancel</button>
-                <button class="danger" @onclick="DeleteConfirmed" disabled="@doomed.Running">Delete chat</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick='() => _confirmDelete = null'>Cancel</button>
+            <button type="button" class="danger" @onclick="DeleteConfirmed" disabled="@doomed.Running">Delete chat</button>
+        </Footer>
+    </Modal>
 }
 
 @code {
@@ -366,6 +390,8 @@
     private string? _agentSetupError;
     private Workspace? _confirmRemoveWorkspace;
     private WorkspaceDeletionPreview? _workspaceDeletePreview;
+    private bool _deleteWorkspaceFiles;
+    private string _deleteWorkspaceConfirmName = "";
     private bool _workspaceDeleteBusy;
     private string? _workspaceDeleteError;
     private SessionItem? _confirmDelete;
@@ -610,11 +636,6 @@
 
     private void CloseAgentSetup() => _agentSetupWorkspace = null;
 
-    private void OnAgentSetupKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") CloseAgentSetup();
-    }
-
     private void ResetAgentSetupPrompt() => _agentSetupPrompt = Facade.DefaultSystemInstructions;
 
     private void OnPickerChanged(IReadOnlyCollection<string> enabled) => _agentSetupEnabled = enabled;
@@ -669,27 +690,63 @@
         NewSessionIn(workspace.Id);
     }
 
-    private async Task AskRemoveWorkspace(Workspace workspace)
+    private void AskRemoveWorkspace(Workspace workspace)
     {
         _switcherOpen = false;
         _confirmRemoveWorkspace = workspace;
+        _deleteWorkspaceFiles = false;
+        _deleteWorkspaceConfirmName = "";
         _workspaceDeletePreview = null;
         _workspaceDeleteError = null;
-        try { _workspaceDeletePreview = await WorkspaceDeletion.PreviewAsync(workspace.Id); }
+    }
+
+    private async Task OnDeleteWorkspaceFilesToggle(ChangeEventArgs args)
+    {
+        _deleteWorkspaceFiles = args.Value is true;
+        _deleteWorkspaceConfirmName = "";
+        _workspaceDeleteError = null;
+        if (_deleteWorkspaceFiles && _workspaceDeletePreview is null && _confirmRemoveWorkspace is { } workspace)
+        {
+            try { _workspaceDeletePreview = await WorkspaceDeletion.PreviewAsync(workspace.Id); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                _workspaceDeleteError = ex.Message;
+            }
+        }
+    }
+
+    private void CloseDeleteWorkspace()
+    {
+        if (_workspaceDeleteBusy) return;
+        _confirmRemoveWorkspace = null;
+        _deleteWorkspaceFiles = false;
+        _deleteWorkspaceConfirmName = "";
+    }
+
+    private void UnlinkWorkspaceConfirmed(Workspace workspace)
+    {
+        if (_workspaceDeleteBusy) return;
+        var wasActive = workspace.Id == ActiveWorkspaceKey;
+        _workspaceDeleteError = null;
+        try
+        {
+            Facade.RemoveWorkspace(workspace.Id);
+            _confirmRemoveWorkspace = null;
+            _deleteWorkspaceFiles = false;
+            _deleteWorkspaceConfirmName = "";
+            Refresh();
+            if (wasActive) Navigation.NavigateTo("/");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             _workspaceDeleteError = ex.Message;
         }
     }
 
-    private void CloseDeleteWorkspace()
-    {
-        if (!_workspaceDeleteBusy) _confirmRemoveWorkspace = null;
-    }
-
     private async Task RemoveWorkspaceConfirmed(Workspace workspace)
     {
         if (_workspaceDeleteBusy || _workspaceDeletePreview is null) return;
+        if (!string.Equals(_deleteWorkspaceConfirmName.Trim(), workspace.Name.Trim(), StringComparison.Ordinal)) return;
         var wasActive = workspace.Id == ActiveWorkspaceKey;
         _workspaceDeleteBusy = true;
         _workspaceDeleteError = null;
@@ -698,6 +755,8 @@
             await WorkspaceDeletion.DeleteAsync(workspace.Id, workspace.Root);
             WorkspaceUi.WorkspaceDeleted(workspace.Root);
             _confirmRemoveWorkspace = null;
+            _deleteWorkspaceFiles = false;
+            _deleteWorkspaceConfirmName = "";
             Refresh();
             if (wasActive) Navigation.NavigateTo("/");
         }
@@ -790,25 +849,6 @@
     }
 
     private void CloseAddWorkspace() => _showAddWorkspace = false;
-
-    private void OnModalKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") CloseAddWorkspace();
-    }
-
-    /// <summary>Backdrop-click disambiguation: the browser fires click on the common ancestor of
-    /// the mousedown/mouseup targets, so a text selection that starts inside the modal and ends
-    /// on the backdrop would otherwise close it. Only a press that began on the overlay itself
-    /// arms the close (modals stop mousedown propagation).</summary>
-    private bool _overlayPressed;
-
-    private void ArmOverlayClose() => _overlayPressed = true;
-
-    private void OverlayClick(Action close)
-    {
-        if (_overlayPressed) close();
-        _overlayPressed = false;
-    }
 
     private void UseCurrentFolder()
     {

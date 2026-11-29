@@ -184,11 +184,21 @@ public sealed class AgentLoopService
     public IDisposable RegisterDefaultPrompt()
     {
         var identity = _systemPrompt.RegisterSection("harness:identity", -100,
-            ctx => IdentityHeader + "\n\n"
-                + (IdentityOverride?.Invoke(ctx) is { Length: > 0 } custom ? custom : DefaultIdentityBody),
+            ctx =>
+            {
+                var custom = IdentityOverride?.Invoke(ctx);
+                var body = custom is { Length: > 0 }
+                    ? custom
+                    : ctx.Agent?.Session.Header.ParentSession is not null
+                        ? HarnessDefaultInstructions.SubagentBody
+                        : DefaultIdentityBody;
+                return IdentityHeader + "\n\n" + body;
+            },
             lenient: true);
         var answerStyle = _systemPrompt.RegisterSection("harness:answer-style", 50, ctx =>
         {
+            // Subagents report to the lead (or emit structured JSON), never end-user layered prose.
+            if (ctx.Agent?.Session.Header.ParentSession is not null) return "";
             // Terse output (token saver) wins outright while on; its own section follows.
             if (TokenSaverFor(ctx).TerseOutput) return "";
             if (AnswerStyleProvider is null) return AnswerStyle.SectionText(null);

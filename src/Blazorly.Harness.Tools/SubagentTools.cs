@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.Subagents;
@@ -8,114 +10,186 @@ using Blazorly.Harness.Llm;
 
 namespace Blazorly.Harness.Tools;
 
-public sealed record SubagentStartArgs(
-    string Prompt,
+public sealed record SubagentArgs(
+    string Action,
+    string? Prompt = null,
+    [property: JsonPropertyName("session_id")] string? SessionId = null,
+    string? Role = null,
     string? Description = null,
+    string? Mode = null,
+    bool Fork = false,
     string? Provider = null,
     string? Model = null,
     string? Persona = null,
-    string? Mode = null,
-    bool Fork = false,
-    [property: System.Text.Json.Serialization.JsonPropertyName("output_schema")] JsonElement? OutputSchema = null);
-
-public sealed record SubagentStartOutput(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId,
-    string Status,
-    string? Summary = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("finish_kind")] string? FinishKind = null,
-    JsonElement? Structured = null,
-    string? Diagnostic = null);
-
-public sealed record SubagentSendArgs(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId,
-    string Prompt);
-
-public sealed record SubagentSendOutput(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId,
-    string Summary,
-    [property: System.Text.Json.Serialization.JsonPropertyName("finish_kind")] string FinishKind);
+    [property: JsonPropertyName("output_schema")] JsonElement? OutputSchema = null);
 
 public sealed record SubagentListEntry(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId,
+    [property: JsonPropertyName("session_id")] string SessionId,
     string Status,
-    [property: System.Text.Json.Serialization.JsonPropertyName("last_summary")] string? LastSummary,
+    [property: JsonPropertyName("last_summary")] string? LastSummary,
     int Depth,
-    [property: System.Text.Json.Serialization.JsonPropertyName("running")] bool Running = false,
-    [property: System.Text.Json.Serialization.JsonPropertyName("pending")] int Pending = 0,
-    [property: System.Text.Json.Serialization.JsonPropertyName("last_active")] long? LastActive = null);
+    [property: JsonPropertyName("running")] bool Running = false,
+    [property: JsonPropertyName("pending")] int Pending = 0,
+    [property: JsonPropertyName("last_active")] long? LastActive = null);
 
-public sealed record SubagentListOutput(IReadOnlyList<SubagentListEntry> Children);
-
-public sealed record SubagentInterruptArgs(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId);
-
-public sealed record SubagentInterruptOutput(
-    [property: System.Text.Json.Serialization.JsonPropertyName("session_id")] string SessionId,
-    bool Interrupted);
+public sealed record SubagentToolOutput(
+    string Action,
+    [property: JsonPropertyName("session_id")] string? SessionId = null,
+    string? Status = null,
+    string? Summary = null,
+    [property: JsonPropertyName("finish_kind")] string? FinishKind = null,
+    JsonElement? Structured = null,
+    string? Diagnostic = null,
+    IReadOnlyList<SubagentListEntry>? Children = null,
+    bool? Interrupted = null,
+    string? Verdict = null,
+    IReadOnlyList<ReviewIssue>? Issues = null,
+    IReadOnlyList<string>? Followups = null);
 
 /// <summary>
-/// The generic delegation surface (dsh tool-subagent + tool-subagent-control parity):
-/// start children in the foreground (await the result) or background (continuable, runs
-/// autonomously), send follow-up messages — cold-resuming settled children — list lineage
-/// with activity, and interrupt the current turn without destroying the child.
+/// Consolidated delegation surface: start child agents (worker, read-only explorer, or
+/// once-per-session independent reviewer), send follow-ups (cold-resuming settled continuable
+/// children), list child activity, and interrupt a live child. Concurrency-safe so parallel
+/// fan-outs overlap automatically.
 /// </summary>
-public sealed class SubagentStartTool(SubagentService subagents) : ToolDefinition<SubagentStartArgs, SubagentStartOutput>
+public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<SubagentArgs, SubagentToolOutput>
 {
-    public override string Name => "subagent_start";
+    public override string Name => "subagent";
 
     public override string Description =>
-        "Delegate a task to a child agent with its own session. Mode 'foreground' waits for the child to finish and "
-        + "returns its summary; mode 'background' starts a continuable child that runs autonomously — read it later "
-        + "with subagent_list and steer it with subagent_send. Fork=true seeds the child with this conversation's log "
-        + "so it continues from here. OutputSchema (JSON schema) asks the child to end with schema-validated JSON.";
+        "Delegate and manage child agents: 'start' spawns a child (mode 'foreground' waits, 'background' runs autonomously; "
+        + "role 'worker' full access, 'explorer' read-only, 'reviewer' once-per-session read-only verifier returning a structured verdict; "
+        + "fork=true copies this log prefix), 'send' delivers a follow-up to session_id (resuming settled continuable children), "
+        + "'list' shows child status/running/pending, 'interrupt' cancels a live child's turn. Concurrency-safe for parallel fan-out.";
 
-    public override int? TimeoutMs => 600000;
+    public override int? TimeoutMs => 600_000;
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["prompt"] = JsonSchema.String("The child's task. Self-contained: the child does not see this conversation unless fork=true."),
-            ["description"] = JsonSchema.String("Optional one-line description shown in the trajectory."),
-            ["provider"] = JsonSchema.String("Optional provider override for the child."),
-            ["model"] = JsonSchema.String("Optional model override for the child."),
-            ["persona"] = JsonSchema.String("Optional persona/system framing for the child."),
-            ["mode"] = JsonSchema.String(description: "'foreground' (default) or 'background'."),
-            ["fork"] = JsonSchema.Boolean(description: "Seed the child with this session's log prefix instead of a fresh context."),
-            ["output_schema"] = new JsonSchema.Schema
-            {
-                Type = "object",
-                Description = "Optional JSON schema; the child's final answer is validated against it.",
-            },
+            ["action"] = JsonSchema.String("Operation: 'start', 'send', 'list', or 'interrupt'.", values:
+            [
+                JsonSerializer.SerializeToElement("start"),
+                JsonSerializer.SerializeToElement("send"),
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("interrupt"),
+            ]),
+            ["prompt"] = JsonSchema.String("Task or follow-up instruction ('start' and 'send'). Self-contained unless fork=true."),
+            ["session_id"] = JsonSchema.String("Child session id ('send' and 'interrupt')."),
+            ["role"] = JsonSchema.String("For 'start': 'worker' (default), 'explorer' (read-only), or 'reviewer' (read-only independent review).", values:
+            [
+                JsonSerializer.SerializeToElement("worker"),
+                JsonSerializer.SerializeToElement("explorer"),
+                JsonSerializer.SerializeToElement("reviewer"),
+            ]),
+            ["description"] = JsonSchema.String("Optional one-line label for the UI ('start')."),
+            ["mode"] = JsonSchema.String("For 'start': 'foreground' (default) or 'background'.", values:
+            [
+                JsonSerializer.SerializeToElement("foreground"),
+                JsonSerializer.SerializeToElement("background"),
+            ]),
+            ["fork"] = JsonSchema.Boolean("For 'start': seed the child with this conversation's log prefix."),
+            ["provider"] = JsonSchema.String("Optional provider override ('start')."),
+            ["model"] = JsonSchema.String("Optional model override ('start')."),
+            ["persona"] = JsonSchema.String("Optional persona framing ('start')."),
+            ["output_schema"] = new JsonSchema.Schema { Type = "object", Description = "Optional JSON schema for validating the child's final answer ('start')." },
         },
-        required: ["prompt"]);
+        required: ["action"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
+            ["action"] = JsonSchema.String(),
             ["session_id"] = JsonSchema.String(),
-            ["status"] = JsonSchema.String(description: "'completed' | 'running' | the turn outcome."),
+            ["status"] = JsonSchema.String(),
             ["summary"] = JsonSchema.String(),
             ["finish_kind"] = JsonSchema.String(),
-            ["structured"] = new JsonSchema.Schema { Description = "The child's final answer as JSON when output_schema validated." },
-            ["diagnostic"] = JsonSchema.String(description: "Present when structured output failed; the raw text still returned in summary."),
+            ["structured"] = new JsonSchema.Schema(),
+            ["diagnostic"] = JsonSchema.String(),
+            ["children"] = JsonSchema.Array(new JsonSchema.Schema
+            {
+                Type = "object",
+                Properties = new Dictionary<string, JsonSchema.Schema>
+                {
+                    ["session_id"] = JsonSchema.String(),
+                    ["status"] = JsonSchema.String(),
+                    ["last_summary"] = JsonSchema.String(),
+                    ["depth"] = JsonSchema.Integer(),
+                    ["running"] = JsonSchema.Boolean(),
+                    ["pending"] = JsonSchema.Integer(),
+                    ["last_active"] = JsonSchema.Integer(),
+                },
+                Required = ["session_id", "status", "depth"],
+                AdditionalProperties = false,
+            }),
+            ["interrupted"] = JsonSchema.Boolean(),
+            ["verdict"] = JsonSchema.String(),
+            ["issues"] = JsonSchema.Array(new JsonSchema.Schema
+            {
+                Type = "object",
+                Properties = new Dictionary<string, JsonSchema.Schema>
+                {
+                    ["severity"] = JsonSchema.String(),
+                    ["location"] = JsonSchema.String(),
+                    ["description"] = JsonSchema.String(),
+                },
+                Required = ["severity", "description"],
+                AdditionalProperties = false,
+            }),
+            ["followups"] = JsonSchema.Array(JsonSchema.String()),
         },
-        required: ["session_id", "status"]);
+        required: ["action"]);
 
-    protected override bool IsConcurrencySafeTyped(SubagentStartArgs args) => true;
+    protected override bool IsConcurrencySafeTyped(SubagentArgs args) => true;
 
-    protected override async Task<SubagentStartOutput> ExecuteTyped(SubagentStartArgs args, ToolRunContext exec)
+    protected override async Task<SubagentToolOutput> ExecuteTyped(SubagentArgs args, ToolRunContext exec)
     {
         var parent = exec.Agent ?? throw new ToolException("NO_AGENT", "this tool requires an owning agent");
-        if (string.IsNullOrWhiteSpace(args.Prompt)) throw new ToolException("INVALID_ARGS", "prompt must be non-empty");
+        switch (args.Action)
+        {
+            case "start":
+                return await StartAsync(parent, args, exec).ConfigureAwait(false);
+            case "send":
+                return await SendAsync(parent, args, exec).ConfigureAwait(false);
+            case "list":
+                return await ListAsync(parent, exec.Signal).ConfigureAwait(false);
+            case "interrupt":
+                return Interrupt(args);
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown subagent action '{args.Action}'");
+        }
+    }
+
+    private async Task<SubagentToolOutput> StartAsync(Agent parent, SubagentArgs args, ToolRunContext exec)
+    {
+        if (string.IsNullOrWhiteSpace(args.Prompt))
+            throw new ToolException(ToolErrorCodes.InvalidArgs, "prompt must be non-empty for action 'start'");
+
+        var role = string.IsNullOrWhiteSpace(args.Role) ? "worker" : args.Role.Trim().ToLowerInvariant();
+        if (role == "reviewer")
+            return await StartReviewerAsync(parent, args, exec.Signal).ConfigureAwait(false);
+
         var schema = args.OutputSchema is { ValueKind: JsonValueKind.Object } raw ? JsonSchema.Raw(raw.Clone()) : null;
-        // Optional overrides arrive as "" when the model fills every field: that is
-        // "no override", never a route — a child spawned with provider "" cannot run.
+        Action<Agent>? setup = role == "explorer"
+            ? child =>
+            {
+                var tools = child.Ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
+                child.Ctx.Effect(tools.Restrict(child.ScopeKey, allow: ReviewTool.ReviewerToolNames).Dispose);
+            }
+            : null;
+        var persona = !string.IsNullOrWhiteSpace(args.Persona)
+            ? args.Persona
+            : role == "explorer"
+                ? "You are a read-only exploration subagent: inspect files and run read-only commands without modifying the workspace."
+                : null;
+
         var request = new SubagentRequest(
             Prompt: args.Prompt.Trim(),
             Description: args.Description,
             Provider: string.IsNullOrWhiteSpace(args.Provider) ? null : args.Provider,
             Model: string.IsNullOrWhiteSpace(args.Model) ? null : args.Model,
-            Persona: string.IsNullOrWhiteSpace(args.Persona) ? null : args.Persona,
+            Persona: persona,
+            Setup: setup,
             Continuable: string.Equals(args.Mode, "background", StringComparison.OrdinalIgnoreCase),
             Fork: args.Fork,
             OutputSchema: schema);
@@ -123,115 +197,110 @@ public sealed class SubagentStartTool(SubagentService subagents) : ToolDefinitio
         if (string.Equals(args.Mode, "background", StringComparison.OrdinalIgnoreCase))
         {
             var started = subagents.SpawnBackgroundAsync(parent, request);
-            return new SubagentStartOutput(started.SessionId, started.FinishKind);
+            return new SubagentToolOutput("start", SessionId: started.SessionId, Status: started.FinishKind);
         }
 
         var result = await subagents.SpawnAsync(parent, request, exec.Signal).ConfigureAwait(false);
-        return new SubagentStartOutput(result.SessionId, result.FinishKind, result.Summary, result.FinishKind, result.Structured, result.Diagnostic);
+        return new SubagentToolOutput("start",
+            SessionId: result.SessionId,
+            Status: result.FinishKind,
+            Summary: result.Summary,
+            FinishKind: result.FinishKind,
+            Structured: result.Structured,
+            Diagnostic: result.Diagnostic);
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SubagentStartArgs args, SubagentStartOutput value)
+    private async Task<SubagentToolOutput> StartReviewerAsync(Agent lead, SubagentArgs args, CancellationToken ct)
     {
-        var text = value.Diagnostic is { Length: > 0 }
-            ? $"[structured output rejected: {value.Diagnostic}]\n{value.Summary}"
-            : value.Summary is { Length: > 0 } ? value.Summary : $"subagent {value.SessionId} is {value.Status}";
-        return [new TextBlock(text)];
-    }
-
-    protected override ToolCallView? PresentCallTyped(SubagentStartArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "other",
-        Title = "Subagent",
-        Description = args.Description ?? (args.Prompt.Length > 80 ? args.Prompt[..80] : args.Prompt),
-    };
-}
-
-public sealed class SubagentSendTool(SubagentService subagents) : ToolDefinition<SubagentSendArgs, SubagentSendOutput>
-{
-    public override string Name => "subagent_send";
-
-    public override string Description =>
-        "Send a follow-up instruction to one of your child agents (see subagent_list). Settled continuable children "
-        + "are cold-resumed from their persisted session; one-shot children cannot be continued. Waits for the "
-        + "child's next turn and returns its summary. When the child is still working after the wait, this returns "
-        + "finish_kind 'queued' instead of failing — your message stays queued in the child, so poll subagent_list "
-        + "for its reply rather than re-sending.";
-
-    public override int? TimeoutMs => 600000;
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
+        // One completed independent review per lead session — prevents fix-and-re-review loops.
+        foreach (var e in lead.Session.Events)
         {
-            ["session_id"] = JsonSchema.String("The child session id."),
-            ["prompt"] = JsonSchema.String("The follow-up instruction."),
-        },
-        required: ["session_id", "prompt"]);
+            if (e.Type != SessionEventTypes.SubagentStatus) continue;
+            SessionPayloads.SubagentStatusPayload prior;
+            try { prior = SessionEventRead.SubagentStatusOf(e); }
+            catch (JsonException) { continue; }
+            if (prior.Description == "reviewer" && prior.Status == "finished")
+                throw new ToolException("REVIEW_LIMIT", "this session already used its independent review; act on that verdict instead of reviewing again");
+        }
 
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String(),
-            ["summary"] = JsonSchema.String(),
-            ["finish_kind"] = JsonSchema.String(),
-        },
-        required: ["session_id", "summary"]);
+        var scope = args.Prompt!.Trim();
+        var prompt = "Review the completed work described below. You start fresh: the scope below is "
+            + "your whole brief. Verify claims against the actual workspace — read the files it touched, "
+            + "run cheap checks (build, targeted tests, lint) when they exist. Use bash only for "
+            + "read-only inspection and test runs; do not edit files. Report specific, actionable "
+            + "findings; an empty issues list means the work holds.\n\nScope: " + scope;
 
-    protected override bool IsConcurrencySafeTyped(SubagentSendArgs args) => true;
-
-    protected override async Task<SubagentSendOutput> ExecuteTyped(SubagentSendArgs args, ToolRunContext exec)
-    {
-        var parent = exec.Agent ?? throw new ToolException("NO_AGENT", "this tool requires an owning agent");
-        if (string.IsNullOrWhiteSpace(args.Prompt)) throw new ToolException("INVALID_ARGS", "prompt must be non-empty");
-        var result = await subagents.ContinueAsync(parent, args.SessionId, args.Prompt.Trim(), exec.Signal, exec.AbortSignal).ConfigureAwait(false);
-        return new SubagentSendOutput(result.SessionId, result.Summary, result.FinishKind);
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SubagentSendArgs args, SubagentSendOutput value)
-        => [new TextBlock(value.Summary)];
-}
-
-public sealed class SubagentListTool(SubagentService subagents) : ToolDefinition<SubagentListArgs, SubagentListOutput>
-{
-    public override string Name => "subagent_list";
-
-    public override string Description =>
-        "List your child agents with activity status. 'live' children are in memory — running (mid-turn) or idle "
-        + "(result ready); 'settled' children exist only as persisted sessions and are resumed by the next "
-        + "subagent_send. Before summarizing work you delegated, call this and wait until every child shows "
-        + "running=false and pending=0: a live child with no fresh summary is still working, not done. Pending "
-        + "counts queued follow-ups (yours or the queue's) the child has not claimed yet.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["children"] = JsonSchema.Array(new JsonSchema.Schema
+        var result = await subagents.SpawnAsync(lead, new SubagentRequest(
+            Prompt: prompt,
+            Description: "reviewer",
+            Provider: string.IsNullOrWhiteSpace(args.Provider) ? null : args.Provider,
+            Model: string.IsNullOrWhiteSpace(args.Model) ? null : args.Model,
+            Persona: !string.IsNullOrWhiteSpace(args.Persona)
+                ? args.Persona
+                : "You are an independent senior reviewer: skeptical, specific, and fair. Judge the "
+                    + "delivered work in the workspace, not the narrative around it.",
+            Setup: child =>
             {
-                Type = "object",
-                Properties = new Dictionary<string, JsonSchema.Schema>
-                {
-                    ["session_id"] = JsonSchema.String(),
-                    ["status"] = JsonSchema.String(description: "'live' | 'settled'."),
-                    ["last_summary"] = JsonSchema.String(),
-                    ["depth"] = JsonSchema.Integer(),
-                    ["running"] = JsonSchema.Boolean(description: "True while a live child is mid-turn; idle live children have their result ready."),
-                    ["pending"] = JsonSchema.Integer(description: "Follow-ups queued in the child's inbox, not yet claimed."),
-                    ["last_active"] = JsonSchema.Integer(description: "Unix-millis of the child's newest session event, when known."),
-                },
-                Required = ["session_id", "status", "depth"],
-                AdditionalProperties = false,
-            }),
-        },
-        required: ["children"]);
+                var tools = child.Ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
+                child.Ctx.Effect(tools.Restrict(child.ScopeKey, allow: ReviewTool.ReviewerToolNames).Dispose);
+            },
+            OutputSchema: ReviewTool.VerdictSchema), ct).ConfigureAwait(false);
 
-    protected override bool IsConcurrencySafeTyped(SubagentListArgs args) => true;
+        if (result.Structured is not { } structured)
+        {
+            return new SubagentToolOutput("start",
+                SessionId: result.SessionId,
+                Status: result.FinishKind,
+                Summary: result.Summary,
+                FinishKind: result.FinishKind,
+                Diagnostic: result.Diagnostic ?? "reviewer output did not validate",
+                Verdict: "concerns",
+                Issues: [],
+                Followups: []);
+        }
 
-    protected override async Task<SubagentListOutput> ExecuteTyped(SubagentListArgs args, ToolRunContext exec)
+        var issues = new List<ReviewIssue>();
+        if (structured.TryGetProperty("issues", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var severity = SwarmTool.StringOf(item, "severity") ?? "minor";
+                var description = SwarmTool.StringOf(item, "description");
+                if (description is null) continue;
+                issues.Add(new ReviewIssue(severity, SwarmTool.StringOf(item, "location"), description));
+            }
+        }
+        var verdict = SwarmTool.StringOf(structured, "verdict") is { } v && v is "pass" or "fail" or "concerns" ? v : "concerns";
+        var notes = SwarmTool.StringOf(structured, "notes") ?? "";
+        return new SubagentToolOutput("start",
+            SessionId: result.SessionId,
+            Status: result.FinishKind,
+            Summary: notes,
+            FinishKind: result.FinishKind,
+            Structured: result.Structured,
+            Verdict: verdict,
+            Issues: issues,
+            Followups: SwarmTool.StringsOf(structured, "followups"));
+    }
+
+    private async Task<SubagentToolOutput> SendAsync(Agent parent, SubagentArgs args, ToolRunContext exec)
     {
-        var parent = exec.Agent ?? throw new ToolException("NO_AGENT", "this tool requires an owning agent");
-        var headers = await subagents.ChildrenOfAsync(parent.Id, exec.Signal).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(args.SessionId))
+            throw new ToolException(ToolErrorCodes.InvalidArgs, "session_id is required for action 'send'");
+        if (string.IsNullOrWhiteSpace(args.Prompt))
+            throw new ToolException(ToolErrorCodes.InvalidArgs, "prompt must be non-empty for action 'send'");
+        var result = await subagents.ContinueAsync(parent, args.SessionId.Trim(), args.Prompt.Trim(), exec.Signal, exec.AbortSignal).ConfigureAwait(false);
+        return new SubagentToolOutput("send",
+            SessionId: result.SessionId,
+            Status: result.FinishKind,
+            Summary: result.Summary,
+            FinishKind: result.FinishKind);
+    }
+
+    private async Task<SubagentToolOutput> ListAsync(Agent parent, CancellationToken ct)
+    {
+        var headers = await subagents.ChildrenOfAsync(parent.Id, ct).ConfigureAwait(false);
         var entries = new List<SubagentListEntry>(headers.Count);
         foreach (var header in headers)
         {
@@ -251,10 +320,21 @@ public sealed class SubagentListTool(SubagentService subagents) : ToolDefinition
             }
             entries.Add(new SubagentListEntry(header.Id, status, lastSummary, header.DelegationDepth, running, pending, lastActive));
         }
-        return new SubagentListOutput(entries);
+        return new SubagentToolOutput("list", Children: entries);
     }
 
-    private static string? LastSummaryOf(Blazorly.Harness.Core.Agent.Agent child)
+    private SubagentToolOutput Interrupt(SubagentArgs args)
+    {
+        if (string.IsNullOrWhiteSpace(args.SessionId))
+            throw new ToolException(ToolErrorCodes.InvalidArgs, "session_id is required for action 'interrupt'");
+        var id = args.SessionId.Trim();
+        var child = subagents.GetChild(id)
+            ?? throw new ToolException("SUBAGENT_NOT_FOUND", $"no live subagent '{id}'");
+        child.Cancel(AgentCancelCause.User());
+        return new SubagentToolOutput("interrupt", SessionId: id, Interrupted: true);
+    }
+
+    private static string? LastSummaryOf(Agent child)
     {
         for (var i = child.Session.Events.Count - 1; i >= 0; i--)
         {
@@ -267,10 +347,50 @@ public sealed class SubagentListTool(SubagentService subagents) : ToolDefinition
         return null;
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SubagentListArgs args, SubagentListOutput value)
-        => [new TextBlock(value.Children.Count == 0
-            ? "no child agents"
-            : string.Join("\n", value.Children.Select(RenderChild)))];
+    protected override IReadOnlyList<ContentBlock> RenderTyped(SubagentArgs args, SubagentToolOutput value)
+    {
+        switch (value.Action)
+        {
+            case "start" when value.Verdict is not null:
+            {
+                var builder = new StringBuilder();
+                builder.Append($"Reviewer verdict: {value.Verdict}");
+                if (value.Diagnostic is not null) builder.Append($" (diagnostic: {value.Diagnostic})");
+                if (value.Summary is { Length: > 0 }) builder.AppendLine().AppendLine().Append(value.Summary);
+                if (value.Issues is { Count: > 0 })
+                {
+                    foreach (var issue in value.Issues)
+                    {
+                        builder.AppendLine().AppendLine();
+                        builder.Append($"[{issue.Severity}] {(issue.Location is null ? "" : issue.Location + ": ")}{issue.Description}");
+                    }
+                }
+                if (value.Followups is { Count: > 0 })
+                {
+                    builder.AppendLine().AppendLine();
+                    builder.Append("Followups: " + string.Join("; ", value.Followups));
+                }
+                return [new TextBlock(builder.ToString())];
+            }
+            case "start":
+            {
+                var text = value.Diagnostic is { Length: > 0 }
+                    ? $"[structured output rejected: {value.Diagnostic}]\n{value.Summary}"
+                    : value.Summary is { Length: > 0 } ? value.Summary : $"subagent {value.SessionId} is {value.Status}";
+                return [new TextBlock(text)];
+            }
+            case "send":
+                return [new TextBlock(value.Summary ?? "")];
+            case "list":
+                return [new TextBlock(value.Children is null || value.Children.Count == 0
+                    ? "no child agents"
+                    : string.Join("\n", value.Children.Select(RenderChild)))];
+            case "interrupt":
+                return [new TextBlock($"interrupted {value.SessionId}")];
+            default:
+                return [new TextBlock("(no output)")];
+        }
+    }
 
     private static string RenderChild(SubagentListEntry child)
     {
@@ -279,48 +399,24 @@ public sealed class SubagentListTool(SubagentService subagents) : ToolDefinition
         var pending = child.Pending > 0 ? $", {child.Pending} pending" : "";
         return $"{child.SessionId} [live, {state}{pending}] depth {child.Depth}";
     }
-}
 
-public sealed class SubagentListArgs;
-
-public sealed class SubagentInterruptTool(SubagentService subagents) : ToolDefinition<SubagentInterruptArgs, SubagentInterruptOutput>
-{
-    public override string Name => "subagent_interrupt";
-
-    public override string Description =>
-        "Interrupt a live child agent's current turn without destroying it (user-cause cancel). The child stays "
-        + "available for subagent_send. Settled children cannot be interrupted.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("The child session id."),
-        },
-        required: ["session_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String(),
-            ["interrupted"] = JsonSchema.Boolean(),
-        },
-        required: ["session_id", "interrupted"]);
-
-    protected override bool IsConcurrencySafeTyped(SubagentInterruptArgs args) => true;
-
-    protected override Task<SubagentInterruptOutput> ExecuteTyped(SubagentInterruptArgs args, ToolRunContext exec)
+    protected override ToolCallView? PresentCallTyped(SubagentArgs args) => args.Action switch
     {
-        var child = subagents.GetChild(args.SessionId)
-            ?? throw new ToolException("SUBAGENT_NOT_FOUND", $"no live subagent '{args.SessionId}'");
-        child.Cancel(AgentCancelCause.User());
-        return Task.FromResult(new SubagentInterruptOutput(args.SessionId, true));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SubagentInterruptArgs args, SubagentInterruptOutput value)
-        => [new TextBlock($"interrupted {args.SessionId}")];
+        "start" => new()
+        {
+            Card = "generic",
+            Kind = "other",
+            Title = args.Role is "reviewer" ? "Review completed work" : args.Role is "explorer" ? "Explore subagent" : "Subagent",
+            Description = args.Description ?? (args.Prompt is { Length: > 80 } p ? p[..80] : args.Prompt),
+        },
+        "send" => new() { Card = "generic", Kind = "other", Title = $"Subagent → {args.SessionId}", Description = args.Prompt is { Length: > 80 } p ? p[..80] : args.Prompt },
+        "list" => new() { Card = "generic", Kind = "other", Title = "List subagents" },
+        "interrupt" => new() { Card = "generic", Kind = "other", Title = $"Interrupt {args.SessionId}" },
+        _ => new() { Card = "generic", Kind = "other", Title = $"subagent {args.Action}" },
+    };
 }
 
-/// <summary>Mounts the generic delegation tools.</summary>
+/// <summary>Mounts the consolidated subagent delegation tool.</summary>
 public sealed class SubagentToolsPlugin : HarnessPlugin
 {
     public override string Name => "subagent-tools";
@@ -330,10 +426,7 @@ public sealed class SubagentToolsPlugin : HarnessPlugin
     {
         var subagents = ctx.TryGet<SubagentService>(SubagentService.ServiceKey) ?? SubagentService.Mount(ctx);
         var tools = ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-        ctx.Effect(tools.Register(new SubagentStartTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new SubagentSendTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new SubagentListTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new SubagentInterruptTool(subagents)).Dispose);
+        ctx.Effect(tools.Register(new SubagentTool(subagents)).Dispose);
         return Task.CompletedTask;
     }
 }

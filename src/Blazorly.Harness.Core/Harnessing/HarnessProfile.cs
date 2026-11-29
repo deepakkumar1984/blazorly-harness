@@ -206,7 +206,7 @@ public sealed record HarnessProfile
     public string Render(string packageRoot) => string.Join("\n\n", new[]
     {
         Instructions, ToolGuidance,
-        Files.Count == 0 ? "" : $"Harness profile package: {packageRoot}\nResolve packaged scripts and skill references against this directory. Use search_skills then skill to load relevant skills.",
+        Files.Count == 0 ? "" : $"Harness profile package: {packageRoot}\nResolve packaged scripts and skill references against this directory. Use skill to search and load relevant skills.",
     }.Where(s => !string.IsNullOrWhiteSpace(s))).Replace("{{profileRoot}}", packageRoot, StringComparison.Ordinal);
 }
 

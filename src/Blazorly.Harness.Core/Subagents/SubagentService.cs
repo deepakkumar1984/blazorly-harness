@@ -71,11 +71,24 @@ public sealed class SubagentService
     /// execute; coordinating, reviewing, and re-delegating stay with the lead.</summary>
     public static IReadOnlySet<string> DelegationToolNames { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
+        "subagent", "team", "team_task",
         "spawn_teammate", "send_message", "list_agents", "wait_agent", "interrupt_agent",
         "team_task_create", "team_task_list", "team_task_update",
         "subagent_start", "subagent_send", "subagent_list", "subagent_interrupt",
         "swarm", "workflow", "ralph", "review",
     };
+
+    /// <summary>Lead/interactive-only tools hidden from delegated children: no human UI,
+    /// no session-wide continuation goals/schedules, and no redundant shell/history surfaces.</summary>
+    public static IReadOnlySet<string> ChildDeniedToolNames { get; } = new HashSet<string>(
+        DelegationToolNames.Concat([
+            "ask_user_question", "exit_plan_mode",
+            "goal", "create_goal", "get_goal", "update_goal",
+            "schedule", "schedule_create", "schedule_list", "schedule_delete",
+            "session_history", "session_search", "session_trace", "session_event_read", "session_event_search", "session_event_trace",
+            "terminal", "terminal_open", "terminal_list", "terminal_read", "terminal_send", "terminal_signal", "terminal_close",
+        ]),
+        StringComparer.Ordinal);
 
     private string? ChildToolBudgetGuard(ToolExecutionInput exec)
     {
@@ -332,11 +345,11 @@ public sealed class SubagentService
         var position = child.Inbox.NextTurn.ToList().FindIndex(m => m.Id == message.Id);
         if (position < 0 && child.Status == AgentStatus.Running)
             return "the child already claimed your message and is running it now; the wait just timed out. "
-                + "Do not resend — poll subagent_list for its reply.";
+                + "Do not resend — poll subagent (action: \"list\") for its reply.";
         var queued = position >= 0 ? $"queued at position {position + 1} of {child.Inbox.NextTurn.Count}" : "queued";
         var state = child.Status == AgentStatus.Running ? "still running its current turn" : "idle and will pick it up next";
         return $"the child is {state}; your message is {queued} and will run in turn order. "
-            + "Do not resend — poll subagent_list for its reply.";
+            + "Do not resend — poll subagent (action: \"list\") for its reply.";
     }
 
     private async Task<SubagentResult> ColdResumeAsync(Agent.Agent parent, string childSessionId, string prompt, CancellationToken ct, CancellationToken abortSignal = default)
@@ -586,10 +599,10 @@ public sealed class SubagentService
         child.Driver.MaxParallelToolCalls = parent.Driver.MaxParallelToolCalls;
         if (childSession.Header.DelegationDepth > 0)
         {
-            // Hide every delegation tool from the child (its own scoped tools, like the
-            // team report channel, ride on top and stay available).
+            // Hide delegation and lead/interactive-only tools from the child (its own scoped tools,
+            // like the team report channel, ride on top and stay available).
             var tools = _ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-            child.Ctx.Effect(tools.Restrict(child.ScopeKey, deny: DelegationToolNames).Dispose);
+            child.Ctx.Effect(tools.Restrict(child.ScopeKey, deny: ChildDeniedToolNames).Dispose);
         }
         if (runSetups)
         {

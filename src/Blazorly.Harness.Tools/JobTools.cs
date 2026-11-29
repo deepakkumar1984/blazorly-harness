@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Blazorly.Harness.Core.Jobs;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Kernel;
@@ -6,26 +8,53 @@ using Blazorly.Harness.Llm;
 
 namespace Blazorly.Harness.Tools;
 
-public sealed record JobListArgs;
+public sealed record JobArgs(
+    string Action,
+    [property: JsonPropertyName("job_id")] string? JobId = null,
+    [property: JsonPropertyName("tail_chars")] int? TailChars = null);
 
 public sealed record JobSummary(string Id, string Kind, string Description, string Status, int? ExitCode, DateTimeOffset StartedAt);
 
-public sealed record JobListOutput(IReadOnlyList<JobSummary> Jobs);
+public sealed record JobToolOutput(
+    string Action,
+    IReadOnlyList<JobSummary>? Jobs = null,
+    string? JobId = null,
+    string? Status = null,
+    string? Output = null,
+    bool? Killed = null);
 
-/// <summary>job_list: every background job with kind, status, and exit code.</summary>
-public sealed class JobListTool(JobsRuntime jobs) : ToolDefinition<JobListArgs, JobListOutput>
+/// <summary>job: list background jobs, read captured output, or terminate a job.</summary>
+public sealed class JobTool(JobsRuntime jobs) : ToolDefinition<JobArgs, JobToolOutput>
 {
-    public override string Name => "job_list";
+    private const int DefaultTailChars = 8000;
+
+    public override string Name => "job";
 
     public override string Description =>
-        "List background jobs started in this session (background bash, terminals, subagents) with id, "
-        + "kind, description, status, and exit code. Use job_output to read a job's output.";
+        "Manage background jobs started in this session (e.g. bash with run_in_background: true): "
+        + "'list' shows all jobs, 'output' reads tail_chars (default 8000) of captured output for job_id, "
+        + "'kill' terminates job_id's process tree.";
 
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
+    public override int? TimeoutMs => 10_000;
+
+    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
+        properties: new Dictionary<string, JsonSchema.Schema>
+        {
+            ["action"] = JsonSchema.String("Operation: 'list', 'output', or 'kill'.", values:
+            [
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("output"),
+                JsonSerializer.SerializeToElement("kill"),
+            ]),
+            ["job_id"] = JsonSchema.String("Job id (e.g. job_1). Required for 'output' and 'kill'."),
+            ["tail_chars"] = JsonSchema.Integer("Max trailing characters to return for 'output'. Defaults to 8000."),
+        },
+        required: ["action"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
+            ["action"] = JsonSchema.String(),
             ["jobs"] = JsonSchema.Array(new JsonSchema.Schema
             {
                 Type = "object",
@@ -41,139 +70,87 @@ public sealed class JobListTool(JobsRuntime jobs) : ToolDefinition<JobListArgs, 
                 Required = ["id", "kind", "description", "status", "startedAt"],
                 AdditionalProperties = false,
             }),
-        },
-        required: ["jobs"]);
-
-    protected override bool IsConcurrencySafeTyped(JobListArgs args) => true;
-
-    protected override Task<JobListOutput> ExecuteTyped(JobListArgs args, ToolRunContext exec)
-        => Task.FromResult(new JobListOutput(
-            [.. jobs.List().Select(j => new JobSummary(j.Id, j.Kind, j.Description, j.Status, j.ExitCode, j.StartedAt))]));
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(JobListArgs args, JobListOutput output)
-    {
-        if (output.Jobs.Count == 0) return [new TextBlock("No background jobs.")];
-        var builder = new StringBuilder();
-        foreach (var job in output.Jobs)
-        {
-            builder.Append(job.Id).Append(" [").Append(job.Status).Append("] ").Append(job.Kind)
-                .Append(" — ").AppendLine(job.Description);
-        }
-        return [new TextBlock(builder.ToString().TrimEnd())];
-    }
-
-    protected override ToolCallView? PresentCallTyped(JobListArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "other",
-        Title = "List background jobs",
-    };
-}
-
-public sealed record JobOutputArgs(
-    [property: System.Text.Json.Serialization.JsonPropertyName("job_id")] string JobId,
-    [property: System.Text.Json.Serialization.JsonPropertyName("tail_chars")] int? TailChars = null);
-
-public sealed record JobOutputValue(string JobId, string Status, string Output);
-
-/// <summary>job_output: the captured output of one background job, tailed.</summary>
-public sealed class JobOutputTool(JobsRuntime jobs) : ToolDefinition<JobOutputArgs, JobOutputValue>
-{
-    private const int DefaultTailChars = 8000;
-
-    public override string Name => "job_output";
-
-    public override string Description =>
-        "Read the output captured so far from a background job. Output keeps accumulating while the job runs; "
-        + "tail_chars returns only the last N characters (default 8000).";
-
-    public override int? TimeoutMs => 5000;
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["job_id"] = JsonSchema.String("Id of the job to read, e.g. job_1."),
-            ["tail_chars"] = JsonSchema.Integer("Return only the last N characters of output. Defaults to 8000."),
-        },
-        required: ["job_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
             ["jobId"] = JsonSchema.String(),
             ["status"] = JsonSchema.String(),
             ["output"] = JsonSchema.String(),
-        },
-        required: ["jobId", "status", "output"]);
-
-    protected override bool IsConcurrencySafeTyped(JobOutputArgs args) => true;
-
-    protected override Task<JobOutputValue> ExecuteTyped(JobOutputArgs args, ToolRunContext exec)
-    {
-        var info = jobs.Get(args.JobId) ?? throw new ToolException("UNKNOWN_JOB", $"job '{args.JobId}' is not known");
-        var output = jobs.ReadOutput(args.JobId, args.TailChars is > 0 ? args.TailChars.Value : DefaultTailChars) ?? "";
-        return Task.FromResult(new JobOutputValue(info.Id, info.Status, output));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(JobOutputArgs args, JobOutputValue output)
-    {
-        var text = output.Output.TrimEnd();
-        return [new TextBlock(text.Length > 0 ? text : $"(job {output.JobId} has no output yet)")];
-    }
-
-    protected override ToolCallView? PresentCallTyped(JobOutputArgs args) => new()
-    {
-        Card = "terminal",
-        Kind = "read",
-        Title = args.JobId,
-        Description = "read job output",
-    };
-}
-
-public sealed record JobKillArgs([property: System.Text.Json.Serialization.JsonPropertyName("job_id")] string JobId);
-
-public sealed record JobKillValue(string JobId, bool Killed);
-
-/// <summary>job_kill: stop a background job.</summary>
-public sealed class JobKillTool(JobsRuntime jobs) : ToolDefinition<JobKillArgs, JobKillValue>
-{
-    public override string Name => "job_kill";
-
-    public override string Description =>
-        "Kill a background job by id. The job's process tree is terminated; its captured output stays readable.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["job_id"] = JsonSchema.String("Id of the job to kill, e.g. job_1."),
-        },
-        required: ["job_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["jobId"] = JsonSchema.String(),
             ["killed"] = JsonSchema.Boolean(),
         },
-        required: ["jobId", "killed"]);
+        required: ["action"]);
 
-    protected override Task<JobKillValue> ExecuteTyped(JobKillArgs args, ToolRunContext exec)
-        => Task.FromResult(new JobKillValue(args.JobId, jobs.KillJob(args.JobId)));
+    protected override bool IsConcurrencySafeTyped(JobArgs args) => args.Action is "list" or "output";
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(JobKillArgs args, JobKillValue output)
-        => [new TextBlock(output.Killed ? $"Job {output.JobId} killed." : $"No job '{output.JobId}' to kill.")];
-
-    protected override ToolCallView? PresentCallTyped(JobKillArgs args) => new()
+    protected override Task<JobToolOutput> ExecuteTyped(JobArgs args, ToolRunContext exec)
     {
-        Card = "terminal",
-        Kind = "delete",
-        Title = args.JobId,
-        Description = "kill background job",
+        switch (args.Action)
+        {
+            case "list":
+                var listed = jobs.List()
+                    .Select(j => new JobSummary(j.Id, j.Kind, j.Description, j.Status, j.ExitCode, j.StartedAt))
+                    .ToList();
+                return Task.FromResult(new JobToolOutput("list", Jobs: listed));
+
+            case "output":
+            {
+                var jobId = RequireJobId(args.JobId);
+                var info = jobs.Get(jobId) ?? throw new ToolException("UNKNOWN_JOB", $"job '{jobId}' is not known");
+                var output = jobs.ReadOutput(jobId, args.TailChars is > 0 ? args.TailChars.Value : DefaultTailChars) ?? "";
+                return Task.FromResult(new JobToolOutput("output", JobId: info.Id, Status: info.Status, Output: output));
+            }
+
+            case "kill":
+            {
+                var jobId = RequireJobId(args.JobId);
+                return Task.FromResult(new JobToolOutput("kill", JobId: jobId, Killed: jobs.KillJob(jobId)));
+            }
+
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown job action '{args.Action}'");
+        }
+    }
+
+    private static string RequireJobId(string? jobId)
+        => string.IsNullOrWhiteSpace(jobId)
+            ? throw new ToolException(ToolErrorCodes.InvalidArgs, "job_id is required for this action")
+            : jobId.Trim();
+
+    protected override IReadOnlyList<ContentBlock> RenderTyped(JobArgs args, JobToolOutput output)
+    {
+        switch (output.Action)
+        {
+            case "list":
+            {
+                if (output.Jobs is null || output.Jobs.Count == 0) return [new TextBlock("No background jobs.")];
+                var builder = new StringBuilder();
+                foreach (var job in output.Jobs)
+                {
+                    builder.Append(job.Id).Append(" [").Append(job.Status).Append("] ").Append(job.Kind)
+                        .Append(" — ").AppendLine(job.Description);
+                }
+                return [new TextBlock(builder.ToString().TrimEnd())];
+            }
+            case "output":
+            {
+                var text = (output.Output ?? "").TrimEnd();
+                return [new TextBlock(text.Length > 0 ? text : $"(job {output.JobId} has no output yet)")];
+            }
+            case "kill":
+                return [new TextBlock(output.Killed == true ? $"Job {output.JobId} killed." : $"No job '{output.JobId}' to kill.")];
+            default:
+                return [new TextBlock("(no output)")];
+        }
+    }
+
+    protected override ToolCallView? PresentCallTyped(JobArgs args) => args.Action switch
+    {
+        "list" => new() { Card = "generic", Kind = "other", Title = "List background jobs" },
+        "output" => new() { Card = "terminal", Kind = "read", Title = args.JobId ?? "job", Description = "read job output" },
+        "kill" => new() { Card = "terminal", Kind = "delete", Title = args.JobId ?? "job", Description = "kill background job" },
+        _ => new() { Card = "generic", Kind = "other", Title = $"job {args.Action}" },
     };
 }
 
 /// <summary>
-/// Mounts the job_* tools over ctx.jobs. The orchestrator normally mounts the runtime;
+/// Mounts the consolidated job tool over ctx.jobs. The orchestrator normally mounts the runtime;
 /// this plugin mounts it itself when absent.
 /// </summary>
 public sealed class JobsPlugin : HarnessPlugin
@@ -185,9 +162,7 @@ public sealed class JobsPlugin : HarnessPlugin
     {
         var jobs = ctx.TryGet<JobsRuntime>(JobsRuntime.ServiceKey) ?? JobsRuntime.Mount(ctx);
         var tools = ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-        ctx.Effect(tools.Register(new JobListTool(jobs)).Dispose);
-        ctx.Effect(tools.Register(new JobOutputTool(jobs)).Dispose);
-        ctx.Effect(tools.Register(new JobKillTool(jobs)).Dispose);
+        ctx.Effect(tools.Register(new JobTool(jobs)).Dispose);
         return Task.CompletedTask;
     }
 }

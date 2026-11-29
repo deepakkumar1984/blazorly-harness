@@ -28,7 +28,7 @@ public class TerminalLifecycleTests
 {
     private static async Task<string> OpenShellAsync(TestHarness harness, Agent agent)
     {
-        var opened = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_open", new { type = "shell" }));
+        var opened = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal", new { action = "open", type = "shell" }));
         Assert.False(opened.IsError);
         return opened.V().GetProperty("sessionId").GetString()!;
     }
@@ -106,13 +106,13 @@ public class TerminalLifecycleTests
         var pid = service.Info(agent, id).Pid;
 
         // a long-running child under the shell
-        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send", new { session_id = id, text = "sleep 60" }));
+        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal", new { action = "send", session_id = id, text = "sleep 60" }));
         var children = ProcChildren(pid);
         var diag = string.Join(",", children.Select(c => $"{c}:{PidAlive(c)}:{Cmdline(c)}"));
         Assert.True(children.Count > 0 && children.Any(PidAlive), $"live child expected under {pid}; got [{diag}]");
         var sleepPid = children.First(PidAlive);
 
-        var closed = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_close", new { session_id = id }));
+        var closed = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal", new { action = "close", session_id = id }));
         Assert.False(closed.IsError);
         await Task.Delay(400);
 
@@ -132,21 +132,21 @@ public class TerminalLifecycleTests
         var id = await OpenShellAsync(harness, agent);
         var pid = service.Info(agent, id).Pid;
 
-        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send", new { session_id = id, text = "sleep 30" }));
+        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal", new { action = "send", session_id = id, text = "sleep 30" }));
         var children = ProcChildren(pid);
         Assert.NotEmpty(children);
         var sleepPid = children[0];
 
-        var signalled = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_signal",
-            new { session_id = id, signal = "SIGINT" }));
+        var signalled = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal",
+            new { action = "signal", session_id = id, signal = "SIGINT" }));
         Assert.False(signalled.IsError);
 
         for (var attempt = 0; attempt < 50 && PidAlive(sleepPid); attempt++) await Task.Delay(100);
         Assert.False(PidAlive(sleepPid)); // the interrupt terminated the running command
 
         // the shell itself survives and keeps taking commands
-        var probe = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send",
-            new { session_id = id, text = "echo still-here" }));
+        var probe = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal",
+            new { action = "send", session_id = id, text = "echo still-here" }));
         Assert.False(probe.IsError);
         Assert.Contains("still-here", probe.V().GetProperty("output").GetString());
     }
@@ -163,21 +163,21 @@ public class TerminalLifecycleTests
         var pid = service.Info(agent, id).Pid;
 
         // a command that ignores SIGINT exactly like children of a background-started harness do
-        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send",
-            new { session_id = id, text = "trap '' INT; sleep 45" }));
+        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal",
+            new { action = "send", session_id = id, text = "trap '' INT; sleep 45" }));
         var children = ProcChildren(pid);
         Assert.NotEmpty(children);
         var sleepPid = children[0];
 
-        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_signal",
-            new { session_id = id, signal = "SIGINT" }));
+        await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal",
+            new { action = "signal", session_id = id, signal = "SIGINT" }));
 
         // INT is ignored; the TERM escalation (200ms) must still stop it
         for (var attempt = 0; attempt < 50 && PidAlive(sleepPid); attempt++) await Task.Delay(100);
         Assert.False(PidAlive(sleepPid));
 
-        var probe = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send",
-            new { session_id = id, text = "echo still-here" }));
+        var probe = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal",
+            new { action = "send", session_id = id, text = "echo still-here" }));
         Assert.False(probe.IsError);
         Assert.Contains("still-here", probe.V().GetProperty("output").GetString());
     }
@@ -190,7 +190,7 @@ public class TerminalLifecycleTests
         var agent = harness.CreateAgent(cwd: Path.GetTempPath());
         var service = harness.Ctx.Get<Tools.TerminalService>(Tools.TerminalService.ServiceKey);
         var id = await OpenShellAsync(harness, agent);
-        var sent = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal_send", new { session_id = id, text = "echo noise" }));
+        var sent = await harness.Tools.Execute(TerminalTestInput.For(agent, "terminal", new { action = "send", session_id = id, text = "echo noise" }));
         Assert.False(sent.IsError);
         Assert.Contains("noise", service.Read(agent, id));
 

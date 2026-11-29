@@ -78,20 +78,20 @@ public sealed class HarnessSettings
     public Dictionary<string, Blazorly.Harness.Core.Retry.RetryPolicyConfig> RetryProviders { get; set; } = new(StringComparer.Ordinal);
     public List<CustomProviderConfig> CustomProviders { get; set; } = [];
     public bool EnableTeams { get; set; }
-    public bool EnableWorkflows { get; set; } = true;
-    public bool EnableTerminals { get; set; } = true;
+    public bool EnableWorkflows { get; set; }
+    public bool EnableTerminals { get; set; }
     public bool EnableLsp { get; set; }
     public bool EnableHooks { get; set; } = true;
-    public bool EnableCodeMode { get; set; } = true;
+    public bool EnableCodeMode { get; set; }
     public bool EnableWeb { get; set; } = true;
     public bool EnableSkills { get; set; } = true;
-    public bool EnableGoals { get; set; } = true;
+    public bool EnableGoals { get; set; }
     public bool EnablePlanMode { get; set; } = true;
     public bool EnableAutoPlan { get; set; } = true;
     /// <summary>Complexity total (0–100) at which auto-plan engages a fresh turn's brief.</summary>
     public int AutoPlanThreshold { get; set; } = Blazorly.Harness.Tools.AutoPlanPlugin.DefaultThreshold;
     public bool EnableAskUser { get; set; } = true;
-    public bool EnableSessionQuery { get; set; } = true;
+    public bool EnableSessionQuery { get; set; }
     public bool EnableProjectInstructions { get; set; } = true;
     /// <summary>Retrieve supported lessons scoped to this workspace; no automatic lesson creation.</summary>
     public bool EnableHarnessExperience { get; set; }
@@ -101,7 +101,7 @@ public sealed class HarnessSettings
     public bool EnableAutoTitles { get; set; } = true;
     public bool EnableSpill { get; set; } = true;
     public int SpillThresholdChars { get; set; } = 20_000;
-    public bool EnableSchedule { get; set; } = true;
+    public bool EnableSchedule { get; set; }
     public bool EnableMcp { get; set; } = true;
 
     /// <summary>
@@ -1191,6 +1191,8 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         settings.AnswerStyle = Blazorly.Harness.Core.Agent.AnswerStyle.Normalize(settings.AnswerStyle);
         if (string.IsNullOrWhiteSpace(settings.TokenSaverHeadroomUrl))
             settings.TokenSaverHeadroomUrl = "http://localhost:8787";
+        if (settings.DefaultEnabledTools is not null)
+            settings.DefaultEnabledTools = ToolGroups.MigrateToolList(settings.DefaultEnabledTools);
         // "zhipu" → "zai": same API under the Z.ai brand, now on the documented api.z.ai host
         // (the old default open.bigmodel.ai never resolved; open.bigmodel.cn is the China host).
         if (settings.Provider == "zhipu")

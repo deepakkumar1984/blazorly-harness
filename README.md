@@ -146,18 +146,17 @@ Skills are reusable instruction packs the model loads when your task matches. Dr
 | `~/.agents/skills/` | the shared convention other agent tools read — one collection serves them all |
 | `<workspace>/.blazorly/skills/` | this project only |
 
-Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt carries only the installed count — never the catalog — so prompt size stays flat as skills grow. When your brief matches one, the model calls `search_skills` with task keywords, then `skill` with the name to load the body, and follows the loaded instructions — you never invoke anything manually.
+Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt carries only the installed count — never the catalog — so prompt size stays flat as skills grow. When your brief matches one, the model calls `skill` with `query` keywords to discover matches, then `skill` with `name` to load the body, and follows the loaded instructions — you never invoke anything manually.
 
 ## 🤖 Multi-agent & delegation
 
 Blazorly runs sub-agents — each with its own session, provider, and workspace — behind these surfaces:
 
-- **`swarm`** — planner shards your objective, workers run in parallel, a reviewer verifies the actual workspace; failed tasks re-dispatch with review notes
-- **`review`** — one independent agent that starts fresh from your scope text checks the files, runs tests, and returns a structured verdict (`pass` | `fail` | `concerns`); once per session, and delegated children can never delegate or review further
-- **Teams** — `spawn_teammate`, `send_message`, shared task board; batch sends to run teammates in parallel
-- **Background sub-agents** — fire and poll with `subagent_list`; settled children cold-resume later
+- **`subagent`** — start, message, list, or interrupt child agents (`role`: `worker`, `explorer` read-only, or `reviewer` independent once-per-session verdict); background children cold-resume later
+- **`swarm` & `workflow` & `review`** *(opt-in in Settings → Capabilities)* — structured multi-step orchestration routines
+- **Teams** *(opt-in)* — `team` (`spawn`, `list`, `send`, `interrupt`, `wait`) and `team_task` shared board; batch sends to run teammates in parallel
 
-**Delegation runs inside one chat.** Sub-agent sessions don't clutter your sidebar. The **Agents panel** (beside the task list) shows live status per worker — pulsing while running, a checkmark when done, each row links to the child session for full inspection. A delegated child can never hang waiting for you: its `ask_user_question` answers itself.
+**Delegation runs inside one chat.** Sub-agent sessions don't clutter your sidebar. The **Agents panel** (beside the task list) shows live status per worker — pulsing while running, a checkmark when done, each row links to the child session for full inspection. Interactive-only tools (`ask_user_question`, `exit_plan_mode`) are hidden from delegated children so they never hang waiting for you.
 
 The system prompt reserves delegation for genuinely large or parallelizable work — a file edit or quick lookup stays inline with the lead.
 

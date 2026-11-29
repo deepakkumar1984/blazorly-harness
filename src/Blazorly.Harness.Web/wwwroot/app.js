@@ -207,15 +207,44 @@ window.blazorly = {
             if (stable >= 4) clearInterval(timer);
         }, 150);
     },
-    // Shift any open chip dropdown left so it stays inside the viewport.
+    // Position anchored popovers in viewport coordinates so horizontal scroll containers
+    // (e.g. mobile .session-status) never clip dropdown menus, and clamp within viewport bounds.
     clampMenu: function () {
         const margin = 12;
         const vw = document.documentElement.clientWidth;
+        const vh = document.documentElement.clientHeight;
         document.querySelectorAll(".popover.anchored").forEach(el => {
+            const anchor = el.closest(".chip-anchor");
+            if (!anchor) return;
+            const trigger = anchor.querySelector("button") || anchor;
+            const rect = trigger.getBoundingClientRect();
+            el.style.position = "fixed";
             el.style.transform = "";
-            const overflow = el.getBoundingClientRect().right - (vw - margin);
-            if (overflow > 0) el.style.transform = "translateX(" + (-overflow) + "px)";
+            el.style.left = "0px";
+            el.style.top = "0px";
+            el.style.right = "auto";
+            el.style.bottom = "auto";
+            const pop = el.getBoundingClientRect();
+            const alignRight = el.classList.contains("align-right")
+                || el.classList.contains("run-menu")
+                || el.classList.contains("session-overflow-menu");
+            let left = alignRight ? (rect.right - pop.width) : rect.left;
+            left = Math.max(margin, Math.min(left, vw - pop.width - margin));
+            let top = rect.bottom + 6;
+            if (top + pop.height > vh - margin && rect.top - pop.height - 6 >= margin) {
+                top = rect.top - pop.height - 6;
+            }
+            const clampedTop = Math.round(Math.max(margin, top));
+            el.style.left = Math.round(left) + "px";
+            el.style.top = clampedTop + "px";
+            el.style.maxHeight = Math.max(160, vh - clampedTop - margin) + "px";
         });
+        if (!this._clampResizeBound) {
+            this._clampResizeBound = true;
+            window.addEventListener("resize", () => {
+                if (document.querySelector(".popover.anchored")) window.blazorly.clampMenu();
+            }, { passive: true });
+        }
     },
     // In-app editor: the textarea owns the text so keystrokes stay in the page.
     // Blazor only hears dirty/save, and reads the value back when saving or switching tabs.
@@ -420,6 +449,27 @@ window.blazorly = {
         const stop = () => { dragging = false; document.body.style.cursor = ""; };
         handle.addEventListener("pointerup", stop);
         handle.addEventListener("pointercancel", stop);
+    },
+    modal: {
+        _stack: [],
+        open: function (element) {
+            if (!element) return;
+            const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            this._stack.push({ element, opener });
+            window.blazorly.trapModalFocus(element);
+            requestAnimationFrame(() => {
+                if (!element.isConnected || element.contains(document.activeElement)) return;
+                const controls = [...element.querySelectorAll('input:not([type="hidden"]), textarea, select, button:not(.modal-close), a[href]')]
+                    .filter(control => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0);
+                (controls[0] || element).focus({ preventScroll: true });
+            });
+        },
+        close: function () {
+            const entry = this._stack.pop();
+            if (entry?.opener && entry.opener.isConnected) {
+                try { entry.opener.focus({ preventScroll: true }); } catch { }
+            }
+        }
     },
     trapModalFocus: function (element) {
         if (!element || element.dataset.focusBound) return;

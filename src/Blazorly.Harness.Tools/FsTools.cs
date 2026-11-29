@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using Blazorly.Harness.Core.Attachments;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
@@ -117,18 +118,25 @@ public sealed class FsObservationTracker
 
 public sealed record ReadArgs([property: System.Text.Json.Serialization.JsonPropertyName("file_path")] string FilePath, int? Offset = null, int? Limit = null);
 
-public sealed record ReadOutput(string Path, int Offset, IReadOnlyList<ReadLine> Lines, int TotalLines, string Language);
+public sealed record ReadOutput(string Path, int Offset, IReadOnlyList<ReadLine> Lines, int TotalLines, string Language, string? AttachmentId = null, string? MimeType = null);
 
-/// <summary>read: line-numbered window over a UTF-8 text file.</summary>
+/// <summary>read: line-numbered window over a UTF-8 text file, or native image attachment for PNG/JPEG/GIF/WebP.</summary>
 public sealed class ReadTool(FsObservationTracker tracker) : ToolDefinition<ReadArgs, ReadOutput>
 {
     public const int DefaultLimit = 2000;
+    public const long MaxImageBytes = 8 * 1024 * 1024;
+
+    private static readonly byte[] PngHeader = [0x89, (byte)'P', (byte)'N', (byte)'G'];
+    private static readonly byte[] JpegHeader = [0xFF, 0xD8, 0xFF];
+    private static readonly byte[] GifHeader = [(byte)'G', (byte)'I', (byte)'F', (byte)'8'];
+    private static readonly byte[] RiffHeader = [(byte)'R', (byte)'I', (byte)'F', (byte)'F'];
+    private static readonly byte[] WebpTag = [(byte)'W', (byte)'E', (byte)'B', (byte)'P'];
 
     public override string Name => "read";
 
     public override string Description =>
-        "Read a UTF-8 text file and return line-numbered content. Use offset (1-based first line) "
-        + "and limit (max lines, default 2000) for windows. Independent files may be read in parallel.";
+        "Read a UTF-8 text file (line-numbered; use offset/limit for windows) or an image file (PNG, JPEG, GIF, WebP up to 8MB). "
+        + "Independent files may be read in parallel.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -157,6 +165,8 @@ public sealed class ReadTool(FsObservationTracker tracker) : ToolDefinition<Read
             }),
             ["totalLines"] = JsonSchema.Integer(),
             ["language"] = JsonSchema.String(),
+            ["attachmentId"] = JsonSchema.String(),
+            ["mimeType"] = JsonSchema.String(),
         },
         required: ["path", "offset", "lines", "totalLines", "language"]);
 
@@ -167,6 +177,31 @@ public sealed class ReadTool(FsObservationTracker tracker) : ToolDefinition<Read
         if (string.IsNullOrEmpty(args.FilePath)) throw new ToolException("INVALID_ARGS", "file_path is required and must be a non-empty string");
         var path = Resolve(args.FilePath, exec);
         if (!File.Exists(path)) throw new ToolException("FILE_NOT_FOUND", $"file '{path}' does not exist");
+
+        // Sniff magic bytes so image files attach cleanly instead of returning UTF-8 garbage.
+        var header = new byte[12];
+        int headerRead;
+        using (var probe = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            headerRead = await probe.ReadAsync(header, exec.Signal).ConfigureAwait(false);
+        }
+        if (SniffImageMimeType(header, headerRead) is { } mimeType)
+        {
+            var length = new FileInfo(path).Length;
+            if (length > MaxImageBytes)
+                throw new ToolException("IMAGE_TOO_LARGE", $"image is {length} bytes; the cap is {MaxImageBytes} bytes");
+            var attachments = exec.Agent?.Ctx.TryGet<AttachmentService>(AttachmentService.ServiceKey)
+                ?? throw new ToolException("NO_ATTACHMENTS", "no attachment store is mounted for reading images");
+            var data = await File.ReadAllBytesAsync(path, exec.Signal).ConfigureAwait(false);
+            var attachmentId = await attachments.SaveAsync(exec.Session.Id, data, mimeType, exec.Signal).ConfigureAwait(false);
+            await exec.DeferContextAsync(new Message(
+                Ids.NewMessageId(),
+                "user",
+                [new TextBlock($"Image attached from read({args.FilePath}):"), new ImageBlock(attachmentId, mimeType)],
+                MessageSource.FromTool("read"))).ConfigureAwait(false);
+            return new ReadOutput(path, 1, [], 0, "image", attachmentId, mimeType);
+        }
+
         tracker.Observe(path);
         var lines = new List<string>();
         using (var reader = new StreamReader(path, Encoding.UTF8))
@@ -179,8 +214,27 @@ public sealed class ReadTool(FsObservationTracker tracker) : ToolDefinition<Read
         return new ReadOutput(path, offset, window, lines.Count, LanguageOf(path));
     }
 
+    internal static string? SniffImageMimeType(byte[] data, int length)
+    {
+        if (HasPrefix(data, length, 0, PngHeader)) return "image/png";
+        if (HasPrefix(data, length, 0, JpegHeader)) return "image/jpeg";
+        if (HasPrefix(data, length, 0, GifHeader)) return "image/gif";
+        if (HasPrefix(data, length, 0, RiffHeader) && HasPrefix(data, length, 8, WebpTag)) return "image/webp";
+        return null;
+    }
+
+    private static bool HasPrefix(byte[] data, int length, int offset, byte[] prefix)
+    {
+        if (length < offset + prefix.Length) return false;
+        for (var i = 0; i < prefix.Length; i++)
+            if (data[offset + i] != prefix[i]) return false;
+        return true;
+    }
+
     protected override IReadOnlyList<ContentBlock> RenderTyped(ReadArgs args, ReadOutput output)
     {
+        if (output.AttachmentId is { Length: > 0 })
+            return [new TextBlock($"Image read and attached as {output.AttachmentId} ({output.MimeType}). It is attached for visual inspection on the next step.")];
         var builder = new StringBuilder();
         foreach (var line in output.Lines)
         {

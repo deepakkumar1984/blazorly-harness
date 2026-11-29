@@ -13,7 +13,7 @@
 @implements IDisposable
 
 <div class="session-view @(ShowTodos ? "with-todos" : "") @(ShowDelegations ? "with-delegations" : "") @(DockOpen ? "with-dock" : "")">
-    @if (_permissionMenu || _ctxMenu || _runMenu)
+    @if (_permissionMenu || _ctxMenu || _runMenu || _moreMenu)
     {
         <div class="menu-backdrop" @onclick="CloseMenus"></div>
     }
@@ -22,32 +22,41 @@
             <div class="session-identity">
                 @if (_editingTitle)
                 {
-                    <input class="title-edit" value="@_titleDraft" @oninput="OnTitleInput" @onkeydown="OnTitleKey" @onblur="SaveTitle" />
+                    <h1 class="session-title-wrap">
+                        <input class="title-edit" aria-label="Rename session" value="@_titleDraft" @oninput="OnTitleInput" @onkeydown="OnTitleKey" @onblur="SaveTitle" />
+                    </h1>
                 }
                 else
                 {
-                    <button class="session-title" title="Rename (/title)" @onclick="StartEditTitle">@(_snapshot?.Title is { Length: > 0 } t ? t : _session is not null ? SessionFacade.DeriveTitle(_session) : SessionId)</button>
+                    <h1 class="session-title-wrap">
+                        <button type="button" class="session-title font-display" title="Rename (/title)" @onclick="StartEditTitle">@(_snapshot?.Title is { Length: > 0 } t ? t : _session is not null ? SessionFacade.DeriveTitle(_session) : SessionId)</button>
+                    </h1>
                 }
-                <span class="status-chip @(_snapshot?.Status == "running" ? "running" : "idle")" title="Session status">
-                    @(_snapshot?.Status == "running" ? "● running" : "○ idle")
+                <span class="status-badge @(_snapshot?.Status == "running" ? "running" : "idle")" role="status" aria-live="polite" title="Session status">
+                    <span class="session-dot @(_snapshot?.Status == "running" ? "running" : "")" aria-hidden="true"></span>
+                    @(_snapshot?.Status == "running" ? "running" : "idle")
                 </span>
             </div>
             <div class="session-header-actions">
                 <div class="view-tabs" role="tablist" aria-label="Session view">
-                    <button class="@TabClass("chat")" role="tab" aria-selected="@(_view == "chat" ? "true" : "false")" aria-label="Chat" data-tip="Chat view" @onclick='() => SwitchView("chat")'>
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7H9L5.5 13v-3H2.5V3z" /></svg>
+                    <button type="button" class="@TabClass("chat")" role="tab" aria-selected="@(_view == "chat" ? "true" : "false")" aria-label="Chat" title="Chat view" @onclick='() => SwitchView("chat")'>
+                        <Icon Name="chat" Size="14" />
+                        <span class="tab-label">Chat</span>
                     </button>
-                    <button class="@TabClass("trajectory")" role="tab" aria-selected="@(_view == "trajectory" ? "true" : "false")" aria-label="Trajectory" data-tip="Trajectory view" @onclick='() => SwitchView("trajectory")'>
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="12.5" r="1.6" /><circle cx="12.5" cy="3.5" r="1.6" /><path d="M4.9 11.3 8 8.4h3.4V4.6" /></svg>
+                    <button type="button" class="@TabClass("trajectory")" role="tab" aria-selected="@(_view == "trajectory" ? "true" : "false")" aria-label="Trajectory" title="Trajectory timeline" @onclick='() => SwitchView("trajectory")'>
+                        <Icon Name="timeline" Size="14" />
+                        <span class="tab-label">Trajectory</span>
                     </button>
-                    <button class="@TabClass("code")" role="tab" aria-selected="@(_view == "code" ? "true" : "false")" aria-label="Code" data-tip="@(DocsRoot is null ? "No workspace folder for this chat" : "Browse and edit files in this workspace")" @onclick='() => SwitchView("code")' disabled="@(DocsRoot is null)">
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 4.2 2.4 8l2.8 3.8" /><path d="M10.8 4.2 13.6 8l-2.8 3.8" /><path d="M9 2.8 7 13.2" /></svg>
+                    <button type="button" class="@TabClass("code")" role="tab" aria-selected="@(_view == "code" ? "true" : "false")" aria-label="Code" title="@(DocsRoot is null ? "No workspace folder for this chat" : "Browse and edit files in this workspace")" @onclick='() => SwitchView("code")' disabled="@(DocsRoot is null)">
+                        <Icon Name="code" Size="14" />
+                        <span class="tab-label">Code</span>
                     </button>
                 </div>
                 <div class="session-toolbar">
                     <div class="chip-anchor">
-                        <button class="ghost dock-toggle @(_runMenu || (_runOpen && _dockTab == "run") ? "on" : "")" aria-label="Run" aria-haspopup="menu" data-tip="Run a command detected from this workspace — package.json, dotnet, python, and others" @onclick="ToggleRunMenu" disabled="@(DocsRoot is null)">
-                            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.8v10.4L13 8 4.2 2.8z" /></svg>
+                        <button type="button" class="ghost dock-toggle @(_runMenu || (_runOpen && _dockTab == "run") ? "on" : "")" aria-label="Run" aria-haspopup="menu" aria-expanded="@(_runMenu ? "true" : "false")" title="Run a command detected from this workspace" @onclick="ToggleRunMenu" disabled="@(DocsRoot is null)">
+                            <Icon Name="play" Size="14" />
+                            <span class="toolbar-label">Run</span>
                             @if (RunningCount > 0)
                             {
                                 <span class="toolbar-count">@RunningCount</span>
@@ -82,57 +91,92 @@
                             </div>
                         }
                     </div>
-                    <button class="ghost dock-toggle @(_terminalOpen ? "on" : "")" aria-label="Terminal" data-tip="Open the shell dock below the chat" @onclick="ToggleTerminal">
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z" /><path d="m5 6.2 2.2 2.2L5 10.6" /><path d="M9.3 10.6H12" /></svg>
-                    </button>
-                    <button class="ghost dock-toggle @(_statsOpen ? "on" : "")" aria-label="Stats" data-tip="Session statistics: turns, tokens, duration, tool usage" @onclick='() => _statsOpen = !_statsOpen'>
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5V8" /><path d="M8 12.5V4.5" /><path d="M12.5 12.5V6.5" /><path d="M2.5 13.5h11" /></svg>
-                    </button>
-                    <button class="ghost" @onclick="ForkHere" aria-label="Fork" disabled="@(!CanFork)"
-                            data-tip="@(_running ? "Session is running — forking resumes when the turn settles" : _session?.LatestTurnEndSeq() is null ? "Nothing to fork yet — the first turn has not settled" : "Fork this session at the last completed turn")">
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="8" r="1.5" /><path d="M4.5 5.2v5.6M4.5 8h5.3" /></svg>
-                    </button>
-                    <button class="ghost" @onclick="OpenDocsModal" aria-label="Generate docs" disabled="@(DocsRoot is null)"
-                            data-tip="@(DocsRoot is null ? "No workspace for this session" : "Generate AGENTS.md docs for this workspace with AI — grounded in a repo scan, preview before writing")">
-                        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.5L13 5.3V14.2H4V1.8z" /><path d="M9.3 1.8v3.7H13" /><path d="M6 8.5h4M6 11h4" /></svg>
+                    <button type="button" class="ghost dock-toggle @(_terminalOpen ? "on" : "")" aria-label="Terminal" title="Toggle shell dock below the chat" @onclick="ToggleTerminal">
+                        <Icon Name="terminal" Size="14" />
+                        <span class="toolbar-label">Terminal</span>
                     </button>
                     @if (_snapshot?.Todos is { Count: > 0 } toolbarTodos && _view == "chat")
                     {
-                        <button class="ghost dock-toggle @(!_todosCollapsed ? "on" : "")"
+                        <button type="button" class="ghost dock-toggle @(!_todosCollapsed ? "on" : "")"
                                 aria-label="Tasks"
-                                data-tip="@(_todosCollapsed ? "Show task list" : "Hide task list")"
+                                title="@(_todosCollapsed ? "Show task list" : "Hide task list")"
                                 @onclick="() => _todosCollapsed = !_todosCollapsed">
-                            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 7.6l1.7 1.7 3-3.4" /><path d="M6.5 4.5h7" /><path d="M6.5 8h7" /><path d="M6.5 11.5h7" /></svg>
+                            <Icon Name="tasks" Size="14" />
                             <span class="toolbar-count">@toolbarTodos.Count(t => t.Status == TodoItem.Completed)/@toolbarTodos.Count</span>
                         </button>
                     }
+                    <div class="chip-anchor">
+                        <button type="button" class="ghost dock-toggle @(_moreMenu || _statsOpen ? "on" : "")"
+                                aria-label="More session actions"
+                                aria-haspopup="menu"
+                                aria-expanded="@(_moreMenu ? "true" : "false")"
+                                title="Stats, fork, and workspace docs"
+                                @onclick="ToggleMoreMenu">
+                            <Icon Name="more" Size="15" />
+                        </button>
+                        @if (_moreMenu)
+                        {
+                            <div class="popover anchored session-overflow-menu" role="menu" aria-label="Session actions">
+                                <button type="button" class="popover-item overflow-item @(_statsOpen ? "selected" : "")" role="menuitemcheckbox" aria-checked="@(_statsOpen ? "true" : "false")" @onclick="ToggleStatsFromMenu">
+                                    <Icon Name="chart" Size="14" />
+                                    <span>Session stats</span>
+                                    @if (_statsOpen)
+                                    {
+                                        <Icon Name="check" Size="12" Class="overflow-check" />
+                                    }
+                                </button>
+                                <button type="button" class="popover-item overflow-item" role="menuitem" disabled="@(!CanFork)"
+                                        title="@(_running ? "Wait for the active turn to finish before forking" : _session?.LatestTurnEndSeq() is null ? "Complete a turn before forking" : "Fork this session at the last completed turn")"
+                                        @onclick="ForkFromMenu">
+                                    <Icon Name="fork" Size="14" />
+                                    <span>Fork session</span>
+                                </button>
+                                <button type="button" class="popover-item overflow-item" role="menuitem" disabled="@(DocsRoot is null)"
+                                        title="@(DocsRoot is null ? "No workspace for this session" : "Generate AGENTS.md docs for this workspace with AI")"
+                                        @onclick="OpenDocsFromMenu">
+                                    <Icon Name="book" Size="14" />
+                                    <span>Generate AGENTS.md</span>
+                                </button>
+                            </div>
+                        }
+                    </div>
                 </div>
             </div>
         </div>
         <div class="session-header-row status">
             <div class="session-status">
-                <button class="model-chip" title="Configure model and effort" aria-haspopup="dialog" @onclick="ToggleModelMenu" @ref="_modelTrigger">
-                    @(HasModelRoute ? $"{_agent?.Options.Provider}/{_agent?.Options.Model}" : "Select a provider and model")
-                </button>
-                <button class="model-chip" title="Configure reasoning effort" aria-haspopup="dialog" @onclick="ToggleModelMenu">
-                    effort: @(_agent?.Options.ReasoningEffort ?? "model default")
+                <button type="button" class="model-chip chip-interactive" title="Configure model and reasoning effort" aria-haspopup="dialog" @onclick="ToggleModelMenu">
+                    <span class="chip-main">@(HasModelRoute ? $"{_agent?.Options.Provider}/{_agent?.Options.Model}" : "Select a provider and model")</span>
+                    @if (HasModelRoute)
+                    {
+                        <span class="chip-sep" aria-hidden="true">·</span>
+                        <span class="chip-sub">@(_agent?.Options.ReasoningEffort ?? "default effort")</span>
+                    }
+                    <Icon Name="chevron-down" Size="11" Class="chip-caret" />
                 </button>
                 <div class="chip-anchor">
-                    <button class="status-chip permission" title="@SandboxTitle" @onclick="TogglePermissionMenu">
-                        🔒 @(EffectiveSandbox)@(SandboxDegraded ? " ⚠" : "")
+                    <button type="button" class="status-chip chip-interactive permission" title="@SandboxTitle" aria-haspopup="menu" aria-expanded="@(_permissionMenu ? "true" : "false")" @onclick="TogglePermissionMenu">
+                        <Icon Name="lock" Size="12" />
+                        <span>@EffectiveSandbox</span>
+                        @if (SandboxDegraded)
+                        {
+                            <Icon Name="alert" Size="12" />
+                            <span class="visually-hidden">degraded</span>
+                        }
+                        <Icon Name="chevron-down" Size="11" Class="chip-caret" />
                     </button>
                     @if (_permissionMenu)
                     {
                         var confinementAvailable = SandboxPolicy.ConfinementSupported;
-                        <div class="popover anchored">
+                        <div class="popover anchored" role="menu" aria-label="Permission preset">
                             <div class="popover-group">permission preset</div>
-                            <button class="popover-item @(EffectiveSandbox == SandboxPolicy.ReadOnly ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.ReadOnly)'>
+                            <button type="button" role="menuitemradio" aria-checked="@(EffectiveSandbox == SandboxPolicy.ReadOnly ? "true" : "false")" class="popover-item @(EffectiveSandbox == SandboxPolicy.ReadOnly ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.ReadOnly)'>
                                 read-only
                             </button>
-                            <button class="popover-item @(EffectiveSandbox == SandboxPolicy.WorkspaceWrite ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.WorkspaceWrite)'>
+                            <button type="button" role="menuitemradio" aria-checked="@(EffectiveSandbox == SandboxPolicy.WorkspaceWrite ? "true" : "false")" class="popover-item @(EffectiveSandbox == SandboxPolicy.WorkspaceWrite ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.WorkspaceWrite)'>
                                 workspace-write
                             </button>
-                            <button class="popover-item @(EffectiveSandbox == SandboxPolicy.FullAccess ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.FullAccess)'>
+                            <button type="button" role="menuitemradio" aria-checked="@(EffectiveSandbox == SandboxPolicy.FullAccess ? "true" : "false")" class="popover-item @(EffectiveSandbox == SandboxPolicy.FullAccess ? "selected" : "")" @onclick='() => SelectPermission(SandboxPolicy.FullAccess)'>
                                 full access
                             </button>
                             @if (!confinementAvailable)
@@ -144,25 +188,28 @@
                 </div>
                 @if (_snapshot?.PlanMode is { } planState)
                 {
-                    <span class="status-chip" title="Plan mode is active — mutations are blocked until a plan is approved via exit_plan_mode (engaged @(_snapshot.PlanMode == "auto" ? "automatically for a complex brief" : "manually via /plan"))">
-                        📋 plan · @(planState == "auto" ? "auto" : "on")
+                    <span class="status-badge plan" title="Plan mode is active — mutations are blocked until a plan is approved via exit_plan_mode (engaged @(_snapshot.PlanMode == "auto" ? "automatically for a complex brief" : "manually via /plan"))">
+                        <Icon Name="plan" Size="12" />
+                        <span>plan · @(planState == "auto" ? "auto" : "on")</span>
                     </span>
                 }
                 @if (_snapshot?.Delegations is { Count: > 0 } delegations)
                 {
                     var runningCount = delegations.Count(d => d.Status == "running");
-                    <button class="status-chip @(runningCount > 0 ? "delegations-active" : "")"
+                    <button type="button" class="status-chip chip-interactive agents @(runningCount > 0 ? "delegations-active" : "")"
                             title="@(runningCount > 0 ? "Delegated agents are working in this chat — progress in the agents panel" : "Delegated agents ran in this chat — results in the agents panel")"
                             @onclick="() => _delegationsCollapsed = !_delegationsCollapsed">
-                        🤖 agents @(runningCount > 0 ? $"{runningCount} running" : $"{delegations.Count} done")
+                        <Icon Name="agents" Size="12" />
+                        <span>agents @(runningCount > 0 ? $"{runningCount} running" : $"{delegations.Count} done")</span>
                     </button>
                 }
                 @if (_snapshot?.Context is { } context)
                 {
                     <div class="chip-anchor">
-                        <button class="status-chip context-meter" title="Estimated context usage — click for the full reading" @onclick="ToggleContextMenu">
+                        <button type="button" class="status-chip chip-interactive context-meter" title="Estimated context usage — click for details" aria-haspopup="dialog" aria-expanded="@(_ctxMenu ? "true" : "false")" @onclick="ToggleContextMenu">
                             <span class="meter"><span class="meter-fill @MeterTone(context.OccupancyPercent)" style="width:@Math.Min(100, context.OccupancyPercent)%"></span></span>
-                            ctx ~@context.OccupancyPercent%
+                            <span>ctx ~@context.OccupancyPercent%</span>
+                            <Icon Name="chevron-down" Size="11" Class="chip-caret" />
                         </button>
                         @if (_ctxMenu)
                         {
@@ -175,15 +222,15 @@
                                 </div>
                                 <div class="popover-empty">Estimated from message, system prompt, and tool text. The window uses API/catalog metadata or your configured fallback.</div>
                                 <div class="ctx-actions">
-                                    <button class="ghost small ctx-compact" disabled="@_running"
+                                    <button type="button" class="ghost small ctx-compact" disabled="@_running"
                                             title="@(_running ? "Unavailable while the agent is working" : "Summarize older context now — the recent tail stays verbatim (same as /compact)")"
                                             @onclick="CompactContext">
-                                        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v3.2M6 4.2 8 6.2l2-2" /><path d="M8 13.5v-3.2M6 11.8 8 9.8l2 2" /></svg>
+                                        <Icon Name="layers" Size="13" />
                                         Compress context
                                     </button>
                                     @if (_compactNote is { Length: > 0 } note)
                                     {
-                                        <div class="ctx-note @(_compactNoteFailed ? "error" : "")">@note</div>
+                                        <div class="ctx-note @(_compactNoteFailed ? "error" : "")" role="status">@note</div>
                                     }
                                 </div>
                                 <div class="ctx-section">
@@ -236,13 +283,13 @@
     @if (_loadError is not null)
     {
         <div class="empty">
-            <p style="color:var(--danger);margin-bottom:12px">@_loadError</p>
-            <button class="ghost" @onclick="ReloadPage">Retry</button>
+            <p class="session-load-error" role="alert">@_loadError</p>
+            <button type="button" class="ghost" @onclick="ReloadPage">Retry</button>
             @if (_sessionMissing)
             {
-                <p style="margin:12px 0 0;color:var(--muted)">This session no longer exists on disk (its harness home was moved or deleted). Retry will not restore it.</p>
+                <p class="session-missing-note">This session no longer exists on disk (its harness home was moved or deleted). Retry will not restore it.</p>
             }
-            <a href="/" style="display:inline-block;margin-top:12px">Go to latest session →</a>
+            <a class="session-load-link" href="/">Go to latest session →</a>
         </div>
     }
     else if (_view == "empty")
@@ -251,8 +298,8 @@
             <h2>@WorkspaceLabel</h2>
             <p>Open a chat or a file from the sidebar. Your chat history stays available there.</p>
             <div class="workspace-empty-actions">
-                <button class="ghost" @onclick="WorkspaceUi.ShowChats">Browse chats</button>
-                <button class="ghost" @onclick="WorkspaceUi.ShowFiles">Browse files</button>
+                <button type="button" class="ghost" @onclick="WorkspaceUi.ShowChats">Browse chats</button>
+                <button type="button" class="ghost" @onclick="WorkspaceUi.ShowFiles">Browse files</button>
             </div>
         </div>
     }
@@ -260,7 +307,18 @@
     {
         <div class="transcript trajectory">
             <div class="trajectory-head">
-                <button class="ghost" @onclick='() => _rawTrajectory = !_rawTrajectory'>@(_rawTrajectory ? "◀ timeline" : "raw events ▶")</button>
+                <button type="button" class="ghost" @onclick='() => _rawTrajectory = !_rawTrajectory'>
+                    @if (_rawTrajectory)
+                    {
+                        <Icon Name="chevron-left" Size="12" />
+                        <span>Timeline</span>
+                    }
+                    else
+                    {
+                        <span>Raw events</span>
+                        <Icon Name="chevron-right" Size="12" />
+                    }
+                </button>
             </div>
             @if (_rawTrajectory)
             {
@@ -350,11 +408,14 @@
             else if (_snapshot.Nodes.Count == 0)
             {
                 <div class="hero">
-                    <div class="hero-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6.5" y="4.5" width="11" height="15" rx="3.5" /><path d="M3.5 12h17" /></svg></div>
-                    <h1>Blazorly Harness</h1>
-                    <div class="hero-version">@AppVersion.Display</div>
-                    <p>An agentic coding harness: session-log-first, tool-guarded, fully plugin-composed.</p>
-                    <p class="hero-hint">Describe a task below. Type <code>/</code> for commands — <code>/permission</code>, <code>/model</code>, <code>/title</code>.</p>
+                    <div class="welcome-brand">
+                        <span class="brand-mark" aria-hidden="true"><BrandMark Size="18" /></span>
+                        <span class="welcome-brand-name">Blazorly <span>Harness</span></span>
+                        <span class="welcome-brand-version">@AppVersion.Display</span>
+                    </div>
+                    <h2>Start a chat</h2>
+                    <p>Ask a question, investigate a bug, or describe the change you want to build.</p>
+                    <p class="hero-hint">Type <code>/</code> for commands like <code>/plan</code>, <code>/model</code>, and <code>/compact</code>, or <code>@("@")</code> to reference workspace files.</p>
                 </div>
             }
             else
@@ -384,18 +445,11 @@
                                 <span class="bubble-role">Assistant @(node.StepStatus == "streaming" ? "· typing…" : node.StepStatus == "thinking" ? "· thinking…" : "")</span>
                                 @if (node.StepStatus is not ("streaming" or "thinking"))
                                 {
-                                    <button class="icon-btn bubble-copy @(_copiedKey == node.Key ? "copied" : "")"
+                                    <button type="button" class="icon-btn bubble-copy @(_copiedKey == node.Key ? "copied" : "")"
                                             title="@(_copiedKey == node.Key ? "Copied" : "Copy message")"
                                             aria-label="Copy message"
                                             @onclick="() => CopyNode(node)">
-                                        @if (_copiedKey == node.Key)
-                                        {
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.2 11.5 13 4.8" /></svg>
-                                        }
-                                        else
-                                        {
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6" /><path d="M10.5 3.2A1.7 1.7 0 0 0 9 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2V9A1.7 1.7 0 0 0 3.2 10.5" /></svg>
-                                        }
+                                        <Icon Name="@(_copiedKey == node.Key ? "check" : "copy")" Size="13" />
                                     </button>
                                 }
                                 @if (node.Usage is { } usage)
@@ -452,31 +506,34 @@
                         </div>
                         break;
                     case "turn-end":
-                        <div class="turn-error" @key="node.Key">
-                            turn @node.Turn ended — @DescribeReason(node.Reason)
-                        </div>
+                        {
+                            var userStopped = node.Reason is TurnEndReason.Aborted { Cause: "user" };
+                            <div class="@(userStopped ? "turn-stopped" : "turn-error")" role="@(userStopped ? "status" : "alert")" @key="node.Key">
+                                turn @node.Turn ended — @DescribeReason(node.Reason)
+                            </div>
+                        }
                         break;
                 }
                 }
             }
             @if (_pendingApproval is not null)
             {
-                <div class="interaction-card">
+                <div class="interaction-card" role="region" aria-live="polite" aria-label="Tool approval request">
                     <div class="interaction-title">Approval requested: <code>@_pendingApproval.ToolName</code></div>
                     @if (_pendingApproval.Reason is { Length: > 0 })
                     {
                         <div class="interaction-body">@_pendingApproval.Reason</div>
                     }
                     <div class="interaction-actions">
-                        <button class="primary" @onclick='() => Answer(_pendingApproval.Id, "allowed")'>Allow once</button>
-                        <button class="danger" @onclick='() => Answer(_pendingApproval.Id, "rejected")'>Reject</button>
+                        <button type="button" class="primary" @onclick='() => Answer(_pendingApproval.Id, "allowed")'>Allow once</button>
+                        <button type="button" class="danger" @onclick='() => Answer(_pendingApproval.Id, "rejected")'>Reject</button>
                     </div>
                 </div>
             }
             @if (_pendingQuestion is not null)
             {
                 var questions = _pendingQuestion.Questions ?? [];
-                <div class="interaction-card ask">
+                <div class="interaction-card ask" role="region" aria-live="polite" aria-label="Assistant question">
                     <div class="interaction-title">
                         @(questions.Count == 1 ? "The assistant has a question" : $"The assistant has {questions.Count} questions")
                         @if (questions.Count > 1)
@@ -543,45 +600,42 @@
             }
             @if (_expiredInteractionNote is { Length: > 0 })
             {
-                <div class="interaction-card expired">@_expiredInteractionNote</div>
+                <div class="interaction-card expired" role="status">@_expiredInteractionNote</div>
             }
         </div>
 
         @if (_pendingQuestion is { Document: { } reviewDoc } && PlanReviewQuestion is { } reviewQuestion)
         {
-            <div class="modal-overlay plan-review-overlay">
-                <div class="modal plan-review" role="dialog" aria-modal="true" aria-label="@(reviewDoc.Title) review">
-                    <div class="modal-head plan-review-head">
-                        <div>
-                            <div class="plan-review-title">@reviewDoc.Title review</div>
-                            <div class="plan-review-meta">@reviewDoc.Markdown.Length chars · @_planOutline.Count sections</div>
-                        </div>
-                        <button class="ghost" @onclick="ClosePlanReview">Close</button>
-                    </div>
+            <Modal Title="@($"{reviewDoc.Title} review")"
+                   Subtitle="@($"{reviewDoc.Markdown.Length} chars · {_planOutline.Count} sections")"
+                   CssClass="plan-review"
+                   OverlayClass="plan-review-overlay"
+                   OnClose="ClosePlanReview">
+                <ChildContent>
                     <div class="plan-review-body">
                         @if (_planOutline.Count > 1)
                         {
                             <nav class="plan-review-outline" aria-label="Plan sections">
                                 @foreach (var heading in _planOutline)
                                 {
-                                    <button class="outline-item outline-level-@heading.Level" @onclick="() => ScrollToHeading(heading.Text)">@heading.Text</button>
+                                    <button type="button" class="outline-item outline-level-@heading.Level" @onclick="() => ScrollToHeading(heading.Text)">@heading.Text</button>
                                 }
                             </nav>
                         }
                         <article id="plan-review-body" class="markdown">@((MarkupString)Markdown.ToHtml(reviewDoc.Markdown))</article>
                     </div>
-                    <div class="modal-actions plan-review-foot">
-                        <span class="ask-hint">Decide here or in the question card</span>
-                        @{ var firstOption = true; }
-                        @foreach (var option in reviewQuestion.Options ?? [])
-                        {
-                            <button class="@(firstOption ? "primary" : "ghost")"
-                                    @onclick="() => DecidePlan(reviewQuestion, option.Label)">@option.Label</button>
-                            firstOption = false;
-                        }
-                    </div>
-                </div>
-            </div>
+                </ChildContent>
+                <Footer>
+                    <span class="ask-hint">Decide here or in the question card</span>
+                    @{ var firstOption = true; }
+                    @foreach (var option in reviewQuestion.Options ?? [])
+                    {
+                        <button type="button" class="@(firstOption ? "primary" : "ghost")"
+                                @onclick="() => DecidePlan(reviewQuestion, option.Label)">@option.Label</button>
+                        firstOption = false;
+                    }
+                </Footer>
+            </Modal>
         }
 
         @if (_agent is { Inbox.HasPending: true })
@@ -621,24 +675,43 @@
     {
         var todos = _snapshot!.Todos;
         var done = todos.Count(t => t.Status == TodoItem.Completed);
+        var pct = (int)Math.Round(done * 100.0 / todos.Count);
         <aside class="todo-panel" aria-label="Task list">
             <div class="todo-head">
-                <span class="todo-head-title">Tasks</span>
-                <span class="todo-count">@done/@todos.Count done</span>
-                <button class="icon icon-svg" title="Clear the task list — history stays in the log; the next agent update starts a fresh list" aria-label="Clear task list" @onclick="ClearTodos">
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 4.3h10.4" /><path d="M6.2 2.8h3.6v1.5" /><path d="m4.1 4.3.6 9h6.6l.6-9" /><path d="M6.6 6.9v4.1M9.4 6.9v4.1" /></svg>
-                </button>
-                <button class="icon" title="Hide task list" aria-label="Hide task list" @onclick="() => _todosCollapsed = true">✕</button>
+                <div class="todo-head-row">
+                    <span class="todo-head-title">Tasks</span>
+                    <span class="todo-count @(done == todos.Count ? "settled" : "")">@done of @todos.Count</span>
+                    <button class="icon icon-svg" title="Clear the task list — history stays in the log; the next agent update starts a fresh list" aria-label="Clear task list" @onclick="ClearTodos">
+                        <Icon Name="trash" Size="14" />
+                    </button>
+                    <button class="icon icon-svg" title="Hide task list" aria-label="Hide task list" @onclick="() => _todosCollapsed = true"><Icon Name="close" Size="12" /></button>
+                </div>
+                <div class="todo-meter @(done == todos.Count ? "complete" : "")" role="progressbar" aria-valuemin="0" aria-valuemax="@todos.Count" aria-valuenow="@done" aria-label="Tasks completed">
+                    <span class="todo-meter-fill" style="width:@(pct)%"></span>
+                </div>
             </div>
-            <div class="todo-list">
+            <ol class="todo-list">
                 @foreach (var todo in todos)
                 {
-                    <div class="todo-item @todo.Status">
-                        <span class="todo-glyph">@TodoGlyph(todo.Status)</span>
-                        <span class="todo-text">@todo.Content</span>
-                    </div>
+                    <li class="todo-item @todo.Status">
+                        <span class="todo-mark" aria-hidden="true">
+                            @if (todo.Status == TodoItem.Completed)
+                            {
+                                <Icon Name="check" Size="12" />
+                            }
+                            else if (todo.Status == TodoItem.InProgress)
+                            {
+                                <Icon Name="progress" Size="14" />
+                            }
+                            else
+                            {
+                                <Icon Name="pending" Size="14" />
+                            }
+                        </span>
+                        <span class="todo-text">@todo.Content<span class="visually-hidden">, @TodoStatusLabel(todo.Status)</span></span>
+                    </li>
                 }
-            </div>
+            </ol>
         </aside>
     }
 
@@ -656,31 +729,31 @@
                 else
                 {
                     <span class="todo-count settled" title="All agents settled">
-                        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.2 11.5 13 4.8" /></svg>
+                        <Icon Name="check" Size="12" />
                         <span class="visually-hidden">All agents settled</span>
                     </span>
                 }
                 @if (agents.Any(d => d.Status != "running"))
                 {
-                    <button class="icon icon-svg" title="Hide every settled agent row — running agents stay; their sessions are untouched" aria-label="Clear settled agents" @onclick="ClearSettledDelegations">
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8s2.4-4.2 6-4.2S14 8 14 8s-2.4 4.2-6 4.2S2 8 2 8z" /><path d="M6.2 6.2l3.6 3.6M9.8 6.2l-3.6 3.6" /></svg>
+                    <button type="button" class="icon icon-svg" title="Hide every settled agent row — running agents stay; their sessions are untouched" aria-label="Clear settled agents" @onclick="ClearSettledDelegations">
+                        <Icon Name="eye-off" Size="14" />
                     </button>
                 }
-                <button class="icon" title="Hide agents panel" aria-label="Hide agents panel" @onclick="() => _delegationsCollapsed = true">✕</button>
+                <button class="icon icon-svg" title="Hide agents panel" aria-label="Hide agents panel" @onclick="() => _delegationsCollapsed = true"><Icon Name="close" Size="12" /></button>
             </div>
             <div class="delegation-list">
                 @foreach (var d in agents)
                 {
                     <div class="delegation-item @d.Status">
                         <div class="delegation-item-head">
-                            <span class="delegation-glyph">@DelegationGlyph(d.Status)</span>
+                            <span class="delegation-mark" aria-hidden="true"><Icon Name="@DelegationIcon(d.Status)" Size="14" /></span>
                             <a class="delegation-desc" href="@($"/session/{d.ChildSessionId}")" title="Open this agent's session (read its full transcript)">
                                 @(d.Description ?? d.ChildSessionId)
                             </a>
                             <span class="delegation-status">@d.Status</span>
                             @if (d.Status != "running")
                             {
-                                <button class="icon delegation-dismiss" title="Hide this agent row — its session is untouched" aria-label="Hide this agent row" @onclick="() => DismissDelegation(d.ChildSessionId)">✕</button>
+                                <button class="icon icon-svg delegation-dismiss" title="Hide this agent row — its session is untouched" aria-label="Hide this agent row" @onclick="() => DismissDelegation(d.ChildSessionId)"><Icon Name="close" Size="12" /></button>
                             }
                         </div>
                         @if (d.Summary is { Length: > 0 })
@@ -706,11 +779,11 @@
             <div class="file-chips">
                 @foreach (var f in _pendingFiles)
                 {
-                    <span class="file-chip" title="@f.FileName — click to remove" @onclick="() => RemoveFile(f.Id)">
-                        <span class="file-chip-icon">@FileChipIcon(f.Kind)</span>
+                    <button type="button" class="file-chip" title="@f.FileName — click to remove" aria-label="@($"Remove attachment {f.FileName}")" @onclick="() => RemoveFile(f.Id)">
+                        <span class="file-chip-icon" aria-hidden="true"><Icon Name="@FileChipIcon(f.Kind)" Size="13" /></span>
                         <span class="file-chip-label">@f.FileName</span>
-                        <span class="file-chip-remove">✕</span>
-                    </span>
+                        <span class="file-chip-remove" aria-hidden="true"><Icon Name="close" Size="10" /></span>
+                    </button>
                 }
             </div>
         }
@@ -718,12 +791,11 @@
             <span class="composer-clip">
                 <input type="file" class="clip-input"
                        @ref="_clipInput" @onchange="OnClipInput" />
-                <button class="ghost" title="Attach a file — screenshot, PDF, document, or text (paste and drop also work)"
+                <button type="button" class="icon icon-svg composer-clip-btn" title="Attach a file — screenshot, PDF, document, or text (paste and drop also work)"
                         aria-label="Attach file" @onclick="OpenClipInput">
-                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5v4.2h4.2M9.5 2.5H3.8v11.2h8.4V6.7L9.5 2.5z"/></svg>
+                    <Icon Name="clip" Size="15" />
                 </button>
             </span>
-            <span class="composer-cwd" title="@(_session?.Header.Cwd)">@WorkspaceLabel</span>
             <div class="composer-input">
                 <textarea
                     @ref="_composerTa"
@@ -770,7 +842,7 @@
                     {
                         <button class="link danger" title="Stop this run and its child processes" @onclick="() => StopRun(running.Id)">Stop</button>
                     }
-                    <button class="icon terminal-close" title="Hide this panel" aria-label="Hide terminal and run panel" @onclick="CloseDock">✕</button>
+                    <button class="icon icon-svg terminal-close" title="Hide this panel" aria-label="Hide terminal and run panel" @onclick="CloseDock"><Icon Name="close" Size="12" /></button>
                 </span>
             </div>
             @if (_dockTab == "run")
@@ -833,13 +905,8 @@
         .Where(g => g.Models.Count > 0)
         .ToList();
     var selectedModel = DraftModelInfo;
-    <div class="modal-overlay" @onclick="CloseMenus">
-        <div class="modal model-config" role="dialog" aria-modal="true" aria-labelledby="model-config-title"
-             @onclick:stopPropagation="true" @onkeydown="OnSearchKey" @ref="_modelDialog">
-            <div class="modal-head">
-                <h3 id="model-config-title">Model and reasoning effort</h3>
-                <button class="ghost" aria-label="Close model settings" @onclick="CloseMenus">Close</button>
-            </div>
+    <Modal Title="Model and reasoning effort" CssClass="model-config" OnClose="CloseMenus">
+        <ChildContent>
             <label class="modal-field">
                 <span>Search models or providers</span>
                 <input type="search" value="@_modelSearch" @oninput="OnModelSearch" @ref="_modelSearchInput" />
@@ -850,7 +917,7 @@
                     <div class="popover-group">@group.Provider <span class="group-count">@group.Models.Count</span></div>
                     @foreach (var model in group.Models)
                     {
-                        <button @key="(group.Provider, model.Id)" class="popover-item @(_draftProvider == group.Provider && _draftModel == model.Id ? "selected" : "")"
+                        <button type="button" @key="(group.Provider, model.Id)" class="popover-item @(_draftProvider == group.Provider && _draftModel == model.Id ? "selected" : "")"
                                 aria-pressed="@(_draftProvider == group.Provider && _draftModel == model.Id)"
                                 @onclick="() => SelectModel(group.Provider, model.Id)">
                             @model.Name <span class="model-config-id">@model.Id</span>
@@ -877,23 +944,18 @@
             {
                 <div class="popover-empty">Reasoning levels are unknown for this model. These are generic choices; the provider decides which it accepts.</div>
             }
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CloseMenus">Cancel</button>
-                <button class="primary" disabled="@(selectedModel is null)" @onclick="ApplyModelSettings">Apply</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" @onclick="CloseMenus">Cancel</button>
+            <button type="button" class="primary" disabled="@(selectedModel is null)" @onclick="ApplyModelSettings">Apply</button>
+        </Footer>
+    </Modal>
 }
 
 @if (_docsOpen)
 {
-    <div class="modal-overlay" @onclick="CloseMenus">
-        <div class="modal model-config" role="dialog" aria-modal="true" aria-labelledby="docs-init-title"
-             @onclick:stopPropagation="true" @onkeydown="OnSearchKey">
-            <div class="modal-head">
-                <h3 id="docs-init-title">Generate workspace docs</h3>
-                <button class="ghost" aria-label="Close docs generator" @onclick="CloseMenus">Close</button>
-            </div>
+    <Modal Title="Generate workspace docs" CssClass="model-config" CloseDisabled="@_docsGenerating" OnClose="CloseMenus">
+        <ChildContent>
             <div class="model-config-selection">Workspace: @(DocsRoot ?? "(none)")</div>
             <label class="modal-field">
                 <span>Subdirectory depth</span>
@@ -932,14 +994,14 @@
             </div>
             @if (_docsResult is not null)
             {
-                <div class="model-config-selection">@_docsResult</div>
+                <div class="model-config-selection" role="status">@_docsResult</div>
             }
-            <div class="modal-actions">
-                <button class="ghost" @onclick="CloseMenus">Cancel</button>
-                <button class="primary" disabled="@(_docsPreview is null || DocsRoot is null || _docsGenerating)" @onclick="ApplyDocsInit">@(_docsGenerating ? "Drafting…" : "Generate files")</button>
-            </div>
-        </div>
-    </div>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="ghost" disabled="@_docsGenerating" @onclick="CloseMenus">Cancel</button>
+            <button type="button" class="primary" disabled="@(_docsPreview is null || DocsRoot is null || _docsGenerating)" @onclick="ApplyDocsInit">@(_docsGenerating ? "Drafting…" : "Generate files")</button>
+        </Footer>
+    </Modal>
 }
 
 @code {
@@ -959,6 +1021,7 @@
     private bool _modelMenu;
     private bool _permissionMenu;
     private bool _ctxMenu;
+    private bool _moreMenu;
     private string? _compactNote;
     private bool _compactNoteFailed;
     private bool _docsOpen;
@@ -970,9 +1033,6 @@
     private string _modelSearch = "";
     private bool _focusModelSearch;
     private ElementReference _modelSearchInput;
-    private ElementReference _modelTrigger;
-    private ElementReference _modelDialog;
-    private bool _restoreModelFocus;
     private string _draftProvider = "";
     private string _draftModel = "";
     private string _draftEffort = "";
@@ -1226,10 +1286,9 @@
         _modelMenu = false;
         _permissionMenu = false;
         _ctxMenu = false;
+        _moreMenu = false;
         _editingTitle = false;
         _editingQueue = null;
-        _statsOpen = false;
-        _todosCollapsed = false;
         _rawTrajectory = false;
         _rawPageIndex = 0;
         _rawEvents = new RawTrajectoryPage();
@@ -1333,25 +1392,15 @@
         // Programmatic draft changes (send clears it, slash completion fills it) fire
         // no DOM input event — re-measure so the composer height tracks the text.
         await TryJs("blazorly.composer.grow", _composerTa);
-        if (_permissionMenu || _ctxMenu || _runMenu)
+        if (_permissionMenu || _ctxMenu || _runMenu || _moreMenu)
         {
-            // keep an open dropdown inside the viewport (chips near the right edge on
-            // narrow screens would otherwise push the menu off-screen)
+            // Keep open dropdowns viewport-anchored so mobile overflow containers never clip them.
             await TryJs("blazorly.clampMenu");
         }
         if (_focusModelSearch && _modelMenu)
         {
             _focusModelSearch = false;
-            await TryJs("blazorly.trapModalFocus", _modelDialog);
             try { await _modelSearchInput.FocusAsync(); }
-            catch (ObjectDisposedException) { }
-            catch (JSDisconnectedException) { }
-            catch (JSException) { }
-        }
-        if (_restoreModelFocus)
-        {
-            _restoreModelFocus = false;
-            try { await _modelTrigger.FocusAsync(); }
             catch (ObjectDisposedException) { }
             catch (JSDisconnectedException) { }
             catch (JSException) { }
@@ -1520,10 +1569,10 @@
 
     private static string FileChipIcon(string kind) => kind switch
     {
-        "image" => "🖼",
-        "text" => "📄",
-        "document" => "📑",
-        _ => "📎",
+        "image" => "image",
+        "text" => "file",
+        "document" => "plan",
+        _ => "clip",
     };
 
     /// <summary>Slash-command vocabulary for the JS autocomplete (name, arg hint, description).</summary>
@@ -1571,6 +1620,7 @@
         _permissionMenu = false;
         _ctxMenu = false;
         _modelMenu = false;
+        _moreMenu = false;
         if (!_runMenu) return;
         _runError = null;
         try
@@ -1920,11 +1970,40 @@
         _dirty = true;
     }
 
+    private void ToggleMoreMenu()
+    {
+        _moreMenu = !_moreMenu;
+        _permissionMenu = false;
+        _ctxMenu = false;
+        _modelMenu = false;
+        _runMenu = false;
+    }
+
+    private void ToggleStatsFromMenu()
+    {
+        _moreMenu = false;
+        _statsOpen = !_statsOpen;
+    }
+
+    private void ForkFromMenu()
+    {
+        _moreMenu = false;
+        ForkHere();
+    }
+
+    private void OpenDocsFromMenu()
+    {
+        _moreMenu = false;
+        OpenDocsModal();
+    }
+
     private void ToggleModelMenu()
     {
         _modelMenu = !_modelMenu;
         _permissionMenu = false;
         _ctxMenu = false;
+        _moreMenu = false;
+        _runMenu = false;
         _modelSearch = "";
         _draftProvider = _agent.Options.Provider ?? "";
         _draftModel = _agent.Options.Model ?? "";
@@ -1938,16 +2017,13 @@
         _modelSearch = e.Value?.ToString() ?? "";
     }
 
-    private void OnSearchKey(KeyboardEventArgs e)
-    {
-        if (e.Key is "Escape") CloseMenus();
-    }
-
     private void TogglePermissionMenu()
     {
         _permissionMenu = !_permissionMenu;
         _modelMenu = false;
         _ctxMenu = false;
+        _moreMenu = false;
+        _runMenu = false;
     }
 
     private void ToggleContextMenu()
@@ -1960,6 +2036,8 @@
         }
         _modelMenu = false;
         _permissionMenu = false;
+        _moreMenu = false;
+        _runMenu = false;
     }
 
     /// <summary>Manual compaction from the context card — same path as /compact.</summary>
@@ -1975,11 +2053,11 @@
 
     private void CloseMenus()
     {
-        _restoreModelFocus = _modelMenu;
         _focusModelSearch = false;
         _modelMenu = false;
         _permissionMenu = false;
         _ctxMenu = false;
+        _moreMenu = false;
         _docsOpen = false;
         _runMenu = false;
     }
@@ -2263,6 +2341,8 @@
         _modelMenu = false;
         _permissionMenu = false;
         _ctxMenu = false;
+        _moreMenu = false;
+        _runMenu = false;
         _docsResult = null;
         _docsOpen = true;
         RefreshDocsPreview();
@@ -2322,7 +2402,7 @@
         // (a tip cut inside an open turn is what used to crash the circuit).
         if (!CanFork || _session?.LatestTurnEndSeq() is not { } boundary) return;
         var child = Facade.Fork(SessionId, boundary);
-        Navigation.NavigateTo($"/session/{child.Id}", forceLoad: true);
+        Navigation.NavigateTo($"/session/{child.Id}");
     }
 
     private void ForkAt(string? key)
@@ -2330,7 +2410,7 @@
         int? atSeq = null;
         if (key is { Length: > 0 } && key.StartsWith("te-") && int.TryParse(key[3..], out var seq)) atSeq = seq;
         var child = Facade.Fork(SessionId, atSeq);
-        Navigation.NavigateTo($"/session/{child.Id}", forceLoad: true);
+        Navigation.NavigateTo($"/session/{child.Id}");
     }
 
     private static string FormatMs(double ms)
@@ -2382,19 +2462,19 @@
         _ => "ended",
     };
 
-    private static char TodoGlyph(string status) => status switch
+    private static string TodoStatusLabel(string status) => status switch
     {
-        TodoItem.Completed => '✔',
-        TodoItem.InProgress => '◐',
-        _ => '○',
+        TodoItem.Completed => "completed",
+        TodoItem.InProgress => "in progress",
+        _ => "pending",
     };
 
-    private static char DelegationGlyph(string status) => status switch
+    private static string DelegationIcon(string status) => status switch
     {
-        "running" => '◐',
-        "finished" => '✔',
-        "error" => '✕',
-        _ => '⊘',
+        "running" => "progress",
+        "finished" => "check",
+        "error" or "aborted" => "close",
+        _ => "pending",
     };
 
     public void Dispose()

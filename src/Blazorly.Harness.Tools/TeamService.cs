@@ -256,356 +256,228 @@ public sealed class TeamService
     }
 }
 
-public sealed record SpawnTeammateArgs(string Label);
+public sealed record TeamArgs(
+    string Action,
+    string? Label = null,
+    [property: JsonPropertyName("session_id")] string? SessionId = null,
+    string? Body = null);
 
-public sealed record SpawnTeammateOutput(string SessionId, string Label, string Status, string Summary);
+public sealed record TeamAgentView(string SessionId, string Label, string Status, bool Live);
 
-/// <summary>spawn_teammate: adds a teammate with its own session and a scoped report tool.</summary>
-public sealed class SpawnTeammateTool(TeamService service) : ToolDefinition<SpawnTeammateArgs, SpawnTeammateOutput>
+public sealed record TeamToolOutput(
+    string Action,
+    string? SessionId = null,
+    string? Label = null,
+    string? Status = null,
+    string? Summary = null,
+    IReadOnlyList<TeamAgentView>? Agents = null,
+    string? MessageId = null,
+    string? To = null,
+    string? Reply = null);
+
+/// <summary>team: spawn teammates, list the roster, send instructions, interrupt, or wait for idle.</summary>
+public sealed class TeamTool(TeamService service, SubagentService subagents) : ToolDefinition<TeamArgs, TeamToolOutput>
 {
-    public override string Name => "spawn_teammate";
+    public override string Name => "team";
 
     public override string Description =>
-        "Spawn a teammate agent with its own session that reports back to you through its report tool. "
-        + "The teammate joins idle; send it work with send_message.";
+        "Coordinate teammates: 'spawn' adds a teammate with label, 'list' shows roster & status, "
+        + "'send' delivers body to session_id and returns its reply, 'interrupt' cancels in-flight work, "
+        + "'wait' blocks until session_id is idle. Concurrency-safe for parallel sends across teammates.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["label"] = JsonSchema.String("Short name for the teammate; it appears in the teammate's reports."),
+            ["action"] = JsonSchema.String("Operation: 'spawn', 'list', 'send', 'interrupt', or 'wait'.", values:
+            [
+                JsonSerializer.SerializeToElement("spawn"),
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("send"),
+                JsonSerializer.SerializeToElement("interrupt"),
+                JsonSerializer.SerializeToElement("wait"),
+            ]),
+            ["label"] = JsonSchema.String("Short teammate name ('spawn')."),
+            ["session_id"] = JsonSchema.String("Teammate session id ('send', 'interrupt', 'wait')."),
+            ["body"] = JsonSchema.String("Instruction to deliver ('send')."),
         },
-        required: ["label"]);
+        required: ["action"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
+            ["action"] = JsonSchema.String(),
             ["sessionId"] = JsonSchema.String(),
             ["label"] = JsonSchema.String(),
             ["status"] = JsonSchema.String(),
             ["summary"] = JsonSchema.String(),
-        },
-        required: ["sessionId", "label", "status", "summary"]);
-
-    protected override bool IsConcurrencySafeTyped(SpawnTeammateArgs args) => true;
-
-    protected override async Task<SpawnTeammateOutput> ExecuteTyped(SpawnTeammateArgs args, ToolRunContext exec)
-    {
-        var lead = DelegationGuards.RequireAgent(exec);
-        var spawn = await service.SpawnTeammateAsync(lead, args.Label, exec.Signal).ConfigureAwait(false);
-        return new SpawnTeammateOutput(spawn.SessionId, spawn.Label, spawn.Status, spawn.Summary);
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SpawnTeammateArgs args, SpawnTeammateOutput output)
-        => [new TextBlock($"Teammate '{output.Label}' joined as {output.SessionId} (status: {output.Status}). Opening reply: {output.Summary}")];
-
-    protected override ToolCallView? PresentCallTyped(SpawnTeammateArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "other",
-        Title = $"Spawn teammate '{args.Label}'",
-    };
-}
-
-public sealed record ListAgentsArgs;
-
-public sealed record TeamAgentView(string SessionId, string Label, string Status, bool Live);
-
-public sealed record ListAgentsOutput(IReadOnlyList<TeamAgentView> Agents);
-
-/// <summary>list_agents: the durable roster overlaid with each child's live status.</summary>
-public sealed class ListAgentsTool(SubagentService subagents) : ToolDefinition<ListAgentsArgs, ListAgentsOutput>
-{
-    public override string Name => "list_agents";
-
-    public override string Description =>
-        "List the team roster: each teammate's label, session id, and live status (active while working, idle otherwise).";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["agents"] = JsonSchema.Array(new JsonSchema.Schema
-            {
-                Type = "object",
-                Properties = new Dictionary<string, JsonSchema.Schema>
-                {
-                    ["sessionId"] = JsonSchema.String(),
-                    ["label"] = JsonSchema.String(),
-                    ["status"] = JsonSchema.String(),
-                    ["live"] = JsonSchema.Boolean(),
-                },
-                Required = ["sessionId", "label", "status", "live"],
-                AdditionalProperties = false,
-            }),
-        },
-        required: ["agents"]);
-
-    protected override bool IsConcurrencySafeTyped(ListAgentsArgs args) => true;
-
-    protected override Task<ListAgentsOutput> ExecuteTyped(ListAgentsArgs args, ToolRunContext exec)
-    {
-        var lead = DelegationGuards.RequireAgent(exec);
-        var agents = TeamService.Roster(lead.Session).Select(member =>
-        {
-            var child = subagents.GetChild(member.SessionId);
-            return new TeamAgentView(member.SessionId, member.Label, child?.Status ?? member.Status, child is not null);
-        }).ToList();
-        return Task.FromResult(new ListAgentsOutput(agents));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(ListAgentsArgs args, ListAgentsOutput output)
-    {
-        if (output.Agents.Count == 0) return [new TextBlock("The team roster is empty.")];
-        var lines = output.Agents.Select(a => $"- {a.Label} ({a.SessionId}): {a.Status}{(a.Live ? "" : " [not live]")}");
-        return [new TextBlock("Team roster:\n" + string.Join("\n", lines))];
-    }
-}
-
-public sealed record SendMessageArgs([property: JsonPropertyName("to_session_id")] string ToSessionId, string Body);
-
-public sealed record SendMessageOutput(string MessageId, string To, string Reply);
-
-/// <summary>send_message: delivers an instruction to a teammate and drains its reply. Parallel across teammates.</summary>
-public sealed class SendMessageTool(TeamService service) : ToolDefinition<SendMessageArgs, SendMessageOutput>
-{
-    public override string Name => "send_message";
-
-    public override string Description =>
-        "Send an instruction or question to a teammate by session id. The teammate processes it to completion; "
-        + "its final message is returned as the reply.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["to_session_id"] = JsonSchema.String("Session id of the teammate, from spawn_teammate or list_agents."),
-            ["body"] = JsonSchema.String("The instruction to deliver."),
-        },
-        required: ["to_session_id", "body"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
+            ["agents"] = JsonSchema.Array(JsonSchema.Object(additionalProperties: true)),
             ["messageId"] = JsonSchema.String(),
             ["to"] = JsonSchema.String(),
             ["reply"] = JsonSchema.String(),
         },
-        required: ["messageId", "to", "reply"]);
+        required: ["action"]);
 
-    protected override bool IsConcurrencySafeTyped(SendMessageArgs args) => true;
+    protected override bool IsConcurrencySafeTyped(TeamArgs args) => true;
 
-    protected override async Task<SendMessageOutput> ExecuteTyped(SendMessageArgs args, ToolRunContext exec)
+    protected override async Task<TeamToolOutput> ExecuteTyped(TeamArgs args, ToolRunContext exec)
     {
         var lead = DelegationGuards.RequireAgent(exec);
-        var send = await service.SendAsync(lead, args.ToSessionId, args.Body, exec.Signal, exec.AbortSignal).ConfigureAwait(false);
-        return new SendMessageOutput(send.Message.Id, send.Message.To, send.Reply);
+        switch (args.Action)
+        {
+            case "spawn":
+            {
+                var spawn = await service.SpawnTeammateAsync(lead, args.Label ?? "", exec.Signal).ConfigureAwait(false);
+                return new TeamToolOutput("spawn", SessionId: spawn.SessionId, Label: spawn.Label, Status: spawn.Status, Summary: spawn.Summary);
+            }
+            case "list":
+            {
+                var agents = TeamService.Roster(lead.Session).Select(member =>
+                {
+                    var child = subagents.GetChild(member.SessionId);
+                    return new TeamAgentView(member.SessionId, member.Label, child?.Status ?? member.Status, child is not null);
+                }).ToList();
+                return new TeamToolOutput("list", Agents: agents);
+            }
+            case "send":
+            {
+                var id = RequireSessionId(args.SessionId);
+                if (string.IsNullOrWhiteSpace(args.Body))
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "body is required for action 'send'");
+                var send = await service.SendAsync(lead, id, args.Body, exec.Signal, exec.AbortSignal).ConfigureAwait(false);
+                return new TeamToolOutput("send", MessageId: send.Message.Id, To: send.Message.To, Reply: send.Reply);
+            }
+            case "interrupt":
+            {
+                var id = RequireSessionId(args.SessionId);
+                var child = subagents.GetChild(id)
+                    ?? throw new ToolException("SUBAGENT_NOT_FOUND", $"no live subagent '{id}'");
+                child.Cancel(AgentCancelCause.User());
+                return new TeamToolOutput("interrupt", SessionId: id, Status: child.Status);
+            }
+            case "wait":
+            {
+                var id = RequireSessionId(args.SessionId);
+                await service.AwaitIdleAsync(id, exec.Signal).ConfigureAwait(false);
+                return new TeamToolOutput("wait", SessionId: id, Status: TeamMemberStatus.Idle);
+            }
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown team action '{args.Action}'");
+        }
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(SendMessageArgs args, SendMessageOutput output)
-        => [new TextBlock($"Message {output.MessageId} delivered to {output.To}. Teammate reply: {output.Reply}")];
+    private static string RequireSessionId(string? id)
+        => string.IsNullOrWhiteSpace(id)
+            ? throw new ToolException(ToolErrorCodes.InvalidArgs, "session_id is required for this action")
+            : id.Trim();
 
-    protected override ToolCallView? PresentCallTyped(SendMessageArgs args) => new()
+    protected override IReadOnlyList<ContentBlock> RenderTyped(TeamArgs args, TeamToolOutput output) => output.Action switch
     {
-        Card = "generic",
-        Kind = "other",
-        Title = $"Message → {args.ToSessionId}",
-        Description = args.Body.Length > 80 ? args.Body[..80] : args.Body,
+        "spawn" => [new TextBlock($"Teammate '{output.Label}' joined as {output.SessionId} (status: {output.Status}). Opening reply: {output.Summary}")],
+        "list" => output.Agents is null || output.Agents.Count == 0
+            ? [new TextBlock("The team roster is empty.")]
+            : [new TextBlock("Team roster:\n" + string.Join("\n", output.Agents.Select(a => $"- {a.Label} ({a.SessionId}): {a.Status}{(a.Live ? "" : " [not live]")}")))],
+        "send" => [new TextBlock($"Message {output.MessageId} delivered to {output.To}. Teammate reply: {output.Reply}")],
+        "interrupt" => [new TextBlock($"Teammate {output.SessionId} interrupted; status: {output.Status}.")],
+        "wait" => [new TextBlock($"Teammate {output.SessionId} is {output.Status}.")],
+        _ => [new TextBlock("(no output)")],
+    };
+
+    protected override ToolCallView? PresentCallTyped(TeamArgs args) => args.Action switch
+    {
+        "spawn" => new() { Card = "generic", Kind = "other", Title = $"Spawn teammate '{args.Label}'" },
+        "send" => new() { Card = "generic", Kind = "other", Title = $"Message → {args.SessionId}", Description = args.Body is { Length: > 80 } b ? b[..80] : args.Body },
+        _ => new() { Card = "generic", Kind = "other", Title = $"Team {args.Action}" },
     };
 }
 
-public sealed record InterruptAgentArgs([property: JsonPropertyName("session_id")] string SessionId);
-
-public sealed record InterruptAgentOutput(string SessionId, string Status);
-
-/// <summary>interrupt_agent: cancels a teammate's in-flight work.</summary>
-public sealed class InterruptAgentTool(SubagentService subagents) : ToolDefinition<InterruptAgentArgs, InterruptAgentOutput>
-{
-    public override string Name => "interrupt_agent";
-
-    public override string Description =>
-        "Interrupt a teammate by session id: cancels its in-flight work and clears its pending queue. "
-        + "Use when a teammate is off course; follow up with send_message to redirect it.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("Session id of the teammate to interrupt."),
-        },
-        required: ["session_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["sessionId"] = JsonSchema.String(),
-            ["status"] = JsonSchema.String(),
-        },
-        required: ["sessionId", "status"]);
-
-    protected override bool IsConcurrencySafeTyped(InterruptAgentArgs args) => true;
-
-    protected override Task<InterruptAgentOutput> ExecuteTyped(InterruptAgentArgs args, ToolRunContext exec)
-    {
-        DelegationGuards.RequireAgent(exec);
-        var child = subagents.GetChild(args.SessionId)
-            ?? throw new ToolException("SUBAGENT_NOT_FOUND", $"no live subagent '{args.SessionId}'");
-        child.Cancel(AgentCancelCause.User());
-        return Task.FromResult(new InterruptAgentOutput(args.SessionId, child.Status));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(InterruptAgentArgs args, InterruptAgentOutput output)
-        => [new TextBlock($"Teammate {output.SessionId} interrupted; status: {output.Status}.")];
-}
-
-public sealed record TeamTaskCreateArgs(string Title, string? Assignee = null);
-
-/// <summary>team_task_create: appends a durable open task to the lead's log.</summary>
-public sealed class TeamTaskCreateTool(TeamService service) : ToolDefinition<TeamTaskCreateArgs, TeamTask>
-{
-    public override string Name => "team_task_create";
-
-    public override string Description =>
-        "Create a shared team task (status open). Track work you delegate across teammates; "
-        + "update it with team_task_update as it progresses.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["title"] = JsonSchema.String("What needs to be done, one line."),
-            ["assignee"] = JsonSchema.String("Optional teammate session id responsible for the task."),
-        },
-        required: ["title"]);
-
-    public override JsonSchema.Schema Output { get; } = TeamSchemas.Task;
-
-    protected override bool IsConcurrencySafeTyped(TeamTaskCreateArgs args) => true;
-
-    protected override Task<TeamTask> ExecuteTyped(TeamTaskCreateArgs args, ToolRunContext exec)
-    {
-        var lead = DelegationGuards.RequireAgent(exec);
-        var assignee = string.IsNullOrWhiteSpace(args.Assignee) ? null : args.Assignee.Trim();
-        return Task.FromResult(service.CreateTask(lead.Session, args.Title, assignee));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TeamTaskCreateArgs args, TeamTask output)
-        => [new TextBlock($"Task {output.Id} created: {output.Title} (open).")];
-
-    protected override ToolCallView? PresentCallTyped(TeamTaskCreateArgs args) => new()
-    {
-        Card = "generic",
-        Kind = "other",
-        Title = $"Team task: {args.Title}",
-    };
-}
-
-public sealed record TeamTaskListArgs;
-
-public sealed record TeamTaskListOutput(IReadOnlyList<TeamTask> Tasks);
-
-/// <summary>team_task_list: the folded task list from the lead's log.</summary>
-public sealed class TeamTaskListTool : ToolDefinition<TeamTaskListArgs, TeamTaskListOutput>
-{
-    public override string Name => "team_task_list";
-
-    public override string Description => "List the shared team tasks with their status and assignees.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["tasks"] = TeamSchemas.TaskArray,
-        },
-        required: ["tasks"]);
-
-    protected override bool IsConcurrencySafeTyped(TeamTaskListArgs args) => true;
-
-    protected override Task<TeamTaskListOutput> ExecuteTyped(TeamTaskListArgs args, ToolRunContext exec)
-    {
-        var lead = DelegationGuards.RequireAgent(exec);
-        return Task.FromResult(new TeamTaskListOutput(TeamService.Tasks(lead.Session)));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TeamTaskListArgs args, TeamTaskListOutput output)
-    {
-        if (output.Tasks.Count == 0) return [new TextBlock("No team tasks.")];
-        var lines = output.Tasks.Select(t => $"- {t.Id} [{t.Status}]{(t.Assignee is null ? "" : $" → {t.Assignee}")}: {t.Title}");
-        return [new TextBlock("Team tasks:\n" + string.Join("\n", lines))];
-    }
-}
-
-public sealed record TeamTaskUpdateArgs(
-    [property: JsonPropertyName("task_id")] string TaskId,
+public sealed record TeamTaskArgs(
+    string Action,
+    string? Title = null,
+    [property: JsonPropertyName("task_id")] string? TaskId = null,
     string? Status = null,
     string? Assignee = null);
 
-/// <summary>team_task_update: appends the latest task snapshot (latest per id wins in the fold).</summary>
-public sealed class TeamTaskUpdateTool(TeamService service) : ToolDefinition<TeamTaskUpdateArgs, TeamTask>
+public sealed record TeamTaskToolOutput(
+    string Action,
+    TeamTask? Task = null,
+    IReadOnlyList<TeamTask>? Tasks = null);
+
+/// <summary>team_task: create, list, or update shared team tasks.</summary>
+public sealed class TeamTaskTool(TeamService service) : ToolDefinition<TeamTaskArgs, TeamTaskToolOutput>
 {
-    public override string Name => "team_task_update";
+    public override string Name => "team_task";
 
     public override string Description =>
-        "Update a team task's status (open, in_progress, done) and/or assignee. Omitted fields keep their current values.";
+        "Manage shared team tasks: 'create' adds an open task with title and optional assignee, "
+        + "'list' lists all tasks, 'update' changes status (open|in_progress|done) and/or assignee for task_id.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["task_id"] = JsonSchema.String("Task id from team_task_create."),
-            ["status"] = JsonSchema.String("New status.", values: [.. TeamTaskStatus.All.Select(s => JsonSerializer.SerializeToElement(s))]),
-            ["assignee"] = JsonSchema.String("Teammate session id now responsible for the task."),
+            ["action"] = JsonSchema.String("Operation: 'create', 'list', or 'update'.", values:
+            [
+                JsonSerializer.SerializeToElement("create"),
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("update"),
+            ]),
+            ["title"] = JsonSchema.String("One-line task title ('create')."),
+            ["task_id"] = JsonSchema.String("Task id ('update')."),
+            ["status"] = JsonSchema.String("New status ('update').", values: [.. TeamTaskStatus.All.Select(s => JsonSerializer.SerializeToElement(s))]),
+            ["assignee"] = JsonSchema.String("Teammate session id ('create' or 'update')."),
         },
-        required: ["task_id"]);
-
-    public override JsonSchema.Schema Output { get; } = TeamSchemas.Task;
-
-    protected override Task<TeamTask> ExecuteTyped(TeamTaskUpdateArgs args, ToolRunContext exec)
-    {
-        var lead = DelegationGuards.RequireAgent(exec);
-        var assignee = args.Assignee is null ? null : (string.IsNullOrWhiteSpace(args.Assignee) ? null : args.Assignee.Trim());
-        return Task.FromResult(service.UpdateTask(lead.Session, args.TaskId, args.Status, assignee));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TeamTaskUpdateArgs args, TeamTask output)
-        => [new TextBlock($"Task {output.Id} updated: {output.Title} ({output.Status}).")];
-}
-
-public sealed record WaitAgentArgs([property: JsonPropertyName("session_id")] string SessionId);
-
-public sealed record WaitAgentOutput(string SessionId, string Status);
-
-/// <summary>wait_agent: blocks until a teammate drains to idle.</summary>
-public sealed class WaitAgentTool(TeamService service) : ToolDefinition<WaitAgentArgs, WaitAgentOutput>
-{
-    public override string Name => "wait_agent";
-
-    public override string Description =>
-        "Wait until a teammate finishes its current work and is idle. Call this before relying on a teammate's results.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("Session id of the teammate to wait for."),
-        },
-        required: ["session_id"]);
+        required: ["action"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["sessionId"] = JsonSchema.String(),
-            ["status"] = JsonSchema.String(),
+            ["action"] = JsonSchema.String(),
+            ["task"] = TeamSchemas.Task,
+            ["tasks"] = TeamSchemas.TaskArray,
         },
-        required: ["sessionId", "status"]);
+        required: ["action"]);
 
-    protected override bool IsConcurrencySafeTyped(WaitAgentArgs args) => true;
+    protected override bool IsConcurrencySafeTyped(TeamTaskArgs args) => args.Action is "create" or "list";
 
-    protected override async Task<WaitAgentOutput> ExecuteTyped(WaitAgentArgs args, ToolRunContext exec)
+    protected override Task<TeamTaskToolOutput> ExecuteTyped(TeamTaskArgs args, ToolRunContext exec)
     {
-        DelegationGuards.RequireAgent(exec);
-        await service.AwaitIdleAsync(args.SessionId, exec.Signal).ConfigureAwait(false);
-        return new WaitAgentOutput(args.SessionId, TeamMemberStatus.Idle);
+        var lead = DelegationGuards.RequireAgent(exec);
+        switch (args.Action)
+        {
+            case "create":
+            {
+                var assignee = string.IsNullOrWhiteSpace(args.Assignee) ? null : args.Assignee.Trim();
+                return Task.FromResult(new TeamTaskToolOutput("create", Task: service.CreateTask(lead.Session, args.Title ?? "", assignee)));
+            }
+            case "list":
+                return Task.FromResult(new TeamTaskToolOutput("list", Tasks: TeamService.Tasks(lead.Session)));
+            case "update":
+            {
+                if (string.IsNullOrWhiteSpace(args.TaskId))
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "task_id is required for action 'update'");
+                var assignee = args.Assignee is null ? null : (string.IsNullOrWhiteSpace(args.Assignee) ? null : args.Assignee.Trim());
+                return Task.FromResult(new TeamTaskToolOutput("update", Task: service.UpdateTask(lead.Session, args.TaskId.Trim(), args.Status, assignee)));
+            }
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown team_task action '{args.Action}'");
+        }
     }
 
-    protected override IReadOnlyList<ContentBlock> RenderTyped(WaitAgentArgs args, WaitAgentOutput output)
-        => [new TextBlock($"Teammate {output.SessionId} is {output.Status}.")];
+    protected override IReadOnlyList<ContentBlock> RenderTyped(TeamTaskArgs args, TeamTaskToolOutput output) => output.Action switch
+    {
+        "create" when output.Task is { } t => [new TextBlock($"Task {t.Id} created: {t.Title} (open).")],
+        "list" => output.Tasks is null || output.Tasks.Count == 0
+            ? [new TextBlock("No team tasks.")]
+            : [new TextBlock("Team tasks:\n" + string.Join("\n", output.Tasks.Select(t => $"- {t.Id} [{t.Status}]{(t.Assignee is null ? "" : $" → {t.Assignee}")}: {t.Title}")))],
+        "update" when output.Task is { } u => [new TextBlock($"Task {u.Id} updated: {u.Title} ({u.Status}).")],
+        _ => [new TextBlock("(no output)")],
+    };
+
+    protected override ToolCallView? PresentCallTyped(TeamTaskArgs args) => new()
+    {
+        Card = "generic",
+        Kind = "other",
+        Title = args.Action == "create" ? $"Team task: {args.Title}" : $"Team task {args.Action}",
+    };
 }
 
 public sealed record ReportArgs(string Summary, [property: JsonPropertyName("task_id")] string? TaskId = null, bool Final = false);
@@ -732,31 +604,16 @@ public sealed class TeamPlugin : HarnessPlugin
         var service = TeamService.Mount(ctx);
         var tools = ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
 
-        ctx.Effect(tools.Register(new SpawnTeammateTool(service)).Dispose);
-        ctx.Effect(tools.Register(new ListAgentsTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new SendMessageTool(service)).Dispose);
-        ctx.Effect(tools.Register(new InterruptAgentTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new TeamTaskCreateTool(service)).Dispose);
-        ctx.Effect(tools.Register(new TeamTaskListTool()).Dispose);
-        ctx.Effect(tools.Register(new TeamTaskUpdateTool(service)).Dispose);
-        ctx.Effect(tools.Register(new WaitAgentTool(service)).Dispose);
+        ctx.Effect(tools.Register(new TeamTool(service, subagents)).Dispose);
+        ctx.Effect(tools.Register(new TeamTaskTool(service)).Dispose);
 
         var prompt = ctx.Get<SystemPromptService>(SystemPromptService.ServiceKey);
-        var section = prompt.RegisterSection("agent-teams", 109, _ =>
-            "Agent teams: you coordinate teammates through tools. spawn_teammate adds a teammate with its own "
-            + "session and a report tool; teammate reports arrive in your inbox as \"[teammate <label>] report <id>\" "
-            + "with the task id when the teammate tagged one. Reports are folded per teammate: the pending "
-            + "row always shows the newest note and how many earlier ones it supersedes, so a teammate "
-            + "iterating on a task does not flood your queue. "
-            + "Teammates cannot delegate further or review — that stays with you. Only a teammate's final "
-            + "report enters your conversation; progress reports stay in the mailbox. "
-            + "Delegate with send_message, review the roster with list_agents (live active/idle status), stop a "
-            + "teammate with interrupt_agent, and wait_agent before depending on its output. Track shared work with "
-            + "team_task_create, team_task_update (open → in_progress → done), and team_task_list; assignees are "
-            + "teammate session ids. Team state (roster, tasks, mailbox) is durable in this session's log. "
-            + "Team tools are concurrency-safe: batch several spawn_teammate or send_message calls in one response "
-            + "to run teammates in parallel — sends to the same teammate still process in order. Reserve teams for "
-            + "work that is genuinely large or parallelizable; small tasks you do yourself.");
+        var section = prompt.RegisterSection("agent-teams", 109, c =>
+            c.HasTool("team")
+                ? "Agent teams: coordinate teammates with team (spawn/list/send/interrupt/wait) and team_task (create/list/update). "
+                    + "Final teammate reports fold into your inbox as \"[teammate <label>] report <id>\". "
+                    + "Teammates cannot delegate or review further. Batch parallel team calls for large independent work; handle small tasks inline."
+                : "");
         ctx.Effect(section.Dispose);
         return Task.CompletedTask;
     }

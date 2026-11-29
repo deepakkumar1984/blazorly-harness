@@ -161,6 +161,15 @@ public sealed class PlanModePlugin : HarnessPlugin
         {
             if (exec.Agent is null) return null;
             if (!service.IsActive(exec.Agent.Session)) return null;
+            if (exec.Name == "terminal")
+            {
+                var action = exec.Arguments.ValueKind == JsonValueKind.Object
+                    && exec.Arguments.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String
+                    ? a.GetString() : null;
+                return action is "list" or "read"
+                    ? null
+                    : "plan mode is active — present your plan with exit_plan_mode before mutating";
+            }
             return MutationTools.Contains(exec.Name)
                 ? "plan mode is active — present your plan with exit_plan_mode before mutating"
                 : null;
@@ -169,7 +178,7 @@ public sealed class PlanModePlugin : HarnessPlugin
         var prompt = ctx.Get<SystemPromptService>("systemPrompt");
         var section = prompt.RegisterSection("plan-mode", 104, context =>
         {
-            if (context.Agent is null) return "";
+            if (context.Agent is null || !context.HasTool("exit_plan_mode")) return "";
             return service.IsActive(context.Agent.Session)
                 ? "PLAN MODE ACTIVE: do not mutate anything; investigate, then present the complete plan via exit_plan_mode."
                 : "exit_plan_mode is available for plan-first workflows.";

@@ -167,7 +167,8 @@ public sealed class TerminalService : IDisposable
                 KillTree(session);
                 break;
             case "SIGINT":
-                InterruptChildren(session);
+                if (OperatingSystem.IsLinux()) InterruptChildren(session);
+                else Write(session, "\x03");
                 break;
             case "SIGTERM":
                 KillTree(session);
@@ -385,75 +386,76 @@ internal static class TerminalToolCommon
         => exec.Agent ?? throw new ToolException("NO_AGENT", "terminal tools require an owning agent");
 }
 
-public sealed record TerminalOpenArgs(string Type, string? Name = null, string? Cwd = null);
+public sealed record TerminalArgs(
+    string Action,
+    [property: JsonPropertyName("session_id")] string? SessionId = null,
+    string? Type = null,
+    string? Name = null,
+    string? Cwd = null,
+    string? Text = null,
+    bool? Submit = null,
+    string? Signal = null,
+    int? Offset = null,
+    int? Count = null);
 
-public sealed record TerminalOpenOutput(string SessionId, string? Name, int Pid);
+public sealed record TerminalToolOutput(
+    string Action,
+    string? SessionId = null,
+    string? Name = null,
+    int? Pid = null,
+    IReadOnlyList<TerminalSessionInfo>? Sessions = null,
+    string? Text = null,
+    int? TotalLines = null,
+    string? Output = null,
+    string? Signal = null,
+    bool? Closed = null);
 
-/// <summary>terminal_open: start a persistent shell session owned by the calling agent.</summary>
-public sealed class TerminalOpenTool(TerminalService terminals) : ToolDefinition<TerminalOpenArgs, TerminalOpenOutput>
+/// <summary>terminal: open, list, read, send, signal, or close persistent piped shell sessions.</summary>
+public sealed class TerminalTool(TerminalService terminals) : ToolDefinition<TerminalArgs, TerminalToolOutput>
 {
-    public override string Name => "terminal_open";
+    public override string Name => "terminal";
 
     public override string Description =>
-        "Open a persistent interactive shell session whose state (cwd, variables, background "
-        + "jobs) survives across terminal_send calls. No PTY: interactive TUI programs are not supported.";
+        "Manage persistent interactive shell sessions whose cwd/variables survive across calls (piped stdio; no PTY/TUI): "
+        + "'open' starts a shell, 'list' lists sessions, 'read' tails captured output, 'send' sends text/command, "
+        + "'signal' delivers SIGINT/SIGTERM/SIGKILL, 'close' terminates and removes a session.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
-            ["type"] = JsonSchema.String("Kind of terminal to open.", values: [JsonSerializer.SerializeToElement("shell")]),
-            ["name"] = JsonSchema.String("Optional human-friendly name for the session."),
-            ["cwd"] = JsonSchema.String("Working directory. Defaults to the session workspace."),
+            ["action"] = JsonSchema.String("Operation: 'open', 'list', 'read', 'send', 'signal', or 'close'.", values:
+            [
+                JsonSerializer.SerializeToElement("open"),
+                JsonSerializer.SerializeToElement("list"),
+                JsonSerializer.SerializeToElement("read"),
+                JsonSerializer.SerializeToElement("send"),
+                JsonSerializer.SerializeToElement("signal"),
+                JsonSerializer.SerializeToElement("close"),
+            ]),
+            ["session_id"] = JsonSchema.String("Terminal session id (required for read/send/signal/close)."),
+            ["type"] = JsonSchema.String("Terminal kind for 'open' (defaults to 'shell').", values: [JsonSerializer.SerializeToElement("shell")]),
+            ["name"] = JsonSchema.String("Optional display name for 'open'."),
+            ["cwd"] = JsonSchema.String("Working directory for 'open'."),
+            ["text"] = JsonSchema.String("Command or text for 'send'."),
+            ["submit"] = JsonSchema.Boolean("Press enter after text for 'send' (default true)."),
+            ["signal"] = JsonSchema.String("Signal for 'signal'.", values:
+            [
+                JsonSerializer.SerializeToElement("SIGINT"),
+                JsonSerializer.SerializeToElement("SIGTERM"),
+                JsonSerializer.SerializeToElement("SIGKILL"),
+            ]),
+            ["offset"] = JsonSchema.Integer("Lines to skip back from end for 'read' (default 0)."),
+            ["count"] = JsonSchema.Integer("Max lines for 'read' (default 500)."),
         },
-        required: ["type"]);
+        required: ["action"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
         {
+            ["action"] = JsonSchema.String(),
             ["sessionId"] = JsonSchema.String(),
             ["name"] = JsonSchema.String(),
             ["pid"] = JsonSchema.Integer(),
-        },
-        required: ["sessionId", "pid"]);
-
-    protected override Task<TerminalOpenOutput> ExecuteTyped(TerminalOpenArgs args, ToolRunContext exec)
-    {
-        if (args.Type != "shell")
-            throw new ToolException("INVALID_ARGS", $"unsupported terminal type '{args.Type}'");
-        var agent = TerminalToolCommon.RequireAgent(exec);
-        var id = terminals.Open(agent, args.Name, args.Cwd);
-        var info = terminals.Info(agent, id);
-        return Task.FromResult(new TerminalOpenOutput(info.SessionId, info.Name, info.Pid));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalOpenArgs args, TerminalOpenOutput output)
-        => [new TextBlock($"Opened terminal session {output.SessionId} (pid {output.Pid}).")];
-
-    protected override ToolCallView? PresentCallTyped(TerminalOpenArgs args) => new()
-    {
-        Card = "terminal",
-        Kind = "execute",
-        Title = args.Name is { Length: > 0 } ? $"open {args.Name}" : "open shell",
-    };
-}
-
-public sealed record TerminalListArgs();
-
-public sealed record TerminalListOutput(IReadOnlyList<TerminalSessionInfo> Sessions);
-
-/// <summary>terminal_list: the calling agent's open shell sessions.</summary>
-public sealed class TerminalListTool(TerminalService terminals) : ToolDefinition<TerminalListArgs, TerminalListOutput>
-{
-    public override string Name => "terminal_list";
-
-    public override string Description =>
-        "List the persistent terminal sessions owned by this agent, with their ids, names, and liveness.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object();
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
             ["sessions"] = JsonSchema.Array(new JsonSchema.Schema
             {
                 Type = "object",
@@ -467,19 +469,95 @@ public sealed class TerminalListTool(TerminalService terminals) : ToolDefinition
                 Required = ["sessionId", "pid", "running"],
                 AdditionalProperties = false,
             }),
+            ["text"] = JsonSchema.String(),
+            ["totalLines"] = JsonSchema.Integer(),
+            ["output"] = JsonSchema.String(),
+            ["signal"] = JsonSchema.String(),
+            ["closed"] = JsonSchema.Boolean(),
         },
-        required: ["sessions"]);
+        required: ["action"]);
 
-    protected override bool IsConcurrencySafeTyped(TerminalListArgs args) => true;
+    protected override bool IsConcurrencySafeTyped(TerminalArgs args) => args.Action is "list" or "read";
 
-    protected override Task<TerminalListOutput> ExecuteTyped(TerminalListArgs args, ToolRunContext exec)
-        => Task.FromResult(new TerminalListOutput(terminals.List(TerminalToolCommon.RequireAgent(exec))));
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalListArgs args, TerminalListOutput output)
+    protected override async Task<TerminalToolOutput> ExecuteTyped(TerminalArgs args, ToolRunContext exec)
     {
-        if (output.Sessions.Count == 0) return [new TextBlock("No open terminal sessions.")];
+        var agent = TerminalToolCommon.RequireAgent(exec);
+        switch (args.Action)
+        {
+            case "open":
+            {
+                var kind = string.IsNullOrWhiteSpace(args.Type) ? "shell" : args.Type;
+                if (kind != "shell")
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, $"unsupported terminal type '{kind}'");
+                var id = terminals.Open(agent, args.Name, args.Cwd);
+                var info = terminals.Info(agent, id);
+                return new TerminalToolOutput("open", SessionId: info.SessionId, Name: info.Name, Pid: info.Pid);
+            }
+            case "list":
+                return new TerminalToolOutput("list", Sessions: terminals.List(agent));
+            case "read":
+            {
+                var id = RequireSessionId(args.SessionId);
+                var buffer = terminals.Read(agent, id);
+                var lines = buffer.Replace("\r\n", "\n").Split('\n');
+                var count = args.Count is > 0 ? args.Count.Value : 500;
+                var skip = Math.Max(0, lines.Length - count - Math.Max(0, args.Offset ?? 0));
+                var window = string.Join('\n', lines.Skip(skip).Take(count));
+                return new TerminalToolOutput("read", SessionId: id, Text: window, TotalLines: lines.Length);
+            }
+            case "send":
+            {
+                var id = RequireSessionId(args.SessionId);
+                if (args.Text is null)
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "text is required for action 'send'");
+                if (args.Submit == false)
+                {
+                    terminals.Write(agent, id, args.Text);
+                    return new TerminalToolOutput("send", SessionId: id, Output: "");
+                }
+                var output = await terminals.SendAsync(agent, id, args.Text).ConfigureAwait(false);
+                return new TerminalToolOutput("send", SessionId: id, Output: output);
+            }
+            case "signal":
+            {
+                var id = RequireSessionId(args.SessionId);
+                if (string.IsNullOrWhiteSpace(args.Signal))
+                    throw new ToolException(ToolErrorCodes.InvalidArgs, "signal is required for action 'signal'");
+                terminals.Signal(agent, id, args.Signal);
+                return new TerminalToolOutput("signal", SessionId: id, Signal: args.Signal);
+            }
+            case "close":
+            {
+                var id = RequireSessionId(args.SessionId);
+                terminals.Close(agent, id);
+                return new TerminalToolOutput("close", SessionId: id, Closed: true);
+            }
+            default:
+                throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown terminal action '{args.Action}'");
+        }
+    }
+
+    private static string RequireSessionId(string? sessionId)
+        => string.IsNullOrWhiteSpace(sessionId)
+            ? throw new ToolException(ToolErrorCodes.InvalidArgs, "session_id is required for this action")
+            : sessionId.Trim();
+
+    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalArgs args, TerminalToolOutput output) => output.Action switch
+    {
+        "open" => [new TextBlock($"Opened terminal session {output.SessionId} (pid {output.Pid}).")],
+        "list" => RenderList(output.Sessions),
+        "read" => [new TextBlock(output.Text is { Length: > 0 } t ? t : "(no output)")],
+        "send" => [new TextBlock(output.Output is { Length: > 0 } o ? o : "(no output)")],
+        "signal" => [new TextBlock($"Sent {output.Signal} to terminal session {output.SessionId}.")],
+        "close" => [new TextBlock($"Closed terminal session {output.SessionId}.")],
+        _ => [new TextBlock("(no output)")],
+    };
+
+    private static IReadOnlyList<ContentBlock> RenderList(IReadOnlyList<TerminalSessionInfo>? sessions)
+    {
+        if (sessions is null || sessions.Count == 0) return [new TextBlock("No open terminal sessions.")];
         var builder = new StringBuilder();
-        foreach (var session in output.Sessions)
+        foreach (var session in sessions)
         {
             builder.Append(session.SessionId);
             if (session.Name is { Length: > 0 }) builder.Append(" (").Append(session.Name).Append(')');
@@ -487,234 +565,40 @@ public sealed class TerminalListTool(TerminalService terminals) : ToolDefinition
         }
         return [new TextBlock(builder.ToString().TrimEnd())];
     }
-}
 
-public sealed record TerminalReadArgs(
-    [property: JsonPropertyName("session_id")] string SessionId,
-    int Offset = 0,
-    int Count = 500);
-
-public sealed record TerminalReadOutput(string SessionId, string Text, int TotalLines);
-
-/// <summary>terminal_read: a tail window over a session's captured output.</summary>
-public sealed class TerminalReadTool(TerminalService terminals) : ToolDefinition<TerminalReadArgs, TerminalReadOutput>
-{
-    public override string Name => "terminal_read";
-
-    public override string Description =>
-        "Read captured output (stdout and stderr, prompts included) from a terminal session. "
-        + "Returns up to count lines ending at the newest line; offset skips further back from the end.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("The terminal session to read."),
-            ["offset"] = JsonSchema.Integer("Lines to skip back from the newest line. Defaults to 0."),
-            ["count"] = JsonSchema.Integer("Maximum lines to return. Defaults to 500."),
-        },
-        required: ["session_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["sessionId"] = JsonSchema.String(),
-            ["text"] = JsonSchema.String(),
-            ["totalLines"] = JsonSchema.Integer(),
-        },
-        required: ["sessionId", "text", "totalLines"]);
-
-    protected override bool IsConcurrencySafeTyped(TerminalReadArgs args) => true;
-
-    protected override Task<TerminalReadOutput> ExecuteTyped(TerminalReadArgs args, ToolRunContext exec)
+    protected override ToolCallView? PresentCallTyped(TerminalArgs args) => args.Action switch
     {
-        var agent = TerminalToolCommon.RequireAgent(exec);
-        var buffer = terminals.Read(agent, args.SessionId);
-        var lines = buffer.Replace("\r\n", "\n").Split('\n');
-        var count = args.Count is > 0 ? args.Count : 500;
-        var skip = Math.Max(0, lines.Length - count - Math.Max(0, args.Offset));
-        var window = string.Join('\n', lines.Skip(skip).Take(count));
-        return Task.FromResult(new TerminalReadOutput(args.SessionId, window, lines.Length));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalReadArgs args, TerminalReadOutput output)
-        => [new TextBlock(output.Text.Length > 0 ? output.Text : "(no output)")];
-
-    protected override ToolResultView? PresentResultTyped(TerminalReadArgs args, ToolExecutionResult result)
-        => new() { Card = "terminal", Title = args.SessionId, Text = result.Content.OfType<TextBlock>().FirstOrDefault()?.Text };
-}
-
-public sealed record TerminalSendArgs(
-    [property: JsonPropertyName("session_id")] string SessionId,
-    string Text,
-    bool Submit = true);
-
-public sealed record TerminalSendOutput(string SessionId, string Output);
-
-/// <summary>terminal_send: run a command in a persistent session and return the new output.</summary>
-public sealed class TerminalSendTool(TerminalService terminals) : ToolDefinition<TerminalSendArgs, TerminalSendOutput>
-{
-    public override string Name => "terminal_send";
-
-    public override string Description =>
-        "Send text to a persistent terminal session. With submit (the default) the text runs as a "
-        + "command and the output produced since the previous send is returned. State (cwd, "
-        + "variables) persists between calls. Not concurrency-safe: sends are serialized by the scheduler.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("The terminal session to send to."),
-            ["text"] = JsonSchema.String("Text or command to send."),
-            ["submit"] = JsonSchema.Boolean("Press enter after the text. Defaults to true."),
-        },
-        required: ["session_id", "text"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["sessionId"] = JsonSchema.String(),
-            ["output"] = JsonSchema.String(),
-        },
-        required: ["sessionId", "output"]);
-
-    protected override async Task<TerminalSendOutput> ExecuteTyped(TerminalSendArgs args, ToolRunContext exec)
-    {
-        var agent = TerminalToolCommon.RequireAgent(exec);
-        if (!args.Submit)
-        {
-            terminals.Write(agent, args.SessionId, args.Text);
-            return new TerminalSendOutput(args.SessionId, "");
-        }
-        var output = await terminals.SendAsync(agent, args.SessionId, args.Text).ConfigureAwait(false);
-        return new TerminalSendOutput(args.SessionId, output);
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalSendArgs args, TerminalSendOutput output)
-        => [new TextBlock(output.Output.Length > 0 ? output.Output : "(no output)")];
-
-    protected override ToolCallView? PresentCallTyped(TerminalSendArgs args) => new()
-    {
-        Card = "terminal",
-        Kind = "execute",
-        Title = args.Text,
+        "open" => new() { Card = "terminal", Kind = "execute", Title = args.Name is { Length: > 0 } ? $"open {args.Name}" : "open shell" },
+        "send" => new() { Card = "terminal", Kind = "execute", Title = args.Text ?? "send" },
+        "signal" => new() { Card = "terminal", Kind = "execute", Title = $"{args.Signal} {args.SessionId}" },
+        "read" => new() { Card = "terminal", Kind = "read", Title = args.SessionId ?? "terminal" },
+        "close" => new() { Card = "terminal", Kind = "delete", Title = $"close {args.SessionId}" },
+        _ => new() { Card = "generic", Kind = "other", Title = $"terminal {args.Action}" },
     };
 
-    protected override ToolResultView? PresentResultTyped(TerminalSendArgs args, ToolExecutionResult result)
-        => new() { Card = "terminal", Title = args.Text, Text = result.Content.OfType<TextBlock>().FirstOrDefault()?.Text };
+    protected override ToolResultView? PresentResultTyped(TerminalArgs args, ToolExecutionResult result)
+        => args.Action is "read" or "send"
+            ? new() { Card = "terminal", Title = args.Text ?? args.SessionId ?? "terminal", Text = result.Content.OfType<TextBlock>().FirstOrDefault()?.Text }
+            : null;
 }
 
-public sealed record TerminalSignalArgs(
-    [property: JsonPropertyName("session_id")] string SessionId,
-    string Signal);
-
-public sealed record TerminalSignalOutput(string SessionId, string Signal);
-
-/// <summary>terminal_signal: interrupt or kill a session's shell (approximate POSIX delivery).</summary>
-public sealed class TerminalSignalTool(TerminalService terminals) : ToolDefinition<TerminalSignalArgs, TerminalSignalOutput>
+/// <summary>Mounts the consolidated persistent-terminal tool.</summary>
+public sealed class TerminalPlugin : HarnessPlugin
 {
-    public override string Name => "terminal_signal";
+    public TerminalPlugin() : this(null) { }
 
-    public override string Description =>
-        "Deliver a signal to a terminal session's shell. SIGINT interrupts the foreground command, "
-        + "SIGTERM terminates the shell, SIGKILL kills the whole process tree. Delivery is approximate "
-        + "(no PTY, no raw POSIX signals): SIGINT writes the interrupt byte to stdin.";
+    public TerminalPlugin(TerminalService? service) => Service = service ?? new TerminalService();
 
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("The terminal session to signal."),
-            ["signal"] = JsonSchema.String("The signal to deliver.",
-                values:
-                [
-                    JsonSerializer.SerializeToElement("SIGINT"),
-                    JsonSerializer.SerializeToElement("SIGTERM"),
-                    JsonSerializer.SerializeToElement("SIGKILL"),
-                ]),
-        },
-        required: ["session_id", "signal"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["sessionId"] = JsonSchema.String(),
-            ["signal"] = JsonSchema.String(),
-        },
-        required: ["sessionId", "signal"]);
-
-    protected override Task<TerminalSignalOutput> ExecuteTyped(TerminalSignalArgs args, ToolRunContext exec)
-    {
-        var agent = TerminalToolCommon.RequireAgent(exec);
-        terminals.Signal(agent, args.SessionId, args.Signal);
-        return Task.FromResult(new TerminalSignalOutput(args.SessionId, args.Signal));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalSignalArgs args, TerminalSignalOutput output)
-        => [new TextBlock($"Sent {output.Signal} to terminal session {output.SessionId}.")];
-
-    protected override ToolCallView? PresentCallTyped(TerminalSignalArgs args) => new()
-    {
-        Card = "terminal",
-        Kind = "execute",
-        Title = $"{args.Signal} {args.SessionId}",
-    };
-}
-
-public sealed record TerminalCloseArgs([property: JsonPropertyName("session_id")] string SessionId);
-
-public sealed record TerminalCloseOutput(string SessionId, bool Closed);
-
-/// <summary>terminal_close: shut a persistent session down and release its shell.</summary>
-public sealed class TerminalCloseTool(TerminalService terminals) : ToolDefinition<TerminalCloseArgs, TerminalCloseOutput>
-{
-    public override string Name => "terminal_close";
-
-    public override string Description =>
-        "Close a terminal session: the shell and its children are killed and the session id becomes invalid.";
-
-    public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["session_id"] = JsonSchema.String("The terminal session to close."),
-        },
-        required: ["session_id"]);
-
-    public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
-        properties: new Dictionary<string, JsonSchema.Schema>
-        {
-            ["sessionId"] = JsonSchema.String(),
-            ["closed"] = JsonSchema.Boolean(),
-        },
-        required: ["sessionId", "closed"]);
-
-    protected override Task<TerminalCloseOutput> ExecuteTyped(TerminalCloseArgs args, ToolRunContext exec)
-    {
-        var agent = TerminalToolCommon.RequireAgent(exec);
-        terminals.Close(agent, args.SessionId);
-        return Task.FromResult(new TerminalCloseOutput(args.SessionId, true));
-    }
-
-    protected override IReadOnlyList<ContentBlock> RenderTyped(TerminalCloseArgs args, TerminalCloseOutput output)
-        => [new TextBlock($"Closed terminal session {output.SessionId}.")];
-}
-
-/// <summary>Mounts the persistent-terminal tool family (terminal_open/list/read/send/signal/close).</summary>
-public sealed class TerminalPlugin(TerminalService? service = null) : HarnessPlugin
-{
     public override string Name => "terminals";
     public override string[] Inject { get; } = ["tools"];
 
-    public TerminalService Service { get; } = service ?? new TerminalService();
+    public TerminalService Service { get; }
 
     protected override Task ApplyAsync(HarnessContext ctx)
     {
         ctx.Provide(TerminalService.ServiceKey, Service);
         var tools = ctx.Get<ToolRuntime>("tools");
-        ctx.Effect(tools.Register(new TerminalOpenTool(Service)).Dispose);
-        ctx.Effect(tools.Register(new TerminalListTool(Service)).Dispose);
-        ctx.Effect(tools.Register(new TerminalReadTool(Service)).Dispose);
-        ctx.Effect(tools.Register(new TerminalSendTool(Service)).Dispose);
-        ctx.Effect(tools.Register(new TerminalSignalTool(Service)).Dispose);
-        ctx.Effect(tools.Register(new TerminalCloseTool(Service)).Dispose);
+        ctx.Effect(tools.Register(new TerminalTool(Service)).Dispose);
         ctx.Effect(Service.Dispose);
         return Task.CompletedTask;
     }

@@ -16,7 +16,7 @@ else if (Block is ReasoningBlock { Text.Length: > 0 } reasoning)
 }
 else if (Block is ToolCallBlock call)
 {
-    <div class="inline-tool-call">🔧 running <code>@call.Name</code>@if (InlineArgs(call) is { Length: > 0 } args)
+    <div class="inline-tool-call"><span class="inline-tool-icon" aria-hidden="true"><Icon Name="progress" Size="12" /></span> running <code>@call.Name</code>@if (InlineArgs(call) is { Length: > 0 } args)
     {<span class="itc-args">@args</span>}</div>
 }
 
