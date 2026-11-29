@@ -37,13 +37,13 @@ Pick your platform — a single command, no prerequisites:
 ### Linux & macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.sh | bash
+curl -fsSL https://short.do/R971z- | bash
 ```
 
 ### Windows
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.ps1 | iex"
+powershell -c "irm https://short.do/4Au6Nz | iex"
 ```
 
 That puts `blazorly` on your PATH. Run it again to upgrade to the latest release — it verifies the checksum and atomically swaps the binary.
@@ -95,7 +95,7 @@ starts and stops its own. Tagged releases publish a macOS build with the engine
 bundled; install it with:
 
 ```bash
-curl -fsSL [[https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install-desktop.sh](https://short.do/MnM5gG)](https://short.do/MnM5gG) | bash
+curl -fsSL https://short.do/MnM5gG | bash
 ```
 
 Or run it from source:
