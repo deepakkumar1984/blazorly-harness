@@ -167,14 +167,17 @@ public sealed class ResponsesApiAdapter : LlmAdapter
         {
             switch (message.Role)
             {
-                case "user" when message.Content.OfType<ToolResultBlock>().FirstOrDefault() is { } toolResult:
-                    var toolText = Flatten(toolResult.Content);
-                    input.Add(new Dictionary<string, object?>
+                case "user" when message.Content.OfType<ToolResultBlock>().Any():
+                    foreach (var toolResult in message.Content.OfType<ToolResultBlock>())
                     {
-                        ["type"] = "function_call_output",
-                        ["call_id"] = toolResult.ToolCallId,
-                        ["output"] = toolText.Length > 0 ? toolText : "(no output)",
-                    });
+                        var toolText = Flatten(toolResult.Content);
+                        input.Add(new Dictionary<string, object?>
+                        {
+                            ["type"] = "function_call_output",
+                            ["call_id"] = toolResult.ToolCallId,
+                            ["output"] = toolText.Length > 0 ? toolText : "(no output)",
+                        });
+                    }
                     break;
                 case "user" when message.Content.OfType<ImageBlock>().Any() && AttachmentResolverAvailable:
                 {
@@ -201,6 +204,15 @@ public sealed class ResponsesApiAdapter : LlmAdapter
                 {
                     // Unsigned reasoning summaries cannot be replayed; encrypted traces are not
                     // persisted on ReasoningBlock yet. Function calls and visible text are.
+                    // Visible text goes BEFORE the calls, as the model produced it. Every
+                    // function_call_output must follow its function_call with nothing between;
+                    // text emitted after the calls landed between them and the outputs and the
+                    // API answered 400 "Missing function_call_output for call_id …".
+                    var assistantText = Flatten(message.Content);
+                    if (assistantText.Length > 0)
+                    {
+                        input.Add(new Dictionary<string, object?> { ["role"] = "assistant", ["content"] = assistantText });
+                    }
                     foreach (var toolCall in message.Content.OfType<ToolCallBlock>())
                     {
                         input.Add(new Dictionary<string, object?>
@@ -210,11 +222,6 @@ public sealed class ResponsesApiAdapter : LlmAdapter
                             ["name"] = toolCall.Name,
                             ["arguments"] = ToolCallWireFormat.CoerceArgumentsJson(toolCall.Arguments),
                         });
-                    }
-                    var assistantText = Flatten(message.Content);
-                    if (assistantText.Length > 0)
-                    {
-                        input.Add(new Dictionary<string, object?> { ["role"] = "assistant", ["content"] = assistantText });
                     }
                     break;
                 }

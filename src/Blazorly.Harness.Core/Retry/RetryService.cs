@@ -209,6 +209,11 @@ public sealed class RetryService
         var namesMaxTokens = TokenLimitErrors.NamedParameter(failure.Message) is not null;
         if (!namesMaxTokens)
         {
+            // The provider said what was wrong ("(400: <detail>)") and it is not the token cap,
+            // so a smaller cap cannot fix it. Halving here once turned a request-shape bug
+            // ("Missing function_call_output") into 128000 -> 4000 over five retries. Only a
+            // detail-free rejection ("provider rejected request (400)") is guessed at.
+            if (HasProviderDetail(failure.Message)) return false;
             if (lower.Contains("reasoning") || lower.Contains("thinking") || lower.Contains("effort")) return false;
             // A rejected payload fails identically at any cap: bad tool-call arguments, an
             // unknown tool name, or (below) an unknown model. Stored arguments are already
@@ -222,6 +227,15 @@ public sealed class RetryService
         }
         reduced = Math.Max(AdaptiveMaxTokensFloor, maxTokens.Value / 2);
         return reduced < maxTokens.Value;
+    }
+
+    /// <summary>True when the message carries the provider's own explanation: "provider rejected request (400: …)".</summary>
+    private static bool HasProviderDetail(string message)
+    {
+        var open = message.IndexOf("request (", StringComparison.Ordinal);
+        if (open < 0) return false;
+        var colon = message.IndexOf(':', open);
+        return colon >= 0 && message[(colon + 1)..].Trim(' ', ')').Length > 0;
     }
 
     /// <summary>

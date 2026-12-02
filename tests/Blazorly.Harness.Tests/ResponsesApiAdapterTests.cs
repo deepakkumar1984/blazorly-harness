@@ -57,6 +57,37 @@ public class ResponsesApiAdapterTests
     }
 
     [Fact]
+    public void AssistantTextPrecedesCallsAndOutputsFollowCallsDirectly()
+    {
+        // Regression: text emitted after the function_calls sat between them and their
+        // outputs, and the API 400'd with "Missing function_call_output for call_id".
+        var adapter = new ResponsesApiAdapter("subq", "https://api.subq.ai/v1", "k", [], new HttpClient());
+        var options = new GenerateOptions
+        {
+            Provider = "subq",
+            Model = "subq-savant-1.4",
+            Messages =
+            [
+                Message.CreateUserText("go"),
+                Message.CreateAssistant("subq", "subq-savant-1.4",
+                [
+                    new TextBlock("writing files"),
+                    new ToolCallBlock("call_a", "write", "{}"),
+                    new ToolCallBlock("call_b", "write", "{}"),
+                ]),
+                Message.CreateToolResult("call_a", [new TextBlock("ok a")]),
+                Message.CreateToolResult("call_b", [new TextBlock("ok b")]),
+            ],
+        };
+        var body = (Dictionary<string, object?>)adapter.BuildWireBody(options);
+        var input = ((IEnumerable<object>)body["input"]!)
+            .Cast<Dictionary<string, object?>>()
+            .Select(item => item.TryGetValue("type", out var t) && t is string kind ? kind : (string)item["role"]!)
+            .ToArray();
+        Assert.Equal(["user", "assistant", "function_call", "function_call", "function_call_output", "function_call_output"], input);
+    }
+
+    [Fact]
     public void ToolsAreFlatFunctionSchema()
     {
         var adapter = new ResponsesApiAdapter("xai", "https://api.x.ai/v1", "k", [], new HttpClient());

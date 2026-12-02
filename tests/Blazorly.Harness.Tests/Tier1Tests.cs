@@ -401,6 +401,16 @@ public class RetryServiceTests
     }
 
     [Fact]
+    public void TryReduceMaxTokens_ProviderDetailNotAboutTokensKeepsTheBudget()
+    {
+        // Regression: "Missing function_call_output" (a request-shape bug) halved the cap
+        // 128000 -> 4000 across five retries.
+        var failure = new LlmFailure(
+            "provider rejected request (400: Missing function_call_output for call_id 'call_x'.)", LlmErrorCodes.InvalidRequest);
+        Assert.False(RetryService.TryReduceMaxTokens(failure, 128000, out _));
+    }
+
+    [Fact]
     public void TryReduceMaxTokens_ClampsToFloor()
     {
         Assert.True(RetryService.TryReduceMaxTokens(new LlmFailure("provider rejected request (400)", LlmErrorCodes.InvalidRequest), 1500, out var clamped));
