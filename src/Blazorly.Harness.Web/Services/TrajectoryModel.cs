@@ -28,7 +28,13 @@ public sealed class RawTrajectoryPage
     private int _start = -1;
     private readonly List<Row> _rows = [];
 
-    public sealed record Row(int Seq, string Type, long Time, string Preview);
+    /// <summary><paramref name="Time"/> is Unix epoch ms; <paramref name="DeltaMs"/> is the gap since the
+    /// previous event in the log (null for the very first event).</summary>
+    public sealed record Row(int Seq, string Type, long Time, string Preview, long? DeltaMs = null, string? Summary = null)
+    {
+        public string LocalTime => DateTimeOffset.FromUnixTimeMilliseconds(Time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff");
+        public string Elapsed => DeltaMs is { } ms ? $"+{ms / 1000.0:F2}s" : "";
+    }
 
     public IReadOnlyList<Row> Read(Session session, int pageIndex)
     {
@@ -44,14 +50,71 @@ public sealed class RawTrajectoryPage
         var count = Math.Min(PageSize - _rows.Count, Math.Max(0, session.Seq - start - _rows.Count));
         if (count > 0)
         {
-            foreach (var e in session.ReadEvents(start + _rows.Count, count))
+            var first = start + _rows.Count;
+            long? previousTime = _rows.Count > 0
+                ? _rows[^1].Time
+                : first > 0 ? session.ReadEvents(first - 1, 1).FirstOrDefault()?.Time : null;
+            foreach (var e in session.ReadEvents(first, count))
             {
                 var raw = e.Data.GetRawText();
                 var preview = raw.Length > 160 ? raw[..160] + "…" : raw;
-                _rows.Add(new Row(e.Seq, e.Type, e.Time, preview));
+                _rows.Add(new Row(e.Seq, e.Type, e.Time, preview, previousTime is { } prev ? Math.Max(0, e.Time - prev) : null, Describe(e.Type, e.Data)));
+                previousTime = e.Time;
             }
         }
         return _rows;
+    }
+
+    /// <summary>Plain-English one-liner for event types whose raw JSON is hard to read; null keeps the raw preview.</summary>
+    public static string? Describe(string type, JsonElement data)
+    {
+        try
+        {
+            return type switch
+            {
+                "agent/inbox/spliced" => DescribeInboxSplice(data),
+                _ => null,
+            };
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static string DescribeInboxSplice(JsonElement data)
+    {
+        var target = data.GetProperty("target").GetString() == "next-turn" ? "next turn" : "next step";
+        var removed = data.TryGetProperty("removedCount", out var r) && r.ValueKind == JsonValueKind.Number ? r.GetInt32() : 0;
+        var inserted = data.TryGetProperty("inserted", out var ins) && ins.ValueKind == JsonValueKind.Array
+            ? ins.EnumerateArray().ToList() : [];
+        var outcome = data.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
+        var noun = removed == 1 ? "message" : "messages";
+
+        if (inserted.Count > 0 && removed == 0)
+            return $"Queued for {target}: {Quote(inserted)}{SourceNote(inserted)}";
+        if (inserted.Count > 0)
+            return $"Edited a queued {target} message: {Quote(inserted)}";
+        if (removed > 0 && outcome == "canceled")
+            return $"Removed {removed} queued {noun} ({target}) before they were used";
+        if (removed > 0)
+            return $"Agent picked up {removed} queued {noun} for the {target}";
+        return $"Queue for {target} unchanged";
+    }
+
+    private static string Quote(List<JsonElement> messages)
+    {
+        var text = string.Join(" ", messages.Select(m => m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array
+            ? string.Concat(c.EnumerateArray().Where(b => b.TryGetProperty("text", out _)).Select(b => b.GetProperty("text").GetString()))
+            : ""));
+        text = text.ReplaceLineEndings(" ").Trim();
+        return text.Length > 120 ? $"“{text[..120]}…”" : $"“{text}”";
+    }
+
+    private static string SourceNote(List<JsonElement> messages)
+    {
+        var kind = messages[0].TryGetProperty("source", out var s) && s.TryGetProperty("kind", out var k) ? k.GetString() : null;
+        return kind is null or "user" ? "" : $" (from {kind})";
     }
 }
 

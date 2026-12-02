@@ -339,15 +339,16 @@
                 else
                 {
                     <table class="event-table">
-                        <thead><tr><th>seq</th><th>type</th><th>time</th><th>data</th></tr></thead>
+                        <thead><tr><th>seq</th><th>type</th><th>time (local)</th><th>since prev</th><th>data</th></tr></thead>
                         <tbody>
                             @foreach (var row in rows)
                             {
                                 <tr @key="row.Seq">
                                     <td class="mono">@row.Seq</td>
                                     <td class="mono">@row.Type</td>
-                                    <td class="mono">@row.Time</td>
-                                    <td class="mono preview">@row.Preview</td>
+                                    <td class="mono">@row.LocalTime</td>
+                                    <td class="mono">@row.Elapsed</td>
+                                    <td class="mono preview" title="@row.Preview">@(row.Summary ?? row.Preview)</td>
                                 </tr>
                             }
                         </tbody>
