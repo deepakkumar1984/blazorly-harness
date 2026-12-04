@@ -337,11 +337,12 @@ public sealed class TodoWriteTool : ToolDefinition<TodoWriteArgs, TodoWriteOutpu
 
     public override string Description =>
         "Update the task list with a whole-list snapshot. Every call replaces the previous list. "
-        + "For multi-step work, create the list first, then keep statuses accurate as you go: exactly one "
-        + "task in_progress at a time, mark each task completed immediately when it finishes, and add newly "
-        + "discovered tasks instead of working off-list. Completed tasks stay visible. Never finish with a "
-        + "pending or in_progress task left open — end with everything completed. "
-        + "Pass an empty list to clear the list once its work is fully done and behind you.";
+        + "Mandatory for multi-step work (2+ steps or after plan approval): create the list first with the first "
+        + "task in_progress, then call todo_write immediately after completing each task to mark it completed and "
+        + "advance the next task to in_progress — never batch updates at the end. Keep exactly one task in_progress "
+        + "at a time, and add newly discovered tasks instead of working off-list. Completed tasks stay visible. "
+        + "Never finish with a pending or in_progress task left open — update all finished tasks to completed "
+        + "before your final response. Pass an empty list only to explicitly clear old work.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -407,9 +408,14 @@ public sealed class TodoWriteTool : ToolDefinition<TodoWriteArgs, TodoWriteOutpu
     }
 
     protected override IReadOnlyList<ContentBlock> RenderTyped(TodoWriteArgs args, TodoWriteOutput output)
-        => [new TextBlock(output.Todos.Count == 0
-            ? "Cleared the todo list."
-            : $"Updated todo list: {output.Pending} pending, {output.InProgress} in progress, {output.CompletedCount} completed.")];
+    {
+        if (output.Todos.Count == 0)
+            return [new TextBlock("Cleared the todo list.")];
+        var summary = $"Updated todo list: {output.Pending} pending, {output.InProgress} in progress, {output.CompletedCount} completed.";
+        if (output.Pending > 0 || output.InProgress > 0)
+            summary += " Keep updating this list with todo_write as each task finishes and mark all completed tasks done before your final response.";
+        return [new TextBlock(summary)];
+    }
 
     protected override ToolCallView? PresentCallTyped(TodoWriteArgs args) => new()
     {

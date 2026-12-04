@@ -149,10 +149,14 @@ public sealed class SubagentService
 
     public IReadOnlyList<SessionHeader> ChildrenOf(string parentSessionId)
     {
-        lock (_gate) return [.. _children.Where(c => c.Parent == parentSessionId).Select(c => c.Child.Session.Header)];
+        lock (_gate) return [.. _children
+            .Where(c => c.Parent == parentSessionId)
+            .Select(c => c.Child.Session.Header)
+            .OrderBy(h => h.CreatedAt)
+            .ThenBy(h => h.Id, StringComparer.Ordinal)];
     }
 
-    /// <summary>Live children merged with persisted ones, so lineage survives restarts.</summary>
+    /// <summary>Live children merged with persisted ones in ascending creation order, so lineage survives restarts.</summary>
     public async Task<IReadOnlyList<SessionHeader>> ChildrenOfAsync(string parentSessionId, CancellationToken ct = default)
     {
         var merged = new Dictionary<string, SessionHeader>(StringComparer.Ordinal);
@@ -165,7 +169,7 @@ public sealed class SubagentService
         foreach (var header in await _ctx.Get<SessionStore>("sessions").ListPersistedAsync(ct).ConfigureAwait(false))
             if (string.Equals(header.ParentSession, parentSessionId, StringComparison.Ordinal))
                 merged.TryAdd(header.Id, header);
-        return [.. merged.Values];
+        return [.. merged.Values.OrderBy(h => h.CreatedAt).ThenBy(h => h.Id, StringComparer.Ordinal)];
     }
 
     public Agent.Agent? GetChild(string sessionId)
@@ -503,10 +507,21 @@ public sealed class SubagentService
 
     /// <summary>
     /// Hides every settled delegation row (finished, error, aborted) from the parent chat's
-    /// agents panel — the Clear finished button. Running rows stay: hiding live work would
-    /// strand its outcome where nobody watches. Returns the number of rows dismissed.
+    /// agents panel — the Clear completed action. Running rows stay so live work stays visible.
+    /// Returns the number of rows dismissed.
     /// </summary>
     public int DismissSettledDelegations(string parentSessionId)
+        => DismissDelegations(parentSessionId, includeRunning: false);
+
+    /// <summary>
+    /// Hides every visible delegation row (both running and settled) from the parent chat's
+    /// agents panel — the Clear all action. Child sessions stay untouched; a still-running
+    /// child reappears if it later reports a new status. Returns the number of rows dismissed.
+    /// </summary>
+    public int DismissAllDelegations(string parentSessionId)
+        => DismissDelegations(parentSessionId, includeRunning: true);
+
+    private int DismissDelegations(string parentSessionId, bool includeRunning)
     {
         var parent = _ctx.Get<SessionStore>("sessions").Get(parentSessionId)
             ?? throw new Kernel.HarnessException("SESSION_NOT_FOUND", $"no session '{parentSessionId}'");
@@ -528,7 +543,8 @@ public sealed class SubagentService
         var dismissed = 0;
         foreach (var (childId, status) in latest)
         {
-            if (status is "running" or StatusDismissed) continue;
+            if (status == StatusDismissed) continue;
+            if (!includeRunning && status == "running") continue;
             RecordStatus(parent, childId, null, StatusDismissed);
             dismissed++;
         }

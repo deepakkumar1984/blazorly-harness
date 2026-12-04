@@ -126,7 +126,7 @@ public sealed class ExitPlanModeTool(PlanModeService planMode) : ToolDefinition<
         => value.SelfApproved == true
             ? [new TextBlock("Delegated child session: proceeding without human plan review; plan mode released.")]
             : value.Approved
-                ? [new TextBlock("Plan approved. Proceed with the plan.")]
+                ? [new TextBlock("Plan approved. Proceed with the plan. Create or update the task list with todo_write first and keep each step updated as you complete it.")]
                 : [new TextBlock("The user wants to keep planning; revise the plan and present again.")];
 
     protected override ToolCallView? PresentCallTyped(ExitPlanModeArgs args) => new()

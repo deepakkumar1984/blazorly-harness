@@ -5,6 +5,12 @@ using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Tools;
 using Blazorly.Harness.Web.Services;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+using SessionPage = Blazorly.Harness.Web.Components.Pages.Session;
 
 namespace Blazorly.Harness.Tests;
 
@@ -317,6 +323,213 @@ public class DelegationProgressTests
         var deadline = DateTimeOffset.UtcNow.AddMilliseconds(timeoutMs);
         while (!ready() && DateTimeOffset.UtcNow < deadline) await Task.Delay(20);
         Assert.True(ready(), $"timed out waiting for {what}");
+    }
+
+    [Fact]
+    public void ConversationFold_DelegationsOrderAscendingByStartTime_AndPreserveStartedAtAcrossCompletion()
+    {
+        var harness = TestHarness.Create();
+        var session = new Session(new SessionHeader { Id = "session-delegations-order", CreatedAt = 1, Cwd = "/tmp" });
+
+        // Three subagents start at T=1000, T=2000, T=3000; child-2 finishes first, then child-1.
+        session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-1", "first worker", "running"),
+            new Session.AppendOptions(Time: 1000));
+        session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-2", "second worker", "running"),
+            new Session.AppendOptions(Time: 2000));
+        session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-3", "third worker", "running"),
+            new Session.AppendOptions(Time: 3000));
+        session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-2", null, "finished", "second done"),
+            new Session.AppendOptions(Time: 4000));
+
+        var folder = new ConversationAssembler(harness.Tools).CreateFolder(session);
+        var mid = folder.Update(agent: null);
+        // Overall order is ascending by StartedAt.
+        Assert.Equal(new[] { "child-1", "child-2", "child-3" }, mid.Delegations.Select(d => d.ChildSessionId));
+        // In-progress group has child-1 then child-3; completed group has child-2 with original StartedAt.
+        var inProgress = mid.Delegations.Where(d => d.IsInProgress).ToList();
+        var completed = mid.Delegations.Where(d => !d.IsInProgress).ToList();
+        Assert.Equal(new[] { "child-1", "child-3" }, inProgress.Select(d => d.ChildSessionId));
+        var completedRow = Assert.Single(completed);
+        Assert.Equal("child-2", completedRow.ChildSessionId);
+        Assert.Equal(2000, completedRow.StartedAt);
+
+        // When child-1 completes later (at T=5000), it moves to completed and sorts BEFORE child-2 (T=1000 < T=2000).
+        session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-1", null, "finished", "first done"),
+            new Session.AppendOptions(Time: 5000));
+
+        var after = folder.Update(agent: null);
+        Assert.Equal(new[] { "child-3" }, after.Delegations.Where(d => d.IsInProgress).Select(d => d.ChildSessionId));
+        var completedAfter = after.Delegations.Where(d => !d.IsInProgress).ToList();
+        Assert.Equal(new[] { "child-1", "child-2" }, completedAfter.Select(d => d.ChildSessionId));
+        Assert.Equal(1000, completedAfter[0].StartedAt);
+        Assert.Equal(2000, completedAfter[1].StartedAt);
+    }
+
+    [Fact]
+    public void DelegationView_FormatStartedAt_UsesTimeTodayAndDateEarlier()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 16, 30, 0, TimeSpan.FromHours(10));
+        var sameDay = new DateTimeOffset(2026, 12, 4, 9, 5, 12, TimeSpan.FromHours(10));
+        var earlierDay = new DateTimeOffset(2026, 12, 3, 21, 15, 0, TimeSpan.FromHours(10));
+
+        var sameDayLocal = sameDay.ToLocalTime();
+        var earlierDayLocal = earlierDay.ToLocalTime();
+        var expectedSameDay = sameDayLocal.Date == now.ToLocalTime().Date
+            ? sameDayLocal.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)
+            : sameDayLocal.ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var expectedEarlier = earlierDayLocal.ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(expectedSameDay, DelegationView.FormatStartedAt(sameDay.ToUnixTimeMilliseconds(), now));
+        Assert.Equal(expectedEarlier, DelegationView.FormatStartedAt(earlierDay.ToUnixTimeMilliseconds(), now));
+        Assert.Equal("", DelegationView.FormatStartedAt(0, now));
+    }
+
+    [Fact]
+    public void DismissAllDelegations_ClearsRunningAndSettledRows_AndIsIdempotent()
+    {
+        var harness = TestHarness.Create();
+        var subagents = SubagentService.Mount(harness.Ctx);
+        var lead = harness.CreateAgent();
+        lead.Session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-1", "settled worker", "finished", "done"));
+        lead.Session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-2", "live worker", "running"));
+        lead.Session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-3", "failed worker", "error", "boom"));
+
+        var dismissed = subagents.DismissAllDelegations(lead.Id);
+        Assert.Equal(3, dismissed);
+        Assert.Equal(0, subagents.DismissAllDelegations(lead.Id));
+
+        var snapshot = new ConversationAssembler(harness.Tools).Fold(lead.Session, agent: null);
+        Assert.Empty(snapshot.Delegations);
+
+        // If a cleared running child later finishes, it reappears in Completed with its description preserved.
+        lead.Session.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload("child-2", null, "finished", "finished later"));
+        var after = new ConversationAssembler(harness.Tools).Fold(lead.Session, agent: null);
+        var row = Assert.Single(after.Delegations);
+        Assert.Equal("child-2", row.ChildSessionId);
+        Assert.Equal("live worker", row.Description);
+        Assert.False(row.IsInProgress);
+    }
+
+    [Fact]
+    public async Task ChildrenOfAsync_ReturnsChildrenInAscendingCreatedOrder()
+    {
+        await using var harness = TestHarness.Create(_ => Scripted.Text("done"));
+        var subagents = SubagentService.Mount(harness.Ctx);
+        var lead = harness.CreateAgent();
+
+        var first = await subagents.SpawnAsync(lead, new SubagentRequest("a", "first"), CancellationToken.None);
+        await Task.Delay(5);
+        var second = await subagents.SpawnAsync(lead, new SubagentRequest("b", "second"), CancellationToken.None);
+
+        var children = await subagents.ChildrenOfAsync(lead.Id);
+        Assert.Equal(new[] { first.SessionId, second.SessionId }, children.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task SessionPanel_GroupsInProgressAndCompleted_AscendingWithStartTimes_AndClearAll()
+    {
+        var home = Path.Combine(Path.GetTempPath(), $"blazorly-delegation-ui-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(home);
+        try
+        {
+            await using var boot = new HarnessBootstrapper(new HarnessBootOptions(HomeDirectory: home));
+            await boot.StartAsync(CancellationToken.None);
+
+            var wsDir = Path.Combine(home, "workspace");
+            Directory.CreateDirectory(wsDir);
+            var ws = boot.Workspaces.Add("workspace", wsDir);
+            var broker = new UiEventBroker();
+            var facade = new SessionFacade(boot, broker);
+            var session = facade.CreateSession(ws.Id);
+
+            var t1 = new DateTimeOffset(2026, 12, 4, 10, 1, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            var t2 = new DateTimeOffset(2026, 12, 4, 10, 2, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            var t3 = new DateTimeOffset(2026, 12, 4, 10, 3, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            var t4 = new DateTimeOffset(2026, 12, 4, 10, 4, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+            // child-1 and child-3 finish out of order; child-2 and child-4 remain in progress.
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-1", "alpha worker", "running"), new Session.AppendOptions(Time: t1));
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-2", "beta worker", "running"), new Session.AppendOptions(Time: t2));
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-3", "gamma worker", "running"), new Session.AppendOptions(Time: t3));
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-4", "delta worker", "running"), new Session.AppendOptions(Time: t4));
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-3", null, "finished", "gamma done"), new Session.AppendOptions(Time: t4 + 1000));
+            session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-1", null, "finished", "alpha done"), new Session.AppendOptions(Time: t4 + 2000));
+
+            var html = await RenderSessionAsync(boot, broker, facade, session.Id);
+            Assert.Contains("aria-label=\"Delegated agents\"", html);
+            Assert.Contains("aria-label=\"Clear all agents\"", html);
+            Assert.Contains("aria-label=\"Clear completed agents\"", html);
+            Assert.Contains("In progress", html);
+            Assert.Contains("Completed", html);
+            Assert.Contains($"Started {DelegationView.FormatStartedAt(t1)}", html);
+            Assert.Contains($"Started {DelegationView.FormatStartedAt(t2)}", html);
+
+            // In progress appears before Completed; items within each group stay in ascending start order.
+            var inProgressPos = html.IndexOf("aria-label=\"In progress agents\"", StringComparison.Ordinal);
+            var completedPos = html.IndexOf("aria-label=\"Completed agents\"", StringComparison.Ordinal);
+            Assert.True(inProgressPos >= 0 && completedPos > inProgressPos);
+            Assert.True(html.IndexOf("beta worker", inProgressPos, StringComparison.Ordinal) < html.IndexOf("delta worker", inProgressPos, StringComparison.Ordinal));
+            Assert.True(html.IndexOf("alpha worker", completedPos, StringComparison.Ordinal) < html.IndexOf("gamma worker", completedPos, StringComparison.Ordinal));
+
+            // Clear completed removes only completed rows; Clear all removes everything and hides the panel.
+            Assert.Equal(2, facade.ClearSettledDelegations(session.Id));
+            var afterSettled = await RenderSessionAsync(boot, broker, facade, session.Id);
+            Assert.Contains("aria-label=\"In progress agents\"", afterSettled);
+            Assert.DoesNotContain("aria-label=\"Completed agents\"", afterSettled);
+
+            Assert.Equal(2, facade.ClearAllDelegations(session.Id));
+            var afterAll = await RenderSessionAsync(boot, broker, facade, session.Id);
+            Assert.DoesNotContain("aria-label=\"Delegated agents\"", afterAll);
+        }
+        finally
+        {
+            try { Directory.Delete(home, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task<string> RenderSessionAsync(HarnessBootstrapper boot, UiEventBroker broker, SessionFacade facade, string sessionId)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(facade);
+        services.AddSingleton(broker);
+        services.AddSingleton(new UiInteractions(broker));
+        services.AddSingleton(new ConversationAssembler(boot.Tools, boot.Meter));
+        services.AddSingleton(new RunSupervisor());
+        services.AddSingleton(new WorkspaceUiState());
+        services.AddSingleton(new MarkdownService());
+        services.AddSingleton<NavigationManager>(new StubNavigationManager());
+        services.AddSingleton<IJSRuntime, StubJsRuntime>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        return await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object?> { ["SessionId"] = sessionId });
+            var component = await renderer.RenderComponentAsync<SessionPage>(parameters);
+            return component.ToHtmlString();
+        });
+    }
+
+    private sealed class StubNavigationManager : NavigationManager
+    {
+        public StubNavigationManager() => Initialize("http://localhost/", "http://localhost/");
+        protected override void NavigateToCore(string uri, bool forceLoad) { }
+    }
+
+    private sealed class StubJsRuntime : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args)
+            => ValueTask.FromResult(default(TValue)!);
     }
 
     [Fact]

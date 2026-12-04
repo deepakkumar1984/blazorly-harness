@@ -75,7 +75,29 @@ public sealed record DelegationView(
     string ChildSessionId,
     string? Description,
     string Status, // running | finished | error | aborted
-    string? Summary);
+    string? Summary,
+    long StartedAt = 0,
+    int StartedSeq = 0)
+{
+    public bool IsInProgress => Status == "running";
+
+    /// <summary>Local start time for the agents panel: HH:mm:ss when started today, else "MMM d, HH:mm".</summary>
+    public static string FormatStartedAt(long startedAtUnixMs, DateTimeOffset? now = null)
+    {
+        if (startedAtUnixMs <= 0) return "";
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(startedAtUnixMs).ToLocalTime();
+        var reference = (now ?? DateTimeOffset.Now).ToLocalTime();
+        return local.Date == reference.Date
+            ? local.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)
+            : local.ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Full local date and time for tooltips.</summary>
+    public static string FormatStartedTitle(long startedAtUnixMs)
+        => startedAtUnixMs <= 0
+            ? ""
+            : $"Started {DateTimeOffset.FromUnixTimeMilliseconds(startedAtUnixMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}";
+}
 
 /// <summary>
 /// Folds the durable event stream into transcript nodes: user messages, streaming
@@ -214,6 +236,9 @@ public sealed class ConversationFolder
 
     private IReadOnlyList<TodoItem> _todos = [];
     private readonly Dictionary<string, DelegationView> _delegations = new(StringComparer.Ordinal); // child id → latest status
+    private readonly Dictionary<string, string> _delegationDescriptions = new(StringComparer.Ordinal); // child id → first non-null label
+    private IReadOnlyList<DelegationView> _orderedDelegations = [];
+    private bool _delegationsDirty;
     private long _usageIn, _usageOut, _usageCacheRead, _usageCacheWrite;
     private TokenUsage? _latestUsage;
     private long? _declaredWindow;
@@ -354,6 +379,14 @@ public sealed class ConversationFolder
         }
         var context = _meter is not null && agent is not null ? _contextReading : null;
 
+        if (_delegationsDirty)
+        {
+            _orderedDelegations = [.. _delegations.Values
+                .OrderBy(d => d.StartedAt)
+                .ThenBy(d => d.StartedSeq)];
+            _delegationsDirty = false;
+        }
+
         _last = new ConversationSnapshot
         {
             // Already ordered — settled nodes were appended in seq order and the live tail last —
@@ -361,7 +394,7 @@ public sealed class ConversationFolder
             Nodes = [.. _nodes],
             TotalNodes = _droppedNodes + _nodes.Count,
             Todos = _todos,
-            Delegations = [.. _delegations.Values],
+            Delegations = _orderedDelegations,
             Status = agent?.Status ?? "idle",
             LastSeq = _lastSeq,
             Title = _title,
@@ -401,22 +434,29 @@ public sealed class ConversationFolder
             case SessionEventTypes.SubagentStatus:
             {
                 // Log-only delegation progress (children are hidden from the sidebar): the panel
-                // in this chat shows the latest state per child. Later events may drop the
-                // description — keep the first non-null one. A dismissed row folds away until
-                // the child reports again.
+                // in this chat shows the latest state per child in ascending start order. Later
+                // events may drop the description — keep the first non-null one even across
+                // dismiss/reappear. A dismissed row folds away until the child reports again.
                 var payload = SessionEventRead.SubagentStatusOf(e);
+                if (payload.Description is { Length: > 0 })
+                    _delegationDescriptions.TryAdd(payload.ChildSessionId, payload.Description);
                 if (payload.Status == Blazorly.Harness.Core.Subagents.SubagentService.StatusDismissed)
                 {
-                    _delegations.Remove(payload.ChildSessionId);
+                    if (_delegations.Remove(payload.ChildSessionId)) _delegationsDirty = true;
                     break;
                 }
+                var hasPrior = _delegations.TryGetValue(payload.ChildSessionId, out var prior);
+                var description = hasPrior && prior!.Description is not null
+                    ? prior.Description
+                    : payload.Description ?? _delegationDescriptions.GetValueOrDefault(payload.ChildSessionId);
                 _delegations[payload.ChildSessionId] = new DelegationView(
                     payload.ChildSessionId,
-                    _delegations.TryGetValue(payload.ChildSessionId, out var prior) && prior.Description is not null
-                        ? prior.Description
-                        : payload.Description,
+                    description,
                     payload.Status,
-                    payload.Summary);
+                    payload.Summary,
+                    hasPrior ? prior!.StartedAt : e.Time,
+                    hasPrior ? prior!.StartedSeq : e.Seq);
+                _delegationsDirty = true;
                 break;
             }
             case SessionEventTypes.UserMessage:

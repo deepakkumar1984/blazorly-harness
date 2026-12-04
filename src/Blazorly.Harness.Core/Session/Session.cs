@@ -297,6 +297,45 @@ public sealed class Session
         }
     }
 
+    /// <summary>
+    /// Steps and compaction activity since the newest todo update or todo reminder, scanned
+    /// backward under the session lock without copying the log. Drives stale-task reminders.
+    /// </summary>
+    public (int StepsSinceUpdate, bool CompactedSinceUpdate) TodoProgressSinceLastUpdate()
+    {
+        lock (_gate)
+        {
+            var steps = 0;
+            var compacted = false;
+            for (var i = _log.Count - 1; i >= 0; i--)
+            {
+                var e = _log[i];
+                if (e.Type is SessionEventTypes.TodoWrite or SessionEventTypes.TodoClear)
+                    break;
+                if (e.Type == SessionEventTypes.UserMessage && IsTodoReminderEvent(e))
+                    break;
+                if (e.Type == SessionEventTypes.StepStart)
+                    steps++;
+                else if (e.Type == SessionEventTypes.CompactionEnd)
+                    compacted = true;
+            }
+            return (steps, compacted);
+        }
+    }
+
+    private static bool IsTodoReminderEvent(SessionEvent e)
+        => e.Data.TryGetProperty("source", out var source)
+            && source.ValueKind == System.Text.Json.JsonValueKind.Object
+            && source.TryGetProperty("kind", out var kind)
+            && kind.ValueKind == System.Text.Json.JsonValueKind.String
+            && kind.GetString() == "plugin"
+            && source.TryGetProperty("plugin", out var plugin)
+            && plugin.ValueKind == System.Text.Json.JsonValueKind.String
+            && plugin.GetString() == "todo"
+            && source.TryGetProperty("form", out var form)
+            && form.ValueKind == System.Text.Json.JsonValueKind.String
+            && form.GetString() == "reminder";
+
     /// <summary>Latest delegation-status payload for one child, or null when never recorded.
     /// Scans under the session lock (no log copy): status writers dedup against this.</summary>
     public SessionPayloads.SubagentStatusPayload? LatestSubagentStatus(string childSessionId)

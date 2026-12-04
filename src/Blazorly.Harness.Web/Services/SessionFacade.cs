@@ -722,4 +722,9 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     public int ClearSettledDelegations(string sessionId)
         => (harness.Subagents ?? throw new InvalidOperationException("subagents are not mounted"))
             .DismissSettledDelegations(GetSession(sessionId).Id);
+
+    /// <summary>Hides every visible delegation row (running and settled); child sessions stay untouched. Returns rows dismissed.</summary>
+    public int ClearAllDelegations(string sessionId)
+        => (harness.Subagents ?? throw new InvalidOperationException("subagents are not mounted"))
+            .DismissAllDelegations(GetSession(sessionId).Id);
 }

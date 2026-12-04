@@ -45,10 +45,11 @@ public static class HarnessDefaultInstructions
         - Never hardcode secrets, log sensitive data, disable security controls, or silently swallow failures.
 
         ## 6. Task Tracking
-        - For multi-step work, create a task list with `todo_write` first and keep it accurate throughout:
+        - For multi-step work (2+ distinct steps, or after a plan is approved), creating and maintaining a task list with `todo_write` is mandatory:
+          - Create the list with `todo_write` before starting work, with the first task `in_progress` and the rest `pending`.
           - Keep **exactly one** task `in_progress` at a time.
-          - Mark tasks `completed` immediately when finished, and add newly discovered tasks rather than working off-list.
-          - Never finish with pending or `in_progress` tasks left open; clear the list with an empty `todo_write` only once all work is complete.
+          - Update `todo_write` immediately when each task finishes (mark it `completed` and advance the next task to `in_progress` before starting it — never batch updates at the end), and add newly discovered tasks rather than working off-list.
+          - Never finish with pending or `in_progress` tasks left open — before your final response, mark every finished task `completed` (keep completed tasks visible; pass an empty `todo_write` only when explicitly clearing old work).
 
         ## 7. Response Format
         Most readers are not engineers. Write every answer in up to two layers, omitting empty sections:

@@ -195,7 +195,7 @@
                 }
                 @if (_snapshot?.Delegations is { Count: > 0 } delegations)
                 {
-                    var runningCount = delegations.Count(d => d.Status == "running");
+                    var runningCount = delegations.Count(d => d.IsInProgress);
                     <button type="button" class="status-chip chip-interactive agents @(runningCount > 0 ? "delegations-active" : "")"
                             title="@(runningCount > 0 ? "Delegated agents are working in this chat — progress in the agents panel" : "Delegated agents ran in this chat — results in the agents panel")"
                             @onclick="() => _delegationsCollapsed = !_delegationsCollapsed">
@@ -719,49 +719,69 @@
     @if (ShowDelegations)
     {
         var agents = _snapshot!.Delegations;
-        var running = agents.Count(d => d.Status == "running");
+        var inProgress = agents.Where(d => d.IsInProgress).ToList();
+        var completed = agents.Where(d => !d.IsInProgress).ToList();
         <aside class="delegation-panel" aria-label="Delegated agents">
             <div class="delegation-head">
                 <span class="todo-head-title">Agents</span>
-                @if (running > 0)
+                @if (inProgress.Count > 0)
                 {
-                    <span class="todo-count">@running running</span>
+                    <span class="todo-count">@inProgress.Count running</span>
                 }
                 else
                 {
-                    <span class="todo-count settled" title="All agents settled">
+                    <span class="todo-count settled" title="All agents completed">
                         <Icon Name="check" Size="12" />
-                        <span class="visually-hidden">All agents settled</span>
+                        <span class="visually-hidden">All agents completed</span>
                     </span>
                 }
-                @if (agents.Any(d => d.Status != "running"))
-                {
-                    <button type="button" class="icon icon-svg" title="Hide every settled agent row — running agents stay; their sessions are untouched" aria-label="Clear settled agents" @onclick="ClearSettledDelegations">
-                        <Icon Name="eye-off" Size="14" />
-                    </button>
-                }
-                <button class="icon icon-svg" title="Hide agents panel" aria-label="Hide agents panel" @onclick="() => _delegationsCollapsed = true"><Icon Name="close" Size="12" /></button>
+                <button type="button" class="link delegation-clear-all"
+                        title="Clear all agent rows from this panel — their sessions are untouched"
+                        aria-label="Clear all agents"
+                        @onclick="ClearAllDelegations">
+                    Clear all
+                </button>
+                <button type="button" class="icon icon-svg" title="Hide agents panel" aria-label="Hide agents panel" @onclick="() => _delegationsCollapsed = true"><Icon Name="close" Size="12" /></button>
             </div>
-            <div class="delegation-list">
-                @foreach (var d in agents)
+            <div class="delegation-groups">
+                @if (inProgress.Count > 0)
                 {
-                    <div class="delegation-item @d.Status">
-                        <div class="delegation-item-head">
-                            <span class="delegation-mark" aria-hidden="true"><Icon Name="@DelegationIcon(d.Status)" Size="14" /></span>
-                            <a class="delegation-desc" href="@($"/session/{d.ChildSessionId}")" title="Open this agent's session (read its full transcript)">
-                                @(d.Description ?? d.ChildSessionId)
-                            </a>
-                            <span class="delegation-status">@d.Status</span>
-                            @if (d.Status != "running")
+                    <section class="delegation-group" aria-label="In progress agents">
+                        <div class="delegation-group-head">
+                            <span class="delegation-group-title">In progress</span>
+                            <span class="delegation-group-count">@inProgress.Count</span>
+                        </div>
+                        <div class="delegation-list">
+                            @foreach (var d in inProgress)
                             {
-                                <button class="icon icon-svg delegation-dismiss" title="Hide this agent row — its session is untouched" aria-label="Hide this agent row" @onclick="() => DismissDelegation(d.ChildSessionId)"><Icon Name="close" Size="12" /></button>
+                                @RenderDelegationItem(d)
                             }
                         </div>
-                        @if (d.Summary is { Length: > 0 })
-                        {
-                            <div class="delegation-summary">@d.Summary</div>
-                        }
-                    </div>
+                    </section>
+                }
+                @if (completed.Count > 0)
+                {
+                    <section class="delegation-group" aria-label="Completed agents">
+                        <div class="delegation-group-head">
+                            <span class="delegation-group-title">Completed</span>
+                            <span class="delegation-group-count">@completed.Count</span>
+                            @if (inProgress.Count > 0)
+                            {
+                                <button type="button" class="link delegation-group-clear"
+                                        title="Clear completed agent rows — in-progress agents stay; sessions are untouched"
+                                        aria-label="Clear completed agents"
+                                        @onclick="ClearSettledDelegations">
+                                    Clear
+                                </button>
+                            }
+                        </div>
+                        <div class="delegation-list">
+                            @foreach (var d in completed)
+                            {
+                                @RenderDelegationItem(d)
+                            }
+                        </div>
+                    </section>
                 }
             </div>
         </aside>
@@ -1015,6 +1035,7 @@
     private bool _sessionMissing;
     private string _draft = "";
     private bool _running;
+    private bool _hasRunningDelegations;
     private volatile bool _dirty;
     private DateTimeOffset _lastBeat;
     private bool _pinned = true;
@@ -1172,9 +1193,9 @@
         _coalesce = new System.Timers.Timer(120);
         _coalesce.Elapsed += (_, _) =>
         {
-            // Heartbeat: while a turn runs, re-render once a second even without new events
-            // so live elapsed labels (thinking placeholder) keep ticking.
-            var beat = _running && !_dirty && !_pendingChanged
+            // Heartbeat: while a turn or delegated agent runs, re-render once a second even
+            // without new events so live elapsed labels keep ticking.
+            var beat = (_running || _hasRunningDelegations) && !_dirty && !_pendingChanged
                 && DateTimeOffset.UtcNow - _lastBeat >= TimeSpan.FromSeconds(1);
             if (!_dirty && !_pendingChanged && !beat) return;
             _dirty = false;
@@ -1186,6 +1207,7 @@
                 {
                     _snapshot = _folder?.Update(_agent) ?? Assembler.Fold(_session, _agent);
                     _running = _agent.Status == "running";
+                    _hasRunningDelegations = _snapshot.Delegations.Any(d => d.IsInProgress);
                     var hadPending = _pendingApproval is not null || _pendingQuestion is not null;
                     RefreshPending();
                     var hasNewPending = (_pendingApproval is not null || _pendingQuestion is not null) && !hadPending;
@@ -1283,6 +1305,7 @@
         ApplyRequestedFile();
         _snapshot = _folder.Update(_agent);
         _running = _agent.Status == "running";
+        _hasRunningDelegations = _snapshot.Delegations.Any(d => d.IsInProgress);
         _draft = _chatDrafts.TryGetValue(sessionId, out var savedDraft) ? savedDraft.Text : "";
         _modelMenu = false;
         _permissionMenu = false;
@@ -1959,6 +1982,33 @@
         _dirty = true;
     }
 
+    private RenderFragment<DelegationView> RenderDelegationItem => d =>
+        @<div class="delegation-item @d.Status" @key="d.ChildSessionId">
+            <div class="delegation-item-head">
+                <span class="delegation-mark" aria-hidden="true"><Icon Name="@DelegationIcon(d.Status)" Size="14" /></span>
+                <a class="delegation-desc" href="@($"/session/{d.ChildSessionId}")" title="Open this agent's session (read its full transcript)">
+                    @(d.Description ?? d.ChildSessionId)
+                </a>
+                <span class="delegation-status">@d.Status</span>
+                <button type="button" class="icon icon-svg delegation-dismiss" title="Hide this agent row — its session is untouched" aria-label="Hide this agent row" @onclick="() => DismissDelegation(d.ChildSessionId)"><Icon Name="close" Size="12" /></button>
+            </div>
+            @if (d.StartedAt > 0)
+            {
+                <div class="delegation-meta" title="@DelegationView.FormatStartedTitle(d.StartedAt)">
+                    <Icon Name="clock" Size="11" />
+                    <span>Started @DelegationView.FormatStartedAt(d.StartedAt)</span>
+                    @if (d.IsInProgress)
+                    {
+                        <span class="delegation-elapsed">· @ConversationNode.ElapsedLabel(d.StartedAt)</span>
+                    }
+                </div>
+            }
+            @if (d.Summary is { Length: > 0 })
+            {
+                <div class="delegation-summary">@d.Summary</div>
+            }
+        </div>;
+
     private void DismissDelegation(string childSessionId)
     {
         Facade.DismissDelegation(SessionId, childSessionId);
@@ -1968,6 +2018,12 @@
     private void ClearSettledDelegations()
     {
         Facade.ClearSettledDelegations(SessionId);
+        _dirty = true;
+    }
+
+    private void ClearAllDelegations()
+    {
+        Facade.ClearAllDelegations(SessionId);
         _dirty = true;
     }
 

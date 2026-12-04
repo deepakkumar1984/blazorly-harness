@@ -1506,11 +1506,42 @@ button.link:hover { text-decoration: underline; }
     gap: 8px;
     padding: 0 0 8px;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 8px;
+    margin-bottom: 10px;
     position: sticky;
     top: 0;
     background: var(--bg-raised);
     z-index: 1;
+}
+.delegation-clear-all,
+.delegation-group-clear {
+    font-size: 0.71875rem;
+    color: var(--text-dim);
+    white-space: nowrap;
+    flex: none;
+}
+.delegation-clear-all:hover,
+.delegation-group-clear:hover { color: var(--text); }
+.delegation-groups { display: flex; flex-direction: column; gap: 14px; }
+.delegation-group { display: flex; flex-direction: column; gap: 6px; }
+.delegation-group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 2px 0;
+}
+.delegation-group-title {
+    font-size: 0.65625rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-faint);
+}
+.delegation-group-count {
+    font-size: 0.6875rem;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-faint);
+    margin-right: auto;
 }
 .delegation-list { display: flex; flex-direction: column; gap: 8px; }
 .delegation-item {
@@ -1521,7 +1552,7 @@ button.link:hover { text-decoration: underline; }
 .delegation-item.running { background: var(--accent-softer); }
 .delegation-item.error, .delegation-item.aborted { background: var(--danger-soft); }
 .delegation-item-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-/* Per-row dismiss stays subdued until hover so settled rows scan cleanly. */
+/* Per-row dismiss stays subdued until hover so rows scan cleanly. */
 .delegation-item .delegation-dismiss { opacity: 0.45; padding: 0 4px; flex: none; }
 .delegation-item:hover .delegation-dismiss,
 .delegation-item .delegation-dismiss:focus-visible { opacity: 1; }
@@ -1549,6 +1580,18 @@ button.link:hover { text-decoration: underline; }
     font-weight: 650;
     color: var(--text-faint);
 }
+.delegation-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+    padding-left: 23px;
+    font-size: 0.6875rem;
+    color: var(--text-faint);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+.delegation-elapsed { color: var(--accent); }
 .delegation-summary {
     margin-top: 5px;
     color: var(--text-dim);
