@@ -22,9 +22,11 @@ npm start            # launches the shell; starts or attaches to the engine
 Binary lookup order: `--server-bin` / `BLAZORLY_BIN` → bundled copy inside the
 packaged app (`Resources/engine/blazorly`) → the installer's well-known
 locations (`~/.local/bin`, `~/.blazorly/app/current`) → a local
-`src/Blazorly.Harness.Cli` build → `blazorly` on `PATH`. If nothing is found
-the app shows an honest failure screen with the log path — it never pretends
-the engine started.
+`src/Blazorly.Harness.Cli` build → `blazorly` on `PATH`. One exception: when
+`~/.blazorly/app/current` holds a strictly newer engine than the bundled copy —
+which is where `blazorly update` installs — that copy wins, so an in-app update
+takes effect on restart. If nothing is found the app shows an honest failure
+screen with the log path — it never pretends the engine started.
 
 ## Local vs remote engines
 

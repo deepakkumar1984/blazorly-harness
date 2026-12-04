@@ -1,5 +1,7 @@
 @using Blazorly.Harness.Web.Services
 @inject UpdateService Update
+@inject AppRestartService Restart
+@inject IJSRuntime Js
 @implements IDisposable
 
 <div class="settings-block">
@@ -38,7 +40,12 @@
     }
     @if (Update.Current == UpdateService.State.ReadyToRestart)
     {
-        <p class="settings-note">Restart the app (stop and start <code>blazorly</code>) to run the new version.</p>
+        <div class="update-actions">
+            <button class="primary" @onclick="RestartNow" disabled="@_restarting">
+                @(_restarting ? "Restarting…" : "Restart now")
+            </button>
+        </div>
+        <p class="settings-note" role="status">@(_restartNote ?? "The update is installed — restart to run the new version.")</p>
     }
     @if (Update.UpdateLog is { Length: > 0 })
     {
@@ -47,6 +54,9 @@
 </div>
 
 @code {
+    private bool _restarting;
+    private string? _restartNote;
+
     protected override void OnInitialized() => Update.Changed += OnChanged;
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
@@ -56,4 +66,43 @@
     private Task Check() => Update.CheckAsync();
 
     private Task Start() => Update.StartUpdateAsync();
+
+    /// <summary>Restarts through the desktop shell when it owns the engine; otherwise the
+    /// server re-executes itself and the page reloads once it answers again.</summary>
+    private async Task RestartNow()
+    {
+        _restarting = true;
+        _restartNote = "Restarting…";
+        StateHasChanged();
+        try
+        {
+            var target = await Js.InvokeAsync<string>("blazorly.restartTarget");
+            if (target == "desktop")
+            {
+                try
+                {
+                    await Js.InvokeVoidAsync("blazorly.restartDesktopEngine");
+                }
+                catch (Exception ex) when (ex is JSDisconnectedException or OperationCanceledException)
+                {
+                    // Expected: the shell navigated to its splash page while restarting.
+                }
+                return;
+            }
+
+            await Js.InvokeVoidAsync("blazorly.reloadWhenServerReturns");
+            if (!Restart.TryRestart(out var error))
+            {
+                _restarting = false;
+                _restartNote = error;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            _restarting = false;
+            _restartNote = $"Could not restart: {ex.Message}";
+            StateHasChanged();
+        }
+    }
 }

@@ -30,11 +30,38 @@ function searchPath(name) {
   return null;
 }
 
+/** VERSION marker shipped beside an engine binary, or null when unreadable. */
+function engineVersion(file) {
+  try {
+    return fs.readFileSync(path.join(path.dirname(file), 'VERSION'), 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function versionParts(value) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value ?? '');
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** Strictly newer major/minor/patch (prerelease stamps are never treated as newer). */
+function isNewer(candidate, baseline) {
+  const a = versionParts(candidate);
+  const b = versionParts(baseline);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
 /**
  * Locate the engine binary, in priority order:
  *   1. explicit override (--server-bin / BLAZORLY_BIN)
  *   2. bundled copy shipped inside the packaged app (Resources/engine/blazorly,
- *      or a bare Resources/blazorly)
+ *      or a bare Resources/blazorly) — unless an installer copy in
+ *      ~/.blazorly/app/current is strictly newer, which is where `blazorly update`
+ *      installs; preferring that copy makes an in-app update take effect on restart
  *   3. the installer's well-known locations (GUI launches do not inherit the
  *      shell PATH, so `~/.local/bin` must be probed explicitly)
  *   4. a sibling dev build from this repository
@@ -73,12 +100,27 @@ export function findServerBinary({ override = null } = {}) {
     file: path.join(APP_ROOT, '..', 'src', 'Blazorly.Harness.Cli', 'bin', 'Debug', 'net11.0', executableName()),
   });
 
-  for (const candidate of candidates) {
+  const exists = (candidate) => {
     try {
-      if (candidate.file && fs.statSync(candidate.file).isFile()) return candidate;
+      return Boolean(candidate.file) && fs.statSync(candidate.file).isFile();
     } catch {
-      // keep looking
+      return false;
     }
+  };
+
+  // `blazorly update` installs to ~/.blazorly/app/current, not inside the app bundle.
+  // If that copy is newer than the bundled engine, run it instead — otherwise the
+  // desktop would keep relaunching the old bundled build after an in-app update.
+  const bundled = candidates.find((c) => c.source === 'bundled-engine' || c.source === 'bundled');
+  const installed = candidates.find((c) => c.source === 'home-app-current');
+  if (bundled && installed && exists(bundled) && exists(installed)
+      && isNewer(engineVersion(installed.file), engineVersion(bundled.file))) {
+    candidates.splice(candidates.indexOf(installed), 1);
+    candidates.splice(candidates.indexOf(bundled), 0, installed);
+  }
+
+  for (const candidate of candidates) {
+    if (exists(candidate)) return candidate;
   }
 
   const onPath = searchPath(executableName());

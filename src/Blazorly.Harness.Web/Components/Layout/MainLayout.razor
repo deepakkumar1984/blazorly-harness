@@ -17,9 +17,9 @@
             <span class="brand-text">
                 <span class="brand-name">Blazorly <span>Harness</span></span>
                 <span class="brand-version">@AppVersion.Display
-                    @if (Update.Current == UpdateService.State.Available)
+                    @if (Update.Current is UpdateService.State.Available or UpdateService.State.ReadyToRestart)
                     {
-                        <a class="update-pill" href="/settings?tab=updates" title="@Update.Message">update</a>
+                        <a class="update-pill" href="/settings?tab=updates" title="@Update.Message">@(Update.Current == UpdateService.State.ReadyToRestart ? "restart" : "update")</a>
                     }
                 </span>
             </span>

@@ -21,6 +21,49 @@ function blazorlyTrackPin(element) {
 
 window.blazorly = {
     focusById: function (id) { document.getElementById(id)?.focus(); },
+
+    // Restart routing: a desktop-spawned engine is the Electron shell's child and only
+    // that shell can bring it back; an attached or browser-hosted engine restarts itself.
+    restartTarget: async function () {
+        const desktop = window.blazorlyDesktop;
+        if (!desktop || !desktop.isDesktop) return "server";
+        try {
+            const status = await desktop.getServerStatus();
+            return status && status.attachMode ? "server" : "desktop";
+        } catch {
+            return "desktop";
+        }
+    },
+    restartDesktopEngine: function () {
+        return window.blazorlyDesktop?.restartServer();
+    },
+    // The circuit cannot rejoin a process it never met: poll until the restarted server
+    // answers, then reload. Gives up after two minutes and reloads anyway, so a failed
+    // restart surfaces the engine's error page instead of spinning forever.
+    reloadWhenServerReturns: function () {
+        let attempts = 0;
+        const timer = setInterval(async () => {
+            attempts += 1;
+            try {
+                // GET, not HEAD: endpoint routing does not always answer HEAD with 200.
+                const res = await fetch(window.location.origin + "/", {
+                    cache: "no-store",
+                    credentials: "same-origin",
+                });
+                if (res.ok) {
+                    clearInterval(timer);
+                    window.location.reload();
+                    return;
+                }
+            } catch {
+                // still down; keep waiting
+            }
+            if (attempts >= 240) {
+                clearInterval(timer);
+                window.location.reload();
+            }
+        }, 500);
+    },
     // Diagrams: the model writes ```mermaid fenced blocks; Markdig's diagrams extension
     // turns them into <pre class="mermaid"> (the code.language-mermaid shape is kept as a
     // fallback). Draw each settled one as a picture, keeping

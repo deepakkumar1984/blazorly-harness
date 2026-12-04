@@ -211,6 +211,15 @@ async function restartServer() {
   const win = windowFor();
   logger.info('server.restart-requested');
   win?.loadURL(splashUrl);
+  if (!server.attachMode) {
+    // An update may have installed a newer engine since boot (~/.blazorly/app/current);
+    // re-resolve so the restart runs it instead of the binary captured at startup.
+    const resolved = findServerBinary({ override: cliArgs.serverBin });
+    if (resolved) {
+      server.binary = resolved;
+      logger.info('server.restart-binary', { source: resolved.source, file: resolved.file });
+    }
+  }
   const diagnostics = await server.restart();
   if (diagnostics.status === 'failed') {
     logger.error('server.restart-failed', { stage: diagnostics.failure?.stage });
