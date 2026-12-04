@@ -17,6 +17,11 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/Blazorly.Harness.App/package-lock.json
       - name: Build all platforms
         run: |
           # strip the leading v — NuGet rejects /p:Version=v0.1.0 (v0.1.0 restore failure).

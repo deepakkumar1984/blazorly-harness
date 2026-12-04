@@ -1,0 +1,655 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Blazorly.Harness.Core;
+using Blazorly.Harness.Core.Agent;
+using Blazorly.Harness.Llm;
+using Blazorly.Harness.Web;
+using Blazorly.Harness.Web.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Blazorly.Harness.Tests;
+
+[Collection("BlazorlyHome")]
+public class WebApiEndpointsTests : BootstrapperTestBase
+{
+    private readonly List<string> _tempDirs = [];
+
+    private string CreateTempWorkspace(string prefix = "ws")
+    {
+        var tempRoot = Path.GetTempPath();
+        // On macOS /var is a symlink to /private/var; resolve the physical directory so
+        // WorkspaceDeletionService's reparse-point guard accepts our test workspace.
+        if (OperatingSystem.IsMacOS() && tempRoot.StartsWith("/var/", StringComparison.Ordinal))
+            tempRoot = "/private" + tempRoot;
+        var dir = Path.Combine(tempRoot, $"blazorly-api-{prefix}-{Guid.NewGuid():N}"[..32]);
+        Directory.CreateDirectory(dir);
+        _tempDirs.Add(dir);
+        return dir;
+    }
+
+    private sealed class RunningHost : IAsyncDisposable
+    {
+        public required WebApplication App { get; init; }
+        public required HttpClient Client { get; init; }
+        public required Uri BaseUri { get; init; }
+        public required string Token { get; init; }
+
+        public HarnessBootstrapper Harness => App.Services.GetRequiredService<HarnessBootstrapper>();
+        public SessionFacade Facade => App.Services.GetRequiredService<SessionFacade>();
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await App.StopAsync();
+            await App.DisposeAsync();
+        }
+    }
+
+    private async Task<RunningHost> StartHostAsync(bool legacyUi = false)
+    {
+        var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true, Token: "test-token", LegacyUi: legacyUi);
+        var gate = new UiAccessGate(uiArgs.Token);
+        var app = await UiHost.BuildAppAsync([], uiArgs, gate);
+        await app.StartAsync();
+        var baseUri = new Uri(app.Urls.First());
+        var client = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(15) };
+        return new RunningHost { App = app, Client = client, BaseUri = baseUri, Token = gate.Token };
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.False(string.IsNullOrWhiteSpace(text), $"Empty body for HTTP {(int)response.StatusCode}");
+        using var doc = JsonDocument.Parse(text);
+        return doc.RootElement.Clone();
+    }
+
+    private static void RunGit(string cwd, params string[] args)
+    {
+        using var proc = new Process();
+        proc.StartInfo = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = cwd,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in args) proc.StartInfo.ArgumentList.Add(a);
+        proc.Start();
+        var stdout = proc.StandardOutput.ReadToEnd();
+        var stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit(15_000);
+        Assert.True(proc.ExitCode == 0, $"git {string.Join(' ', args)} failed: {stdout}\n{stderr}");
+    }
+
+    [Fact]
+    public async Task SystemInfo_UpdateStatus_And_UnknownApiReturnsJson404()
+    {
+        await using var host = await StartHostAsync();
+
+        var infoRes = await host.Client.GetAsync("/api/system.info");
+        Assert.Equal(HttpStatusCode.OK, infoRes.StatusCode);
+        var info = await ReadJsonAsync(infoRes);
+        Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("displayVersion").GetString()));
+        Assert.Equal(Home, info.GetProperty("dataDirectory").GetString());
+
+        var updateRes = await host.Client.GetAsync("/api/update.status");
+        Assert.Equal(HttpStatusCode.OK, updateRes.StatusCode);
+        var update = await ReadJsonAsync(updateRes);
+        Assert.Equal("unknown", update.GetProperty("state").GetString());
+
+        var missingRes = await host.Client.GetAsync("/api/not-a-real-endpoint");
+        Assert.Equal(HttpStatusCode.NotFound, missingRes.StatusCode);
+        Assert.Contains("application/json", missingRes.Content.Headers.ContentType?.MediaType ?? "");
+        var missing = await ReadJsonAsync(missingRes);
+        Assert.Contains("unknown API endpoint", missing.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Workspaces_Tools_Rename_AgentConfig_And_DeletePreview()
+    {
+        await using var host = await StartHostAsync();
+        var dirA = CreateTempWorkspace("a");
+        var dirB = CreateTempWorkspace("b");
+        try
+        {
+            var addA = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "Alpha", root = dirA }));
+            var idA = addA.GetProperty("id").GetString()!;
+            var addB = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "Beta", root = dirB }));
+            var idB = addB.GetProperty("id").GetString()!;
+
+            var renameRes = await host.Client.PostAsJsonAsync("/api/workspace.rename", new { id = idA, name = "Alpha Renamed" });
+            Assert.Equal(HttpStatusCode.OK, renameRes.StatusCode);
+
+            var defRes = await host.Client.PostAsJsonAsync("/api/workspace.setDefault", new { id = idB });
+            Assert.Equal(HttpStatusCode.OK, defRes.StatusCode);
+
+            var list = await ReadJsonAsync(await host.Client.GetAsync("/api/workspace.list"));
+            Assert.Equal(idB, list.GetProperty("defaultWorkspaceId").GetString());
+            var names = list.GetProperty("workspaces").EnumerateArray().Select(w => w.GetProperty("name").GetString()).ToList();
+            Assert.Contains("Alpha Renamed", names);
+            Assert.Contains("Beta", names);
+
+            var tools = await ReadJsonAsync(await host.Client.GetAsync("/api/tools.list"));
+            Assert.True(tools.GetProperty("tools").GetArrayLength() > 0);
+            Assert.True(tools.GetProperty("groups").GetArrayLength() > 0);
+            Assert.False(string.IsNullOrWhiteSpace(tools.GetProperty("defaultSystemInstructions").GetString()));
+
+            // Set custom instructions + restricted tools
+            var firstTool = tools.GetProperty("tools")[0].GetProperty("name").GetString()!;
+            var cfg = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.agentConfig", new
+            {
+                id = idA,
+                systemPrompt = "Always answer in haiku.",
+                enabledTools = new[] { firstTool },
+            }));
+            Assert.Equal("Always answer in haiku.", cfg.GetProperty("workspace").GetProperty("systemPrompt").GetString());
+            Assert.Equal([firstTool], cfg.GetProperty("workspace").GetProperty("enabledTools").EnumerateArray().Select(e => e.GetString()!).ToArray());
+
+            // Delete preview works without deleting anything
+            var previewRes = await host.Client.GetAsync($"/api/workspace.deletePreview?id={Uri.EscapeDataString(idA)}");
+            Assert.Equal(HttpStatusCode.OK, previewRes.StatusCode);
+            var preview = await ReadJsonAsync(previewRes);
+            Assert.Equal(idA, preview.GetProperty("workspace").GetProperty("id").GetString());
+            Assert.Equal(0, preview.GetProperty("totalSessions").GetInt32());
+            Assert.True(Directory.Exists(dirA));
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task WorkspaceFiles_Crud_ConcurrencyConflict_And_UnregisteredRootForbidden()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("files");
+        var outsiderDir = CreateTempWorkspace("outside");
+        try
+        {
+            var add = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "FilesWs", root = wsDir }));
+            var wsId = add.GetProperty("id").GetString()!;
+
+            // Unregistered root is rejected with 403
+            var forbiddenRes = await host.Client.GetAsync($"/api/workspace.files.list?root={Uri.EscapeDataString(outsiderDir)}");
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+
+            // Mkdir + create + write
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/workspace.files.mkdir", new { workspaceId = wsId, path = "src" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/workspace.files.create", new { workspaceId = wsId, path = "src/hello.txt" })).StatusCode);
+
+            var initial = await ReadJsonAsync(await host.Client.GetAsync($"/api/workspace.files.read?workspaceId={wsId}&path=src/hello.txt"));
+            var v0 = initial.GetProperty("version").GetString()!;
+
+            var written = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.files.write", new
+            {
+                workspaceId = wsId,
+                path = "src/hello.txt",
+                content = "hello phase 0\n",
+                expectedVersion = v0,
+            }));
+            var v1 = written.GetProperty("version").GetString()!;
+            Assert.NotEqual(v0, v1);
+
+            // Stale expectedVersion returns 409 Conflict
+            var conflictRes = await host.Client.PostAsJsonAsync("/api/workspace.files.write", new
+            {
+                workspaceId = wsId,
+                path = "src/hello.txt",
+                content = "stale overwrite",
+                expectedVersion = v0,
+            });
+            Assert.Equal(HttpStatusCode.Conflict, conflictRes.StatusCode);
+            var conflict = await ReadJsonAsync(conflictRes);
+            Assert.True(conflict.GetProperty("conflict").GetBoolean());
+
+            // List + stat + rename + delete
+            var listed = await ReadJsonAsync(await host.Client.GetAsync($"/api/workspace.files.list?workspaceId={wsId}&path=src"));
+            Assert.Equal("hello.txt", Assert.Single(listed.GetProperty("entries").EnumerateArray()).GetProperty("name").GetString());
+
+            var stat = await ReadJsonAsync(await host.Client.GetAsync($"/api/workspace.files.stat?workspaceId={wsId}&path=src/hello.txt"));
+            Assert.True(stat.GetProperty("exists").GetBoolean());
+            Assert.Equal(v1, stat.GetProperty("version").GetString());
+
+            var renamed = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.files.rename", new
+            {
+                workspaceId = wsId,
+                path = "src/hello.txt",
+                newName = "renamed.txt",
+            }));
+            Assert.Equal("src/renamed.txt", renamed.GetProperty("newPath").GetString());
+
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/workspace.files.delete", new { workspaceId = wsId, path = "src/renamed.txt" })).StatusCode);
+            var afterDelete = await ReadJsonAsync(await host.Client.GetAsync($"/api/workspace.files.stat?workspaceId={wsId}&path=src/renamed.txt"));
+            Assert.False(afterDelete.GetProperty("exists").GetBoolean());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task Git_Status_Diff_Stage_Unstage_And_Commit()
+    {
+        await using var host = await StartHostAsync();
+        var nonGitDir = CreateTempWorkspace("nogit");
+        var gitDir = CreateTempWorkspace("git");
+        try
+        {
+            var nonGit = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "NoGit", root = nonGitDir }));
+            var nonGitStatus = await ReadJsonAsync(await host.Client.GetAsync($"/api/git.status?workspaceId={nonGit.GetProperty("id").GetString()}"));
+            Assert.False(nonGitStatus.GetProperty("isRepository").GetBoolean());
+
+            RunGit(gitDir, "init");
+            RunGit(gitDir, "config", "user.email", "test@blazorly.local");
+            RunGit(gitDir, "config", "user.name", "Test User");
+            File.WriteAllText(Path.Combine(gitDir, "README.md"), "# initial\n");
+            RunGit(gitDir, "add", "README.md");
+            RunGit(gitDir, "commit", "-m", "initial commit");
+
+            var gitWs = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "GitWs", root = gitDir }));
+            var wsId = gitWs.GetProperty("id").GetString()!;
+
+            // Untracked file diff + status
+            File.WriteAllText(Path.Combine(gitDir, "notes.txt"), "line one\nline two\n");
+            var st1 = await ReadJsonAsync(await host.Client.GetAsync($"/api/git.status?workspaceId={wsId}"));
+            Assert.True(st1.GetProperty("isRepository").GetBoolean());
+            Assert.Equal(1, st1.GetProperty("untracked").GetArrayLength());
+
+            var untrackedDiff = await ReadJsonAsync(await host.Client.GetAsync($"/api/git.diff?workspaceId={wsId}&path=notes.txt&untracked=true"));
+            Assert.Contains("+line one", untrackedDiff.GetProperty("diff").GetString());
+
+            // Stage -> staged diff -> unstage -> stage all -> commit
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/git.stage", new { workspaceId = wsId, paths = new[] { "notes.txt" } })).StatusCode);
+            var stagedDiff = await ReadJsonAsync(await host.Client.GetAsync($"/api/git.diff?workspaceId={wsId}&path=notes.txt&staged=true"));
+            Assert.Contains("+line two", stagedDiff.GetProperty("diff").GetString());
+
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/git.unstage", new { workspaceId = wsId, paths = new[] { "notes.txt" } })).StatusCode);
+            var stAfterUnstage = await ReadJsonAsync(await host.Client.GetAsync($"/api/git.status?workspaceId={wsId}"));
+            Assert.Equal(0, stAfterUnstage.GetProperty("staged").GetArrayLength());
+
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/git.stage", new { workspaceId = wsId, all = true })).StatusCode);
+            var commit = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/git.commit", new { workspaceId = wsId, message = "add notes" }));
+            Assert.True(commit.GetProperty("ok").GetBoolean());
+            Assert.Equal(0, commit.GetProperty("status").GetProperty("total").GetInt32());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task Sessions_Snapshot_Trajectory_Model_Sandbox_Queue_Attachment_And_Delete()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("sess");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "SessWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+
+            // Empty POST still works (backwards compatible) AND explicit workspaceId works
+            var createdEmpty = await ReadJsonAsync(await host.Client.PostAsync("/api/session.create", content: null));
+            Assert.False(string.IsNullOrWhiteSpace(createdEmpty.GetProperty("id").GetString()));
+
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var sessionId = created.GetProperty("id").GetString()!;
+            Assert.Equal(wsId, created.GetProperty("workspaceId").GetString());
+
+            // Commands catalog & summaries
+            var commands = await ReadJsonAsync(await host.Client.GetAsync("/api/session.commands"));
+            Assert.Contains(commands.GetProperty("commands").EnumerateArray(), c => c.GetProperty("name").GetString() == "/compact");
+
+            var summaries = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.summaries?workspaceId={wsId}"));
+            Assert.Contains(summaries.GetProperty("sessions").EnumerateArray(), s => s.GetProperty("id").GetString() == sessionId);
+
+            // Sandbox + model + rename + slash command
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.setSandbox", new { sessionId, mode = "workspace-write" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.setModel", new { sessionId, provider = "openai", model = "gpt-5.4", reasoningEffort = "high" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.rename", new { sessionId, content = "Phase 0 Chat" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.command", new { sessionId, content = "/help" })).StatusCode);
+
+            // Inbox queue edit / steer / remove
+            var session = host.Harness.Sessions.Get(sessionId)!;
+            var agent = host.Facade.EnsureAgent(session);
+            var queuedMsg = new Message(Ids.NewMessageId(), "user", [new TextBlock("first queued")], MessageSource.User());
+            agent.Inbox.Insert(queuedMsg, InboxTarget.NextTurn);
+
+            var snap = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}&take=50"));
+            Assert.Equal("Phase 0 Chat", snap.GetProperty("title").GetString());
+            Assert.Equal("workspace-write", snap.GetProperty("sandboxMode").GetString());
+            Assert.Equal("openai", snap.GetProperty("route").GetProperty("provider").GetString());
+            Assert.Equal("gpt-5.4", snap.GetProperty("route").GetProperty("model").GetString());
+            Assert.Equal("high", snap.GetProperty("route").GetProperty("reasoningEffort").GetString());
+            Assert.Equal(1, snap.GetProperty("queue").GetProperty("nextTurn").GetArrayLength());
+
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.queue.edit", new { sessionId, messageId = queuedMsg.Id, content = "edited queued" })).StatusCode);
+            var editedId = agent.Inbox.NextTurn[0].Id;
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.queue.steer", new { sessionId, messageId = editedId })).StatusCode);
+            Assert.Empty(agent.Inbox.NextTurn);
+            Assert.Single(agent.Inbox.NextStep);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.queue.remove", new { sessionId, messageId = editedId })).StatusCode);
+            Assert.Empty(agent.Inbox.NextStep);
+
+            // Structured & raw trajectory + stats
+            var trajStruct = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.trajectory?id={sessionId}&mode=structured"));
+            Assert.Equal("structured", trajStruct.GetProperty("mode").GetString());
+            Assert.True(trajStruct.GetProperty("totalEvents").GetInt32() > 0);
+
+            var trajRaw = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.trajectory?id={sessionId}&mode=raw&page=0"));
+            Assert.Equal("raw", trajRaw.GetProperty("mode").GetString());
+            Assert.True(trajRaw.GetProperty("rows").GetArrayLength() > 0);
+
+            var stats = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.stats?id={sessionId}"));
+            Assert.Equal(sessionId, stats.GetProperty("id").GetString());
+
+            // Upload attachment and read back via /api/session.attachment
+            var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(sessionId), "sessionId");
+            form.Add(new ByteArrayContent(pngBytes), "file", "shot.png");
+            var uploaded = await ReadJsonAsync(await host.Client.PostAsync("/api/session.uploadFile", form));
+            var attId = uploaded.GetProperty("id").GetString()!;
+
+            var attRes = await host.Client.GetAsync($"/api/session.attachment?id={Uri.EscapeDataString(attId)}");
+            Assert.Equal(HttpStatusCode.OK, attRes.StatusCode);
+            Assert.Equal("nosniff", Assert.Single(attRes.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal(pngBytes, await attRes.Content.ReadAsByteArrayAsync());
+
+            // Clear todos + delete session
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.todos.clear", new { sessionId })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.delete", new { sessionId })).StatusCode);
+            var afterDelete = await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}");
+            Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task Settings_SaveProvider_MasksSecrets_PreservesKeyOnEdit_And_UpdatesPreferences()
+    {
+        await using var host = await StartHostAsync();
+        const string secretKey = "sk-super-secret-value-987654321";
+
+        // Save a custom gateway with a secret key
+        var saveRes = await host.Client.PostAsJsonAsync("/api/settings.provider.save", new
+        {
+            isCustom = true,
+            id = "my-gw",
+            baseUrl = "https://gw.example.com/v1",
+            apiType = "openai",
+            apiKey = secretKey,
+            models = new[] { new { id = "gw-fast", contextWindowTokens = (long?)128_000, maxOutputTokens = (int?)8192 } },
+            makeDefault = true,
+        });
+        Assert.Equal(HttpStatusCode.OK, saveRes.StatusCode);
+        var rawSettingsText = await saveRes.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(secretKey, rawSettingsText); // plaintext secret is never echoed back
+
+        using var doc = JsonDocument.Parse(rawSettingsText);
+        var root = doc.RootElement;
+        Assert.Equal("my-gw", root.GetProperty("activeProvider").GetString());
+        Assert.Equal("gw-fast", root.GetProperty("activeModel").GetString());
+        var gwRow = root.GetProperty("providers").EnumerateArray().Single(p => p.GetProperty("id").GetString() == "my-gw");
+        Assert.True(gwRow.GetProperty("hasSavedKey").GetBoolean());
+        Assert.Equal("saved", gwRow.GetProperty("keyStatus").GetString());
+        Assert.Contains("4321", gwRow.GetProperty("keyHint").GetString());
+
+        // Editing provider with apiKey omitted (null) preserves the saved key!
+        var editRes = await host.Client.PostAsJsonAsync("/api/settings.provider.save", new
+        {
+            isCustom = true,
+            originalName = "my-gw",
+            id = "my-gw",
+            baseUrl = "https://gw.example.com/v1",
+            apiType = "responses",
+            apiKey = (string?)null,
+            models = new[] { new { id = "gw-fast" }, new { id = "gw-smart" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, editRes.StatusCode);
+        Assert.Equal(secretKey, host.Harness.Settings.ApiKeyFor("my-gw"));
+
+        // PUT /api/settings updates answerStyle, tokenSaver, context, sandbox
+        var putRes = await host.Client.PutAsJsonAsync("/api/settings", new
+        {
+            answerStyle = "technical",
+            tokenSaver = new { toolOutput = true, minimalCode = true },
+            context = new { compactionThreshold = 0.8 },
+            sandbox = new { mode = "workspace-write" },
+        });
+        Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+        var updated = await ReadJsonAsync(putRes);
+        Assert.Equal("technical", updated.GetProperty("answers").GetProperty("answerStyle").GetString());
+        Assert.True(updated.GetProperty("tokenSaver").GetProperty("toolOutput").GetBoolean());
+        Assert.True(updated.GetProperty("tokenSaver").GetProperty("minimalCode").GetBoolean());
+        Assert.Equal(0.8, updated.GetProperty("context").GetProperty("compactionThreshold").GetDouble(), 2);
+        Assert.Equal("workspace-write", updated.GetProperty("sandbox").GetProperty("mode").GetString());
+
+        // Remove provider clears it
+        var removeRes = await host.Client.PostAsJsonAsync("/api/settings.provider.remove", new { id = "my-gw" });
+        Assert.Equal(HttpStatusCode.OK, removeRes.StatusCode);
+        var afterRemove = await ReadJsonAsync(removeRes);
+        Assert.Equal("", afterRemove.GetProperty("activeProvider").GetString());
+        Assert.DoesNotContain(afterRemove.GetProperty("providers").EnumerateArray(), p => p.GetProperty("id").GetString() == "my-gw");
+    }
+
+    [Fact]
+    public async Task RunCommands_Start_And_TerminalLifecycle()
+    {
+        File.WriteAllText(Path.Combine(Home, "settings.json"), """{"enableTerminals":true}""");
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("run");
+        try
+        {
+            File.WriteAllText(Path.Combine(wsDir, "package.json"), """{"name":"demo","scripts":{"hi":"echo hello-phase-0"}}""");
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "RunWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+
+            var cmds = await ReadJsonAsync(await host.Client.GetAsync($"/api/run.commands?workspaceId={wsId}"));
+            var hiCmd = cmds.GetProperty("commands").EnumerateArray().First(c => c.GetProperty("label").GetString() == "hi");
+            var cmdId = hiCmd.GetProperty("id").GetString()!;
+
+            var started = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/run.start", new { workspaceId = wsId, commandId = cmdId }));
+            var runId = started.GetProperty("id").GetString()!;
+
+            // Wait briefly for the short echo command to finish
+            string output = "";
+            for (var i = 0; i < 40; i++)
+            {
+                var current = await ReadJsonAsync(await host.Client.GetAsync($"/api/run.get?id={Uri.EscapeDataString(runId)}"));
+                output = current.GetProperty("output").GetString() ?? "";
+                if (!current.GetProperty("running").GetBoolean()) break;
+                await Task.Delay(100);
+            }
+            Assert.Contains("hello-phase-0", output);
+
+            var runList = await ReadJsonAsync(await host.Client.GetAsync($"/api/run.list?workspaceId={wsId}"));
+            Assert.Contains(runList.GetProperty("runs").EnumerateArray(), r => r.GetProperty("id").GetString() == runId);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+                var sessionId = created.GetProperty("id").GetString()!;
+
+                var status = await ReadJsonAsync(await host.Client.GetAsync($"/api/terminal.status?sessionId={sessionId}"));
+                Assert.True(status.GetProperty("supported").GetBoolean());
+
+                var opened = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/terminal.open", new { sessionId }));
+                var termId = opened.GetProperty("terminalId").GetString()!;
+                Assert.False(string.IsNullOrWhiteSpace(termId));
+
+                var sent = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/terminal.send", new { sessionId, terminalId = termId, text = "echo term-ok" }));
+                var termOut = sent.GetProperty("output").GetString() ?? "";
+                for (var i = 0; i < 20 && !termOut.Contains("term-ok", StringComparison.Ordinal); i++)
+                {
+                    await Task.Delay(100);
+                    var read = await ReadJsonAsync(await host.Client.GetAsync($"/api/terminal.read?sessionId={sessionId}&terminalId={Uri.EscapeDataString(termId)}"));
+                    termOut = read.GetProperty("output").GetString() ?? "";
+                }
+                Assert.Contains("term-ok", termOut);
+
+                Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/terminal.clear", new { sessionId, terminalId = termId })).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/terminal.close", new { sessionId, terminalId = termId })).StatusCode);
+            }
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task Interactions_PendingEndpoint_And_EnrichedWebSocketEvents()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("ask");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "AskWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var sessionId = created.GetProperty("id").GetString()!;
+
+            // Connect WebSocket with replay=false so we only receive live events
+            using var wsClient = new ClientWebSocket();
+            var wsUri = new Uri($"ws://127.0.0.1:{host.BaseUri.Port}/api/events?sessionId={Uri.EscapeDataString(sessionId)}&replay=false");
+            await wsClient.ConnectAsync(wsUri, CancellationToken.None);
+
+            var askTask = host.Harness.UserQuestions.AskAsync(
+                new AskRequest(
+                    [new AskQuestion("q1", "Approve this plan?", "Plan", [new AskOption("Approve"), new AskOption("Revise")])],
+                    new AskOrigin(sessionId),
+                    new AskDocument("Migration Plan", "# Phase 0\n## Endpoints\nExpose missing routes.")),
+                CancellationToken.None);
+
+            // Receive the enriched ui/question-requested WS frame
+            var requestedMsg = await ReceiveWsJsonAsync(wsClient);
+            Assert.Equal("ui/question-requested", requestedMsg.GetProperty("event").GetProperty("Type").GetString());
+            var reqData = requestedMsg.GetProperty("event").GetProperty("data");
+            var askId = reqData.GetProperty("id").GetString()!;
+            Assert.Equal("question", reqData.GetProperty("kind").GetString());
+            Assert.Equal("Migration Plan", reqData.GetProperty("document").GetProperty("title").GetString());
+
+            // Verify GET /api/interaction.pending returns full payload + ATX outline
+            var pending = await ReadJsonAsync(await host.Client.GetAsync($"/api/interaction.pending?sessionId={sessionId}"));
+            var item = Assert.Single(pending.GetProperty("interactions").EnumerateArray());
+            Assert.Equal(askId, item.GetProperty("id").GetString());
+            Assert.Equal(2, item.GetProperty("document").GetProperty("outline").GetArrayLength());
+
+            // Answer via HTTP and confirm both the AskAsync task and WS resolved event complete
+            var ansRes = await host.Client.PostAsJsonAsync("/api/interaction.answer", new { id = askId, answer = "q1=Approve" });
+            Assert.Equal(HttpStatusCode.OK, ansRes.StatusCode);
+
+            var answers = await askTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Approve", Assert.Single(answers).Text);
+
+            var resolvedMsg = await ReceiveWsJsonAsync(wsClient);
+            Assert.Equal("ui/question-resolved", resolvedMsg.GetProperty("event").GetProperty("Type").GetString());
+            Assert.Equal(askId, resolvedMsg.GetProperty("event").GetProperty("data").GetProperty("id").GetString());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task ReactSpa_Cutover_ServesStaticAssetsClientRoutesAndLegacyFallback()
+    {
+        // Point BLAZORLY_APP_DIST at a controlled fixture so this test is self-contained even without prior npm build.
+        var fakeDist = CreateTempWorkspace("spa");
+        Directory.CreateDirectory(Path.Combine(fakeDist, "assets"));
+        await File.WriteAllTextAsync(Path.Combine(fakeDist, "index.html"), "<!doctype html><div id=\"root\">spa-ok</div>");
+        await File.WriteAllTextAsync(Path.Combine(fakeDist, "assets", "app-abc123.js"), "console.log('ok');");
+
+        var prevDist = Environment.GetEnvironmentVariable("BLAZORLY_APP_DIST");
+        Environment.SetEnvironmentVariable("BLAZORLY_APP_DIST", fakeDist);
+        try
+        {
+            await using (var host = await StartHostAsync(legacyUi: false))
+            {
+                var info = await ReadJsonAsync(await host.Client.GetAsync("/api/system.info"));
+                Assert.Equal("react", info.GetProperty("uiMode").GetString());
+
+                // Root & client-side SPA routes return index.html with no-cache
+                foreach (var route in new[] { "/", "/session/demo-123", "/settings", "/code" })
+                {
+                    var res = await host.Client.GetAsync(route);
+                    Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+                    Assert.Equal("text/html", res.Content.Headers.ContentType?.MediaType);
+                    Assert.Contains("no-cache", res.Headers.CacheControl?.ToString() ?? "");
+                    var html = await res.Content.ReadAsStringAsync();
+                    Assert.Contains("spa-ok", html);
+                }
+
+                // Content-hashed asset gets immutable long-lived cache header
+                var jsRes = await host.Client.GetAsync("/assets/app-abc123.js");
+                Assert.Equal(HttpStatusCode.OK, jsRes.StatusCode);
+                Assert.Contains("immutable", jsRes.Headers.CacheControl?.ToString() ?? "");
+
+                // Missing asset returns real 404 (not SPA HTML)
+                var missingAsset = await host.Client.GetAsync("/assets/does-not-exist.js");
+                Assert.Equal(HttpStatusCode.NotFound, missingAsset.StatusCode);
+
+                // Unknown API routes (with and without dots) return JSON 404
+                foreach (var badApi in new[] { "/api/does-not-exist", "/api/session.nope" })
+                {
+                    var apiRes = await host.Client.GetAsync(badApi);
+                    Assert.Equal(HttpStatusCode.NotFound, apiRes.StatusCode);
+                    Assert.Equal("application/json", apiRes.Content.Headers.ContentType?.MediaType);
+                }
+            }
+
+            // --legacy-ui cleanly opts back into Blazor mode
+            await using (var legacyHost = await StartHostAsync(legacyUi: true))
+            {
+                var info = await ReadJsonAsync(await legacyHost.Client.GetAsync("/api/system.info"));
+                Assert.Equal("blazor", info.GetProperty("uiMode").GetString());
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BLAZORLY_APP_DIST", prevDist);
+            CleanupTempDirs();
+        }
+    }
+
+    private static async Task<JsonElement> ReceiveWsJsonAsync(ClientWebSocket ws)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var buffer = new byte[16 * 1024];
+        using var ms = new MemoryStream();
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await ws.ReceiveAsync(buffer, cts.Token);
+            ms.Write(buffer, 0, result.Count);
+        } while (!result.EndOfMessage);
+        using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(ms.ToArray()));
+        return doc.RootElement.Clone();
+    }
+
+    private void CleanupTempDirs()
+    {
+        foreach (var dir in _tempDirs)
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        _tempDirs.Clear();
+    }
+}

@@ -53,27 +53,30 @@ public class ConversationFoldTests
     }
 
     [Fact]
-    public void RawTrajectoryPage_BoundsLargeLogsAndReusesPreviews()
+    public void RawTrajectoryPage_BoundsLargeLogsDescendingAndReusesPreviews()
     {
         var session = new Session(new SessionHeader { Id = "raw-large", CreatedAt = 1, Cwd = "/tmp" });
         for (var i = 0; i < 10_000; i++)
             session.Append(SessionEventTypes.SessionTitle, new { title = new string('x', 200) });
         var page = new RawTrajectoryPage();
 
-        var rows = page.Read(session, 0);
-        var first = rows[0];
-        Assert.Equal(RawTrajectoryPage.PageSize, rows.Count);
-        Assert.Equal(161, first.Preview.Length);
-        Assert.Same(first, page.Read(session, 0)[0]);
+        // Page 0 is Latest: seq 9999 down to 9950.
+        var latest = page.Read(session, 0);
+        var newest = latest[0];
+        Assert.Equal(RawTrajectoryPage.PageSize, latest.Count);
+        Assert.Equal(Enumerable.Range(9_950, 50).Reverse(), latest.Select(row => row.Seq));
+        Assert.Equal(161, newest.Preview.Length);
+        Assert.Same(newest, page.Read(session, 0)[0]);
 
-        var last = page.Read(session, 199);
-        Assert.Equal(Enumerable.Range(9_950, 50), last.Select(row => row.Seq));
+        // Page 199 is Oldest: seq 49 down to 0.
+        var oldest = page.Read(session, 199);
+        Assert.Equal(Enumerable.Range(0, 50).Reverse(), oldest.Select(row => row.Seq));
         Assert.Empty(page.Read(session, 200));
-        Assert.Equal(0, page.Read(session, 0)[0].Seq);
+        Assert.Equal(9_999, page.Read(session, 0)[0].Seq);
     }
 
     [Fact]
-    public void RawTrajectoryPage_AppendsOnlyWithinCurrentPageAndResetsForSession()
+    public void RawTrajectoryPage_TracksLatestOnGrowthAndResetsForSession()
     {
         var session = new Session(new SessionHeader { Id = "raw-live", CreatedAt = 1, Cwd = "/tmp" });
         var page = new RawTrajectoryPage();
@@ -84,9 +87,12 @@ public class ConversationFoldTests
 
         for (var i = 0; i < 50; i++)
             session.Append(SessionEventTypes.SessionTitle, new { title = "next" });
-        Assert.Equal(50, page.Read(session, 0).Count);
-        Assert.Same(first, page.Read(session, 0)[0]);
-        Assert.Equal(50, Assert.Single(page.Read(session, 1)).Seq);
+        var latestPage = page.Read(session, 0);
+        Assert.Equal(50, latestPage.Count);
+        Assert.Equal(50, latestPage[0].Seq);
+        Assert.Equal(1, latestPage[^1].Seq);
+        Assert.Same(latestPage[0], page.Read(session, 0)[0]);
+        Assert.Equal(0, Assert.Single(page.Read(session, 1)).Seq);
 
         var other = new Session(new SessionHeader { Id = "raw-other", CreatedAt = 1, Cwd = "/tmp" });
         Assert.Empty(page.Read(other, 1));

@@ -24,55 +24,287 @@ public sealed record TrajectoryModel(IReadOnlyList<TrajectoryRow> Preamble, IRea
 public sealed class RawTrajectoryPage
 {
     public const int PageSize = 50;
+    private const int ScanBatchSize = 512;
+
     private Session? _session;
-    private int _start = -1;
+    private int _cachedTotal = -1;
+    private int _cachedStart = -1;
+    private int _cachedCount = -1;
+    private int _cachedPageIndex = -1;
+    private bool _cachedHideChunks;
     private readonly List<Row> _rows = [];
+    private readonly List<int> _nonChunkSeqs = [];
+    private int _nonChunkScanned;
 
     /// <summary><paramref name="Time"/> is Unix epoch ms; <paramref name="DeltaMs"/> is the gap since the
-    /// previous event in the log (null for the very first event).</summary>
-    public sealed record Row(int Seq, string Type, long Time, string Preview, long? DeltaMs = null, string? Summary = null)
+    /// chronologically previous event in the log (null for the very first event).</summary>
+    public sealed record Row(
+        int Seq,
+        string Type,
+        long Time,
+        string Preview,
+        long? DeltaMs = null,
+        string? Summary = null,
+        string? DisplayType = null)
     {
+        public string Label => DisplayType ?? EventLabel(Type);
         public string LocalTime => DateTimeOffset.FromUnixTimeMilliseconds(Time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff");
         public string Elapsed => DeltaMs is { } ms ? $"+{ms / 1000.0:F2}s" : "";
     }
 
-    public IReadOnlyList<Row> Read(Session session, int pageIndex)
+    /// <summary>Total events available under the current filter (used for pagination bounds).</summary>
+    public int TotalCount(Session session, bool hideStreamChunks = false)
+    {
+        if (!hideStreamChunks) return session.Seq;
+        EnsureSession(session);
+        ScanNonChunks(session);
+        return _nonChunkSeqs.Count;
+    }
+
+    /// <summary>
+    /// Reads one page in descending (newest-first) order: page 0 is always the latest events so
+    /// 10K-event sessions open directly on current activity.
+    /// </summary>
+    public IReadOnlyList<Row> Read(Session session, int pageIndex, bool hideStreamChunks = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
-        var start = checked(pageIndex * PageSize);
-        if (!ReferenceEquals(_session, session) || _start != start)
+        EnsureSession(session);
+        return hideStreamChunks
+            ? ReadFilteredDescending(session, pageIndex)
+            : ReadAllDescending(session, pageIndex);
+    }
+
+    private void EnsureSession(Session session)
+    {
+        if (ReferenceEquals(_session, session)) return;
+        _session = session;
+        _cachedTotal = -1;
+        _cachedStart = -1;
+        _cachedCount = -1;
+        _cachedPageIndex = -1;
+        _rows.Clear();
+        _nonChunkSeqs.Clear();
+        _nonChunkScanned = 0;
+    }
+
+    private IReadOnlyList<Row> ReadAllDescending(Session session, int pageIndex)
+    {
+        var total = session.Seq;
+        var endExclusive = total - checked(pageIndex * PageSize);
+        if (endExclusive <= 0)
         {
-            _session = session;
-            _start = start;
             _rows.Clear();
+            _cachedHideChunks = false;
+            _cachedStart = -1;
+            _cachedCount = 0;
+            _cachedPageIndex = pageIndex;
+            _cachedTotal = total;
+            return _rows;
         }
 
-        var count = Math.Min(PageSize - _rows.Count, Math.Max(0, session.Seq - start - _rows.Count));
-        if (count > 0)
+        var start = Math.Max(0, endExclusive - PageSize);
+        var count = endExclusive - start;
+        if (!_cachedHideChunks && _cachedStart == start && _cachedCount == count)
+            return _rows;
+
+        var prior = new Dictionary<int, Row>(_rows.Count);
+        foreach (var row in _rows) prior[row.Seq] = row;
+
+        long? previousTime = start > 0 ? session.ReadEvents(start - 1, 1).FirstOrDefault()?.Time : null;
+        var built = new List<Row>(count);
+        foreach (var e in session.ReadEvents(start, count))
         {
-            var first = start + _rows.Count;
-            long? previousTime = _rows.Count > 0
-                ? _rows[^1].Time
-                : first > 0 ? session.ReadEvents(first - 1, 1).FirstOrDefault()?.Time : null;
-            foreach (var e in session.ReadEvents(first, count))
+            if (prior.TryGetValue(e.Seq, out var existing))
             {
-                var raw = e.Data.GetRawText();
-                var preview = raw.Length > 160 ? raw[..160] + "…" : raw;
-                _rows.Add(new Row(e.Seq, e.Type, e.Time, preview, previousTime is { } prev ? Math.Max(0, e.Time - prev) : null, Describe(e.Type, e.Data)));
-                previousTime = e.Time;
+                built.Add(existing);
             }
+            else
+            {
+                built.Add(BuildRow(e, previousTime is { } prev ? Math.Max(0, e.Time - prev) : null));
+            }
+            previousTime = e.Time;
         }
+        built.Reverse();
+
+        _rows.Clear();
+        _rows.AddRange(built);
+        _cachedHideChunks = false;
+        _cachedStart = start;
+        _cachedCount = count;
+        _cachedPageIndex = pageIndex;
+        _cachedTotal = total;
         return _rows;
     }
 
-    /// <summary>Plain-English one-liner for event types whose raw JSON is hard to read; null keeps the raw preview.</summary>
+    private IReadOnlyList<Row> ReadFilteredDescending(Session session, int pageIndex)
+    {
+        ScanNonChunks(session);
+        var total = session.Seq;
+        var matchTotal = _nonChunkSeqs.Count;
+        var endExclusive = matchTotal - checked(pageIndex * PageSize);
+        if (endExclusive <= 0)
+        {
+            _rows.Clear();
+            _cachedHideChunks = true;
+            _cachedStart = -1;
+            _cachedCount = 0;
+            _cachedPageIndex = pageIndex;
+            _cachedTotal = total;
+            return _rows;
+        }
+
+        var startIdx = Math.Max(0, endExclusive - PageSize);
+        var count = endExclusive - startIdx;
+        if (_cachedHideChunks && _cachedStart == startIdx && _cachedCount == count && _cachedTotal == total)
+            return _rows;
+
+        var prior = new Dictionary<int, Row>(_rows.Count);
+        foreach (var row in _rows) prior[row.Seq] = row;
+
+        long? previousTime = startIdx > 0
+            ? session.ReadEvents(_nonChunkSeqs[startIdx - 1], 1).FirstOrDefault()?.Time
+            : null;
+        var built = new List<Row>(count);
+        for (var i = startIdx; i < endExclusive; i++)
+        {
+            var seq = _nonChunkSeqs[i];
+            var e = session.ReadEvents(seq, 1)[0];
+            var delta = previousTime is { } prev ? Math.Max(0, e.Time - prev) : (long?)null;
+            if (prior.TryGetValue(e.Seq, out var existing) && existing.DeltaMs == delta)
+            {
+                built.Add(existing);
+            }
+            else
+            {
+                built.Add(BuildRow(e, delta));
+            }
+            previousTime = e.Time;
+        }
+        built.Reverse();
+
+        _rows.Clear();
+        _rows.AddRange(built);
+        _cachedHideChunks = true;
+        _cachedStart = startIdx;
+        _cachedCount = count;
+        _cachedPageIndex = pageIndex;
+        _cachedTotal = total;
+        return _rows;
+    }
+
+    private void ScanNonChunks(Session session)
+    {
+        var total = session.Seq;
+        while (_nonChunkScanned < total)
+        {
+            var batch = session.ReadEvents(_nonChunkScanned, Math.Min(ScanBatchSize, total - _nonChunkScanned));
+            foreach (var e in batch)
+            {
+                if (e.Type != SessionEventTypes.AssistantChunk)
+                    _nonChunkSeqs.Add(e.Seq);
+            }
+            _nonChunkScanned += batch.Count;
+        }
+    }
+
+    private static Row BuildRow(SessionEvent e, long? deltaMs)
+    {
+        var raw = e.Data.GetRawText();
+        var preview = raw.Length > 160 ? raw[..160] + "…" : raw;
+        return new Row(
+            e.Seq,
+            e.Type,
+            e.Time,
+            preview,
+            deltaMs,
+            Describe(e.Type, e.Data),
+            ContextualLabel(e.Type, e.Data));
+    }
+
+    /// <summary>Human-friendly label for an internal event type; unknown types pass through verbatim.</summary>
+    public static string EventLabel(string type) => type switch
+    {
+        SessionEventTypes.TurnStart => "Turn started",
+        SessionEventTypes.TurnEnd => "Turn ended",
+        SessionEventTypes.StepStart => "Step started",
+        SessionEventTypes.StepEnd => "Step ended",
+        SessionEventTypes.UserMessage => "User message",
+        SessionEventTypes.AssistantChunk => "Model stream",
+        SessionEventTypes.AssistantMessage => "Assistant reply",
+        SessionEventTypes.ToolCall => "Tool call",
+        SessionEventTypes.ToolResult => "Tool result",
+        SessionEventTypes.TodoWrite => "Tasks updated",
+        SessionEventTypes.TodoClear => "Tasks cleared",
+        SessionEventTypes.RequestHeader => "Model settings",
+        SessionEventTypes.RequestContext => "Model selected",
+        SessionEventTypes.AgentInboxSpliced => "Message queue",
+        SessionEventTypes.SessionTitle => "Chat titled",
+        SessionEventTypes.SandboxMode => "Permission mode",
+        SessionEventTypes.CommandRun => "Command started",
+        SessionEventTypes.CommandDone => "Command finished",
+        SessionEventTypes.CompactionStart => "Compacting context",
+        SessionEventTypes.CompactionSummary => "Context summarized",
+        SessionEventTypes.CompactionEnd => "Context compacted",
+        SessionEventTypes.CompactionPrune => "Tool output trimmed",
+        SessionEventTypes.GoalChange => "Goal updated",
+        SessionEventTypes.PlanMode => "Plan mode",
+        SessionEventTypes.HookInvoked => "Hook started",
+        SessionEventTypes.HookResult => "Hook finished",
+        SessionEventTypes.LlmRetry => "Retry scheduled",
+        SessionEventTypes.LlmRetryStarted => "Retrying request",
+        SessionEventTypes.ScheduleChange => "Schedule updated",
+        SessionEventTypes.TeamMember => "Teammate status",
+        SessionEventTypes.TeamTask => "Team task",
+        SessionEventTypes.TeamMessageQueued => "Team message queued",
+        SessionEventTypes.TeamMessageDelivered => "Team message delivered",
+        SessionEventTypes.SubagentDescriptor => "Subagent setup",
+        SessionEventTypes.SubagentStatus => "Subagent status",
+        _ => type,
+    };
+
+    private static string? ContextualLabel(string type, JsonElement data)
+    {
+        if (type != SessionEventTypes.UserMessage) return null;
+        if (!data.TryGetProperty("source", out var source) || source.ValueKind != JsonValueKind.Object) return null;
+        var kind = StringProp(source, "kind");
+        if (kind == "tool") return "Trimmed tool result";
+        if (kind != "plugin") return null;
+        return StringProp(source, "plugin") switch
+        {
+            "system-prompt" => "Runtime context",
+            "compaction" => "Context summary",
+            "todo" => "Task reminder",
+            _ => "System message",
+        };
+    }
+
+    /// <summary>Plain-English one-liner for event payloads whose raw JSON is hard to read; null keeps the raw preview.</summary>
     public static string? Describe(string type, JsonElement data)
     {
         try
         {
             return type switch
             {
-                "agent/inbox/spliced" => DescribeInboxSplice(data),
+                SessionEventTypes.AgentInboxSpliced => DescribeInboxSplice(data),
+                SessionEventTypes.TurnStart => IntProp(data, "turn") is { } turn ? $"Turn {turn}" : null,
+                SessionEventTypes.TurnEnd => DescribeTurnEnd(data),
+                SessionEventTypes.StepStart or SessionEventTypes.StepEnd =>
+                    IntProp(data, "turn") is { } t && IntProp(data, "step") is { } s ? $"Turn {t}, step {s}" : null,
+                SessionEventTypes.UserMessage => DescribeUserMessage(data),
+                SessionEventTypes.AssistantChunk => DescribeAssistantChunk(data),
+                SessionEventTypes.AssistantMessage => DescribeAssistantMessage(data),
+                SessionEventTypes.ToolCall => DescribeToolCall(data),
+                SessionEventTypes.ToolResult => DescribeToolResult(data),
+                SessionEventTypes.RequestHeader => DescribeRequestHeader(data),
+                SessionEventTypes.RequestContext => DescribeModelRoute(StringProp(data, "provider"), StringProp(data, "model")),
+                SessionEventTypes.TodoWrite => DescribeTodoWrite(data),
+                SessionEventTypes.TodoClear => "Cleared task list",
+                SessionEventTypes.SessionTitle => StringProp(data, "title") is { Length: > 0 } title ? $"“{Truncate(title, 120)}”" : null,
+                SessionEventTypes.SandboxMode => StringProp(data, "mode") is { Length: > 0 } mode ? mode : null,
+                SessionEventTypes.PlanMode => data.TryGetProperty("active", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    ? (active.GetBoolean() ? "Plan mode enabled" : "Plan mode exited")
+                    : null,
+                SessionEventTypes.SubagentStatus => DescribeSubagentStatus(data),
                 _ => null,
             };
         }
@@ -80,6 +312,170 @@ public sealed class RawTrajectoryPage
         {
             return null;
         }
+    }
+
+    private static string? DescribeTurnEnd(JsonElement data)
+    {
+        if (IntProp(data, "turn") is not { } turn) return null;
+        if (!data.TryGetProperty("reason", out var reason) || reason.ValueKind != JsonValueKind.Object)
+            return $"Turn {turn}";
+        var kind = StringProp(reason, "kind") ?? "ended";
+        if (kind == "error" && StringProp(reason, "message") is { Length: > 0 } msg)
+            return $"Turn {turn} — error: {Truncate(msg, 110)}";
+        if (kind == "aborted" && StringProp(reason, "cause") is { Length: > 0 } cause)
+            return $"Turn {turn} — stopped ({cause})";
+        return $"Turn {turn} — {kind}";
+    }
+
+    private static string? DescribeUserMessage(JsonElement data)
+    {
+        if (data.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object)
+        {
+            var kind = StringProp(source, "kind");
+            if (kind == "plugin")
+            {
+                return StringProp(source, "plugin") switch
+                {
+                    "system-prompt" => "Updated runtime context snapshot",
+                    "compaction" => "Injected compacted conversation summary",
+                    "todo" => "Reminded agent to keep open tasks up to date",
+                    var name when name is { Length: > 0 } => $"System message from {name}",
+                    _ => "System message",
+                };
+            }
+            if (kind == "tool") return "Pruned oversized tool output to save context";
+        }
+        var text = ExtractContentText(data);
+        return text.Length > 0 ? $"“{Truncate(text, 120)}”" : null;
+    }
+
+    private static string? DescribeAssistantChunk(JsonElement data)
+    {
+        if (!data.TryGetProperty("chunk", out var chunk) || chunk.ValueKind != JsonValueKind.Object) return null;
+        var kind = StringProp(chunk, "type");
+        return kind switch
+        {
+            "reasoning-delta" => StringProp(chunk, "text") is { Length: > 0 } r ? $"Thinking: {Truncate(r, 110)}" : "Thinking",
+            "text-delta" => StringProp(chunk, "text") is { Length: > 0 } t ? $"Text: {Truncate(t, 110)}" : "Text",
+            "tool-call-delta" => StringProp(chunk, "argumentsDelta") is { Length: > 0 } a ? $"Tool args: {Truncate(a, 100)}" : "Tool args",
+            "block-start" => StringProp(chunk, "blockType") is { Length: > 0 } bt ? $"Started {bt}" : "Started block",
+            "block-end" => "Finished block",
+            "finish" => StringProp(chunk, "reason") is { Length: > 0 } reason ? $"Finished ({reason})" : "Finished",
+            _ => null,
+        };
+    }
+
+    private static string? DescribeAssistantMessage(JsonElement data)
+    {
+        if (!data.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) return null;
+        var text = ExtractContentText(msg);
+        if (text.Length > 0) return $"“{Truncate(text, 120)}”";
+        if (msg.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+        {
+            var calls = content.EnumerateArray().Count(b => StringProp(b, "type") == "tool-call");
+            if (calls > 0) return calls == 1 ? "Requested 1 tool call" : $"Requested {calls} tool calls";
+            var reasoning = content.EnumerateArray().Count(b => StringProp(b, "type") == "reasoning");
+            if (reasoning > 0) return "Reasoning only";
+        }
+        return null;
+    }
+
+    private static string? DescribeToolCall(JsonElement data)
+    {
+        var name = StringProp(data, "name");
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var args = StringProp(data, "arguments");
+        return args is { Length: > 0 } && args != "{}"
+            ? $"{name}: {Truncate(args, 110)}"
+            : name;
+    }
+
+    private static string? DescribeToolResult(JsonElement data)
+    {
+        var failed = data.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object;
+        if (!data.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object)
+            return failed ? "Tool error" : null;
+        if (msg.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var block in content.EnumerateArray())
+            {
+                if (block.TryGetProperty("content", out var inner) && inner.ValueKind == JsonValueKind.Array)
+                {
+                    var text = string.Concat(inner.EnumerateArray()
+                        .Where(b => b.TryGetProperty("text", out _))
+                        .Select(b => b.GetProperty("text").GetString())).ReplaceLineEndings(" ").Trim();
+                    if (text.Length > 0)
+                        return failed ? $"Error: {Truncate(text, 110)}" : Truncate(text, 120);
+                }
+            }
+        }
+        return failed ? "Tool error" : "(no output)";
+    }
+
+    private static string? DescribeRequestHeader(JsonElement data)
+    {
+        if (!data.TryGetProperty("header", out var header) || header.ValueKind != JsonValueKind.Object) return null;
+        var route = DescribeModelRoute(StringProp(header, "provider"), StringProp(header, "model"));
+        if (route is null) return null;
+        var reason = StringProp(data, "reason");
+        return reason is { Length: > 0 } ? $"{route} ({reason})" : route;
+    }
+
+    private static string? DescribeModelRoute(string? provider, string? model)
+        => provider is { Length: > 0 } && model is { Length: > 0 }
+            ? $"{provider} / {model}"
+            : model ?? provider;
+
+    private static string? DescribeTodoWrite(JsonElement data)
+    {
+        if (!data.TryGetProperty("todos", out var todos) || todos.ValueKind != JsonValueKind.Array) return null;
+        var total = 0;
+        var inProgress = 0;
+        var completed = 0;
+        foreach (var item in todos.EnumerateArray())
+        {
+            total++;
+            var status = StringProp(item, "status");
+            if (status == TodoItem.InProgress) inProgress++;
+            else if (status == TodoItem.Completed) completed++;
+        }
+        if (total == 0) return "Cleared task list";
+        return $"{total} {(total == 1 ? "task" : "tasks")} ({completed} completed, {inProgress} in progress)";
+    }
+
+    private static string? DescribeSubagentStatus(JsonElement data)
+    {
+        var label = StringProp(data, "description") ?? StringProp(data, "childSessionId");
+        var status = StringProp(data, "status");
+        if (label is null && status is null) return null;
+        var summary = StringProp(data, "summary");
+        var head = label is not null && status is not null ? $"{label}: {status}" : label ?? status!;
+        return summary is { Length: > 0 } ? $"{head} — {Truncate(summary, 90)}" : head;
+    }
+
+    private static string ExtractContentText(JsonElement message)
+    {
+        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+            return "";
+        return string.Concat(content.EnumerateArray()
+            .Where(b => StringProp(b, "type") == "text" && b.TryGetProperty("text", out _))
+            .Select(b => b.GetProperty("text").GetString())).ReplaceLineEndings(" ").Trim();
+    }
+
+    private static string? StringProp(JsonElement obj, string name)
+        => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString()
+            : null;
+
+    private static int? IntProp(JsonElement obj, string name)
+        => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n)
+            ? n
+            : null;
+
+    private static string Truncate(string text, int max)
+    {
+        var collapsed = text.ReplaceLineEndings(" ").Trim();
+        return collapsed.Length > max ? collapsed[..max] + "…" : collapsed;
     }
 
     private static string DescribeInboxSplice(JsonElement data)
@@ -249,12 +645,12 @@ public static class TrajectoryBuilder
         }
 
         return new TrajectoryModel(
-            preamble,
-            turns.Select(t => new TrajectoryTurnRow(
+            preamble.AsEnumerable().Reverse().ToList(),
+            turns.AsEnumerable().Reverse().Select(t => new TrajectoryTurnRow(
                 t.Turn,
                 t.Status,
                 t.DurationMs,
-                t.Steps.Select(s => new TrajectoryStepRow(t.Turn, s.Step, s.Rows)).ToList())).ToList());
+                t.Steps.AsEnumerable().Reverse().Select(s => new TrajectoryStepRow(t.Turn, s.Step, s.Rows)).ToList())).ToList());
     }
 
     private static TrajectoryRow? ChipOf(SessionEvent e) => e.Type switch
@@ -270,7 +666,8 @@ public static class TrajectoryBuilder
         SessionEventTypes.TodoWrite => new TrajectoryRow("chip", "tasks", "todos updated", $"{SessionEventRead.TodosOf(e).Count} entries"),
         SessionEventTypes.TodoClear => new TrajectoryRow("chip", "tasks", "todos cleared", null),
         SessionEventTypes.GoalChange => new TrajectoryRow("chip", "flag", "goal changed", null),
-        SessionEventTypes.PlanMode => new TrajectoryRow("chip", "plan", "plan mode", SafeDetail(e, "enabled")),
+        SessionEventTypes.PlanMode => new TrajectoryRow("chip", "plan", "plan mode",
+            SafeDetail(e, "active") is { } a ? (a == "true" ? "on" : "off") : SafeDetail(e, "enabled")),
         SessionEventTypes.ScheduleChange => new TrajectoryRow("chip", "clock", "schedule changed", null),
         _ => null,
     };

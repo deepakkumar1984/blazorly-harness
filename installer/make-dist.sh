@@ -9,6 +9,17 @@ VERSION="${BLAZORLY_VERSION:-0.0.0-dev}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${BLAZORLY_DIST_DIR:-$ROOT/dist}"
 RIDS="${BLAZORLY_RIDS:-linux-arm64 linux-x64 win-x64 win-arm64 osx-x64 osx-arm64}"
+APP_DIR="$ROOT/src/Blazorly.Harness.App"
+
+# Build the React + Tailwind + shadcn/ui SPA once before the multi-RID publish loop.
+if [ "${BLAZORLY_SKIP_FRONTEND_BUILD:-0}" != "1" ] || [ ! -f "$APP_DIR/dist/index.html" ]; then
+  echo "==> building React UI ($APP_DIR)"
+  (cd "$APP_DIR" && npm ci --no-audit --no-fund && npm run build)
+fi
+if [ ! -f "$APP_DIR/dist/index.html" ]; then
+  echo "error: React UI build did not emit $APP_DIR/dist/index.html" >&2
+  exit 1
+fi
 
 mkdir -p "$OUT"
 for rid in $RIDS; do
@@ -43,6 +54,12 @@ for rid in $RIDS; do
   rm -rf "$stage/wwwroot"
   mv "$stage/.webassets/wwwroot" "$stage/wwwroot"
   rm -rf "$stage/.webassets"
+
+  # Stage the fresh React SPA into wwwroot/app (default UI served by UiHost; legacy Blazor stays in wwwroot for --legacy-ui).
+  rm -rf "$stage/wwwroot/app"
+  mkdir -p "$stage/wwwroot/app"
+  cp -R "$APP_DIR/dist/." "$stage/wwwroot/app/"
+  test -f "$stage/wwwroot/app/index.html"
 
   echo "$VERSION" > "$stage/VERSION"
 

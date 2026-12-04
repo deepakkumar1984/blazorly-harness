@@ -38,7 +38,7 @@ export function chromeFor(platform) {
   }
   return {
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0f0d16', symbolColor: '#c9c6d4', height: STRIP_HEIGHT },
+    titleBarOverlay: { color: '#0c0e13', symbolColor: '#eef1f6', height: STRIP_HEIGHT },
   };
 }
 
@@ -56,7 +56,7 @@ export function createMainWindow({ preloadPath, iconPath, logger, allowedOrigin 
     minWidth: 880,
     minHeight: 560,
     show: false,
-    backgroundColor: '#0f0d16',
+    backgroundColor: '#0c0e13',
     title: 'Blazorly Harness',
     icon: iconPath,
     ...chromeFor(process.platform),

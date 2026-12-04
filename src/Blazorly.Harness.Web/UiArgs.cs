@@ -6,7 +6,7 @@ namespace Blazorly.Harness.Web;
 /// and future flags never block boot.</summary>
 public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, bool WantsVersion = false,
     bool PortExplicit = false, string Host = UiArgs.DefaultHost, bool HostExplicit = false,
-    string? Token = null)
+    string? Token = null, bool LegacyUi = false)
 {
     public const int DefaultPort = 5080;
     public const string DefaultHost = "localhost";
@@ -31,6 +31,7 @@ public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, 
         var host = DefaultHost;
         var hostExplicit = false;
         string? token = null;
+        var legacyUi = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -74,9 +75,12 @@ public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, 
                 case "--version" or "-v":
                     wantsVersion = true;
                     break;
+                case "--legacy-ui":
+                    legacyUi = true;
+                    break;
             }
         }
-        return new UiArgs(port, noOpen, wantsVersion, portExplicit, host, hostExplicit, token);
+        return new UiArgs(port, noOpen, wantsVersion, portExplicit, host, hostExplicit, token, legacyUi);
     }
 
     /// <summary>Pinned tokens must survive a query string: no whitespace or separators.</summary>

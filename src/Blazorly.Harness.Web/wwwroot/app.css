@@ -2665,6 +2665,7 @@ button.chip:hover:not(:disabled) { border-color: var(--accent); color: var(--tex
     background: var(--bg);
 }
 .event-table td { padding: 3px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.event-table td.event-type { font-size: 0.75rem; font-weight: 500; color: var(--text); white-space: nowrap; }
 .mono { font-family: var(--mono); font-size: 0.71875rem; color: var(--text-dim); }
 .event-table td.preview { color: var(--text-dim); max-width: 620px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

@@ -307,7 +307,16 @@
     {
         <div class="transcript trajectory">
             <div class="trajectory-head">
-                <button type="button" class="ghost" @onclick='() => _rawTrajectory = !_rawTrajectory'>
+                @if (_rawTrajectory)
+                {
+                    <button type="button" class="ghost @(_hideStreamChunks ? "dock-toggle on" : "")"
+                            aria-pressed="@(_hideStreamChunks ? "true" : "false")"
+                            title="Hide individual streaming token chunks to focus on turns, messages, and tool calls"
+                            @onclick="ToggleHideStreamChunks">
+                        @(_hideStreamChunks ? "Showing key events" : "Hide stream chunks")
+                    </button>
+                }
+                <button type="button" class="ghost" @onclick="ToggleRawTrajectory">
                     @if (_rawTrajectory)
                     {
                         <Icon Name="chevron-left" Size="12" />
@@ -315,22 +324,23 @@
                     }
                     else
                     {
-                        <span>Raw events</span>
+                        <span>Event log</span>
                         <Icon Name="chevron-right" Size="12" />
                     }
                 </button>
             </div>
             @if (_rawTrajectory)
             {
-                var total = _session.Seq;
+                var total = _rawEvents.TotalCount(_session, _hideStreamChunks);
                 var lastPage = Math.Max(0, (total - 1) / RawTrajectoryPage.PageSize);
-                var rows = _rawEvents.Read(_session, _rawPageIndex);
-                <nav class="trajectory-head" aria-label="Raw event pages">
-                    <button class="ghost" disabled="@(_rawPageIndex == 0)" @onclick="() => _rawPageIndex = 0">First</button>
-                    <button class="ghost" disabled="@(_rawPageIndex == 0)" @onclick="() => _rawPageIndex--">Previous</button>
-                    <span role="status">Page @(_rawPageIndex + 1) of @(lastPage + 1) · @total.ToString("N0") events · @RawTrajectoryPage.PageSize per page</span>
-                    <button class="ghost" disabled="@(_rawPageIndex >= lastPage)" @onclick="() => _rawPageIndex++">Next</button>
-                    <button class="ghost" disabled="@(_rawPageIndex >= lastPage)" @onclick="() => _rawPageIndex = lastPage">Latest</button>
+                var pageIndex = Math.Clamp(_rawPageIndex, 0, lastPage);
+                var rows = _rawEvents.Read(_session, pageIndex, _hideStreamChunks);
+                <nav class="trajectory-head" aria-label="Event pages">
+                    <button type="button" class="ghost" disabled="@(pageIndex == 0)" @onclick="() => _rawPageIndex = 0">Latest</button>
+                    <button type="button" class="ghost" disabled="@(pageIndex == 0)" @onclick="() => _rawPageIndex = Math.Max(0, pageIndex - 1)">Newer</button>
+                    <span role="status">Page @(pageIndex + 1) of @(lastPage + 1) · @total.ToString("N0") @(_hideStreamChunks ? "key events" : "events") · newest first</span>
+                    <button type="button" class="ghost" disabled="@(pageIndex >= lastPage)" @onclick="() => _rawPageIndex = Math.Min(lastPage, pageIndex + 1)">Older</button>
+                    <button type="button" class="ghost" disabled="@(pageIndex >= lastPage)" @onclick="() => _rawPageIndex = lastPage">Oldest</button>
                 </nav>
                 @if (total == 0)
                 {
@@ -339,13 +349,13 @@
                 else
                 {
                     <table class="event-table">
-                        <thead><tr><th>seq</th><th>type</th><th>time (local)</th><th>since prev</th><th>data</th></tr></thead>
+                        <thead><tr><th>#</th><th>event</th><th>time (local)</th><th>since prev</th><th>details</th></tr></thead>
                         <tbody>
                             @foreach (var row in rows)
                             {
                                 <tr @key="row.Seq">
                                     <td class="mono">@row.Seq</td>
-                                    <td class="mono">@row.Type</td>
+                                    <td class="event-type" title="@row.Type">@row.Label</td>
                                     <td class="mono">@row.LocalTime</td>
                                     <td class="mono">@row.Elapsed</td>
                                     <td class="mono preview" title="@row.Preview">@(row.Summary ?? row.Preview)</td>
@@ -358,22 +368,13 @@
             else
             {
                 var timeline = TrajectoryBuilder.Build(_session.Events);
-                @if (timeline.Preamble.Count > 0)
-                {
-                    <div class="tl-preamble">
-                        @foreach (var row in timeline.Preamble)
-                        {
-                            <TrajectoryRowView Row="row" />
-                        }
-                    </div>
-                }
-                @if (timeline.Turns.Count == 0)
+                @if (timeline.Turns.Count == 0 && timeline.Preamble.Count == 0)
                 {
                     <div class="empty">no turns yet — run a prompt to populate the timeline</div>
                 }
                 @foreach (var turn in timeline.Turns)
                 {
-                    <div class="tl-turn">
+                    <div class="tl-turn" @key="turn.Turn">
                         <div class="tl-turn-head">
                             <span class="tl-turn-title">turn @turn.Turn</span>
                             <span class="tl-turn-status @turn.Status.Split(' ')[0]">@turn.Status</span>
@@ -382,7 +383,7 @@
                         <div class="tl-steps">
                             @foreach (var step in turn.Steps)
                             {
-                                <div class="tl-step">
+                                <div class="tl-step" @key="step.Step">
                                     @if (turn.Steps.Count > 1 || step.Step > 1)
                                     {
                                         <div class="tl-step-head">step @step.Step</div>
@@ -394,6 +395,15 @@
                                 </div>
                             }
                         </div>
+                    </div>
+                }
+                @if (timeline.Preamble.Count > 0)
+                {
+                    <div class="tl-preamble">
+                        @foreach (var row in timeline.Preamble)
+                        {
+                            <TrajectoryRowView Row="row" />
+                        }
                     </div>
                 }
             }
@@ -1076,6 +1086,7 @@
     /// instead of looking delivered. Cleared by the next live interaction, a send, or a reload.</summary>
     private string? _expiredInteractionNote;
     private bool _rawTrajectory;
+    private bool _hideStreamChunks;
     private int _rawPageIndex;
     private RawTrajectoryPage _rawEvents = new();
     private bool _statsOpen;
@@ -1314,6 +1325,7 @@
         _editingTitle = false;
         _editingQueue = null;
         _rawTrajectory = false;
+        _hideStreamChunks = false;
         _rawPageIndex = 0;
         _rawEvents = new RawTrajectoryPage();
         _pendingApproval = null;
@@ -1974,6 +1986,18 @@
             _dirty = true;
         }
         return Task.CompletedTask;
+    }
+
+    private void ToggleRawTrajectory()
+    {
+        _rawTrajectory = !_rawTrajectory;
+        if (_rawTrajectory) _rawPageIndex = 0;
+    }
+
+    private void ToggleHideStreamChunks()
+    {
+        _hideStreamChunks = !_hideStreamChunks;
+        _rawPageIndex = 0;
     }
 
     private void ClearTodos()

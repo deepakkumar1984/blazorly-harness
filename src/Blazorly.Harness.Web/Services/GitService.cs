@@ -14,6 +14,9 @@ public sealed record GitStatus(string Branch, int Ahead, int Behind,
     public int Total => Staged.Count + Unstaged.Count + Untracked.Count;
 }
 
+/// <summary>Bounded unified diff for a single working-tree or staged file.</summary>
+public sealed record GitDiffResult(string Path, string Diff, bool Binary, bool Truncated, bool Staged, bool Untracked);
+
 public sealed class GitNotRepositoryException(string root)
     : InvalidOperationException($"'{root}' is not inside a git working tree.");
 
@@ -49,12 +52,69 @@ public static partial class GitService
         if (result.ExitCode != 0) throw new InvalidOperationException(FirstLines(result.Error, "git add failed."));
     }
 
+    public static void StageAll(string root)
+    {
+        var result = Run(root, ["add", "-A"]);
+        if (result.ExitCode != 0) throw new InvalidOperationException(FirstLines(result.Error, "git add failed."));
+    }
+
     public static void Unstage(string root, IEnumerable<string> paths)
     {
         var args = new List<string> { "reset", "-q", "HEAD", "--" };
         args.AddRange(paths);
         var result = Run(root, args);
         if (result.ExitCode != 0) throw new InvalidOperationException(FirstLines(result.Error, "git reset failed."));
+    }
+
+    public static void UnstageAll(string root)
+    {
+        var result = Run(root, ["reset", "-q", "HEAD"]);
+        if (result.ExitCode != 0) throw new InvalidOperationException(FirstLines(result.Error, "git reset failed."));
+    }
+
+    /// <summary>Returns a bounded unified diff for one path (staged, unstaged, or untracked).</summary>
+    public static GitDiffResult Diff(string root, string path, bool staged = false, bool untracked = false)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("Choose a file path to diff.");
+        // Validates that the path stays inside the workspace and does not cross symlinks/junctions.
+        WorkspaceFiles.Resolve(root, path);
+
+        if (untracked)
+        {
+            var doc = WorkspaceFiles.Read(root, path);
+            if (doc.Binary) return new GitDiffResult(doc.RelativePath, "", Binary: true, Truncated: false, Staged: false, Untracked: true);
+            if (doc.TooLarge) return new GitDiffResult(doc.RelativePath, "", Binary: false, Truncated: true, Staged: false, Untracked: true);
+            var lines = doc.Text.Replace("\r\n", "\n").Split('\n');
+            if (lines.Length > 0 && lines[^1].Length == 0) lines = lines[..^1];
+            var sb = new StringBuilder();
+            sb.Append("diff --git a/").Append(doc.RelativePath).Append(" b/").AppendLine(doc.RelativePath);
+            sb.AppendLine("new file mode 100644");
+            sb.AppendLine("--- /dev/null");
+            sb.Append("+++ b/").AppendLine(doc.RelativePath);
+            if (lines.Length > 0)
+            {
+                sb.Append("@@ -0,0 +1,").Append(lines.Length).AppendLine(" @@");
+                foreach (var line in lines) sb.Append('+').AppendLine(line);
+            }
+            return new GitDiffResult(doc.RelativePath, sb.ToString(), Binary: false, Truncated: false, Staged: false, Untracked: true);
+        }
+
+        IReadOnlyList<string> args = staged
+            ? ["-c", "core.quotepath=off", "diff", "--cached", "--no-color", "--", path]
+            : ["-c", "core.quotepath=off", "diff", "--no-color", "--", path];
+        var result = Run(root, args);
+        if (result.ExitCode != 0)
+        {
+            if (result.Error.Contains("not a git repository", StringComparison.OrdinalIgnoreCase))
+                throw new GitNotRepositoryException(root);
+            throw new InvalidOperationException(FirstLines(result.Error, "git diff failed."));
+        }
+        var output = result.Output;
+        var binary = output.Contains("Binary files ", StringComparison.Ordinal)
+            || output.Contains("GIT binary patch", StringComparison.Ordinal);
+        var truncated = output.Length > WorkspaceFiles.MaxBytes;
+        if (truncated) output = output[..WorkspaceFiles.MaxBytes];
+        return new GitDiffResult(path, output, binary, truncated, staged, Untracked: false);
     }
 
     public static string Commit(string root, string message)

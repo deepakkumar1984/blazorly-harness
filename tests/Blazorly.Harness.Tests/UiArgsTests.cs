@@ -92,6 +92,8 @@ public class UiArgsTests
         Assert.True(UiArgs.Parse(["-v"]).WantsVersion);
         Assert.True(UiArgs.Parse(["serve", "--no-open", "--port", "1234"]).NoOpen);
         Assert.False(UiArgs.Parse(["serve"]).NoOpen);
+        Assert.True(UiArgs.Parse(["--legacy-ui"]).LegacyUi);
+        Assert.False(UiArgs.Parse([]).LegacyUi);
     }
 
     [Fact]

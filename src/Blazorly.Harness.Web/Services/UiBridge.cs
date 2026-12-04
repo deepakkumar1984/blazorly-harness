@@ -112,6 +112,12 @@ public sealed class UiInteractions
         });
     }
 
+    private static readonly System.Text.Json.JsonSerializerOptions EventJson = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private PendingInteraction Park(string sessionId, string kind, string? toolName, string? reason, IReadOnlyList<AskQuestion>? questions, AskDocument? document = null)
     {
         var id = $"ask_{Interlocked.Increment(ref _counter)}";
@@ -121,7 +127,22 @@ public sealed class UiInteractions
             document);
         _pending[id] = interaction;
         _ = _broker.PublishAsync(new UiEventBroker.Frame(sessionId,
-            new SessionEvent { Type = $"ui/{kind}-requested", Seq = -1, Time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Data = System.Text.Json.JsonSerializer.SerializeToElement(new { id }) }));
+            new SessionEvent
+            {
+                Type = $"ui/{kind}-requested",
+                Seq = -1,
+                Time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Data = System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    id,
+                    sessionId,
+                    kind,
+                    toolName,
+                    reason,
+                    questions,
+                    document,
+                }, EventJson),
+            }));
         return interaction;
     }
 
@@ -152,6 +173,11 @@ public sealed class UiInteractions
                 Type = $"ui/{interaction.Kind}-resolved",
                 Seq = -1,
                 Time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Data = System.Text.Json.JsonSerializer.SerializeToElement(new { interaction.Id }),
+                Data = System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    id = interaction.Id,
+                    sessionId = interaction.SessionId,
+                    kind = interaction.Kind,
+                }, EventJson),
             }));
 }

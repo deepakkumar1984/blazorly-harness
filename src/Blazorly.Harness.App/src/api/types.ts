@@ -1,0 +1,625 @@
+export type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string; signature?: string | null }
+  | { type: 'image'; attachmentId: string; mimeType: string }
+  | { type: 'tool-call'; id: string; name: string; arguments: string }
+  | { type: 'tool-result'; toolCallId: string; content: ContentBlock[]; isError?: boolean | null };
+
+export interface MessageSource {
+  kind: string;
+  provider?: string | null;
+  model?: string | null;
+  plugin?: string | null;
+  callId?: string | null;
+  form?: string | null;
+  fold?: string | null;
+  foldCount?: number | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: string;
+  content: ContentBlock[];
+  source: MessageSource;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+}
+
+export interface FileDiff {
+  path: string;
+  oldText?: string | null;
+  newText: string;
+}
+
+export interface ToolCallView {
+  card: 'generic' | 'terminal' | 'diff' | string;
+  kind: string;
+  title: string;
+  description?: string | null;
+  path?: string | null;
+  line?: number | null;
+  diff?: FileDiff | null;
+}
+
+export type TurnEndReason =
+  | { kind: 'completed' }
+  | { kind: 'aborted'; cause: string }
+  | { kind: 'blocked' }
+  | { kind: 'error'; message: string; code: string }
+  | { kind: 'max-tokens' }
+  | { kind: 'interrupted' };
+
+export interface ConversationNode {
+  key: string;
+  kind: 'user' | 'assistant' | 'tool' | 'turn-ok' | 'turn-end' | 'command' | string;
+  message?: ChatMessage | null;
+  source?: string;
+  turn?: number;
+  step?: number;
+  blocks?: ContentBlock[] | null;
+  stepStatus?: 'streaming' | 'thinking' | 'settled' | 'interrupted' | string;
+  usage?: TokenUsage | null;
+  toolName?: string | null;
+  callId?: string | null;
+  argsJson?: string | null;
+  toolStatus?: 'running' | 'done' | 'error' | string;
+  resultText?: string | null;
+  callView?: ToolCallView | null;
+  isError?: boolean;
+  startedAt?: number | null;
+  reason?: TurnEndReason | null;
+  durationMs?: number | null;
+  commandName?: string | null;
+  commandArgs?: string | null;
+  commandText?: string | null;
+  commandOk?: boolean;
+}
+
+export interface TodoItem {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed' | string;
+}
+
+export interface DelegationView {
+  childSessionId: string;
+  description?: string | null;
+  status: 'running' | 'finished' | 'error' | 'aborted' | string;
+  summary?: string | null;
+  startedAt: number;
+  startedSeq: number;
+  isInProgress: boolean;
+}
+
+export interface ContextMeterReading {
+  pressureTokens: number;
+  systemTokens: number;
+  toolsTokens: number;
+  messageTokens: number;
+  providerPressureTokens?: number | null;
+  contextWindowTokens?: number | null;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
+  occupancyPercent: number;
+}
+
+export interface AskOption {
+  label: string;
+  description?: string | null;
+}
+
+export interface AskQuestion {
+  id: string;
+  question: string;
+  header?: string | null;
+  options?: AskOption[] | null;
+  multiSelect: boolean;
+}
+
+export interface OutlineItem {
+  level: number;
+  text: string;
+}
+
+export interface AskDocumentDto {
+  title: string;
+  markdown: string;
+  preview: string;
+  outline: OutlineItem[];
+}
+
+export interface PendingInteraction {
+  id: string;
+  sessionId: string;
+  kind: 'approval' | 'question' | string;
+  toolName?: string | null;
+  reason?: string | null;
+  questions?: AskQuestion[] | null;
+  document?: AskDocumentDto | null;
+}
+
+export interface QueueItem {
+  id: string;
+  text: string;
+  source: string;
+  fold?: string | null;
+  foldCount?: number | null;
+  editable: boolean;
+}
+
+export interface SessionRoute {
+  provider: string;
+  model: string;
+  modelName: string;
+  reasoningEffort?: string | null;
+  defaultReasoningEffort?: string | null;
+  supportedEfforts: string[];
+  maxTokens: number;
+  hasModelRoute: boolean;
+}
+
+export interface SessionStats {
+  turns: number;
+  completed: number;
+  errored: number;
+  cancelled: number;
+  conversationMs: number;
+  events: number;
+  compactions: number;
+  retries: number;
+  tools: { name: string; count: number }[];
+}
+
+export interface SessionSnapshot {
+  id: string;
+  title: string;
+  createdAt: number;
+  cwd?: string | null;
+  parentSession?: string | null;
+  workspaceId: string;
+  workspaceName: string;
+  archived: boolean;
+  status: string;
+  running: boolean;
+  lastSeq: number;
+  totalNodes: number;
+  hiddenCount: number;
+  hasMoreNodes: boolean;
+  nodes: ConversationNode[];
+  todos: TodoItem[];
+  delegations: DelegationView[];
+  planMode?: string | null;
+  sandboxMode?: string | null;
+  effectiveSandboxMode: string;
+  sandboxDegraded: boolean;
+  confinementSupported: boolean;
+  context?: ContextMeterReading | null;
+  activeGoal?: { objective: string; roundsStarted: number; maxRounds: number } | null;
+  route: SessionRoute;
+  queue: {
+    nextTurn: QueueItem[];
+    nextStep: QueueItem[];
+  };
+  pendingInteractions: PendingInteraction[];
+  canFork: boolean;
+  latestTurnEndSeq?: number | null;
+  stats: SessionStats;
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  cwd?: string | null;
+  workspaceId: string;
+  workspaceName?: string | null;
+  parentSession?: string | null;
+  running: boolean;
+  status: string;
+  archived: boolean;
+  eventCount: number;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  root: string;
+  order: number;
+  systemPrompt?: string | null;
+  enabledTools?: string[] | null;
+}
+
+export interface WorkspaceListResponse {
+  defaultWorkspaceId?: string | null;
+  workspaces: Workspace[];
+}
+
+export interface WorkspaceDeletePreview {
+  workspace: { id: string; name: string; root: string };
+  sessionCount: number;
+  childSessionCount: number;
+  totalSessions: number;
+}
+
+export interface DirectoryEntry {
+  name: string;
+  fullPath: string;
+  isDirectory: boolean;
+  empty: boolean;
+}
+
+export interface HostBrowseResponse {
+  path: string;
+  parent?: string | null;
+  entries: DirectoryEntry[];
+}
+
+export interface SlashCommand {
+  name: string;
+  args: string;
+  description: string;
+}
+
+export interface FileCandidate {
+  path: string;
+  isDir: boolean;
+  size: number;
+}
+
+export interface SearchHit {
+  sessionId: string;
+  title: string;
+  kind: string;
+  snippet: string;
+}
+
+export interface UploadedFile {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  kind: 'image' | 'text' | 'document' | string;
+  textIncluded: boolean;
+}
+
+export interface ToolOption {
+  name: string;
+  description: string;
+  groupId: string;
+  groupLabel: string;
+  groupHint: string;
+  groupOrder: number;
+}
+
+export interface ToolGroupDto {
+  id: string;
+  label: string;
+  hint: string;
+  order: number;
+  tools: { name: string; description: string }[];
+}
+
+export interface ToolsListResponse {
+  tools: ToolOption[];
+  groups: ToolGroupDto[];
+  defaultEnabledTools?: string[] | null;
+  defaultSystemInstructions: string;
+}
+
+export interface ModelInfoDto {
+  id: string;
+  name: string;
+  provider?: string;
+  contextWindowTokens?: number | null;
+  maxOutputTokens?: number | null;
+  reasoningEfforts: string[];
+  defaultReasoningEffort?: string | null;
+}
+
+export interface ProviderSummaryDto {
+  id: string;
+  displayName: string;
+  isCustom: boolean;
+  isActive: boolean;
+  apiType: string;
+  apiTypeLabel: string;
+  baseUrl: string;
+  defaultBaseUrl?: string | null;
+  apiKeyEnv?: string | null;
+  hasSavedKey: boolean;
+  keyHint: string;
+  keyStatus: string;
+  keyClass: string;
+  keyOptional: boolean;
+  models: ModelInfoDto[];
+}
+
+export interface CatalogProviderDto {
+  id: string;
+  name: string;
+  category: string;
+  local: boolean;
+  defaultBaseUrl: string;
+  apiKeyEnv?: string | null;
+  requiresApiKey: boolean;
+}
+
+export interface SettingsSnapshot {
+  settingsFilePath: string;
+  settingsLoadError?: string | null;
+  activeProvider: string;
+  activeModel: string;
+  activeModels: ModelInfoDto[];
+  providers: ProviderSummaryDto[];
+  catalog: {
+    categories: string[];
+    providers: CatalogProviderDto[];
+  };
+  answers: {
+    answerStyle: string;
+    tersePaused: boolean;
+  };
+  tokenSaver: {
+    toolOutput: boolean;
+    terseOutput: boolean;
+    minimalCode: boolean;
+    headroom: boolean;
+    headroomUrl: string;
+    compressionStats: { callsCompressed: number; estimatedTokensSaved: number };
+  };
+  context: {
+    persistence: string;
+    contextWindowTokens: number;
+    maxOutputTokens: number;
+    compactionThreshold: number;
+    compactionPrunerChars: number;
+    spillThresholdChars: number;
+    firstByteTimeoutSeconds: number;
+    telemetryEnabled: boolean;
+  };
+  capabilities: {
+    defaultEnabledTools?: string[] | null;
+    toggles: Record<string, boolean | number>;
+    webSearchBackend: string;
+    hasTavilyApiKey: boolean;
+    tavilyKeyHint: string;
+    tavilyApiKeyEnv: string;
+    hasBraveApiKey: boolean;
+    braveKeyHint: string;
+    braveApiKeyEnv: string;
+    disabledPlugins: string[];
+    pluginDirs: string[];
+    appliedPlugins: string[];
+  };
+  sandbox: {
+    mode: string;
+    failClosedWhenUnsupported: boolean;
+    confinementSupported: boolean;
+    enableE2b: boolean;
+    hasE2bApiKey: boolean;
+    e2bKeyHint: string;
+    e2bApiKeyEnv: string;
+    e2bTemplate: string;
+    e2bBaseUrl: string;
+  };
+}
+
+export interface SystemInfo {
+  version: string;
+  displayVersion: string;
+  isInstalled: boolean;
+  platform: 'darwin' | 'win32' | 'linux' | string;
+  homeDirectory: string;
+  dataDirectory: string;
+  settingsFilePath: string;
+  settingsLoadError?: string | null;
+  confinementSupported: boolean;
+  terminalSupported: boolean;
+  hasConfiguredProviders: boolean;
+}
+
+export interface UpdateStatus {
+  state: string;
+  currentVersion: string;
+  displayVersion: string;
+  isInstalled: boolean;
+  latestVersion?: string | null;
+  message?: string | null;
+  checkedAt?: number | null;
+  updateLog: string;
+  updateBlockedReason?: string | null;
+  restartBlockedReason?: string | null;
+}
+
+export interface DocsPreviewResponse {
+  root: string;
+  files: { path: string; chars: number; exists: boolean; changed: boolean }[];
+  stale: { doc: string; line: number; reference: string }[];
+}
+
+export interface DocsGenerateResponse {
+  root: string;
+  model: string;
+  written: string[];
+  unchanged: string[];
+  unresolved: { doc: string; line: number; reference: string }[];
+}
+
+// ---- Phase 2: Workspace Files, Git, Trajectory, Run, Terminal ----
+
+export interface WorkspaceFileEntry {
+  name: string;
+  relativePath: string;
+  isDirectory: boolean;
+}
+
+export interface WorkspaceFileListResponse {
+  root: string;
+  path: string;
+  entries: WorkspaceFileEntry[];
+}
+
+export interface WorkspaceFileDocument {
+  relativePath: string;
+  text: string;
+  binary: boolean;
+  tooLarge: boolean;
+  bytes: number;
+  version: string;
+  utf8Bom: boolean;
+  maxBytes: number;
+}
+
+export interface WorkspaceFileStat {
+  exists: boolean;
+  relativePath: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+  bytes?: number;
+  version?: string;
+  utf8Bom?: boolean;
+}
+
+export interface GitChange {
+  path: string;
+  display: string;
+}
+
+export interface GitStatusResponse {
+  isRepository: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  total: number;
+  staged: GitChange[];
+  unstaged: GitChange[];
+  untracked: GitChange[];
+}
+
+export interface GitDiffResponse {
+  path: string;
+  diff: string;
+  binary: boolean;
+  truncated: boolean;
+  staged: boolean;
+  untracked: boolean;
+}
+
+export interface TrajectoryRow {
+  kind: string;
+  glyph: string;
+  label: string;
+  detail?: string | null;
+  status?: string | null;
+  durationMs?: number | null;
+  argsJson?: string | null;
+  resultText?: string | null;
+  meta?: string | null;
+}
+
+export interface TrajectoryStepRow {
+  turn: number;
+  step: number;
+  rows: TrajectoryRow[];
+}
+
+export interface TrajectoryTurnRow {
+  turn: number;
+  status: string;
+  durationMs: number;
+  steps: TrajectoryStepRow[];
+}
+
+export interface StructuredTrajectoryResponse {
+  id: string;
+  mode: 'structured';
+  totalEvents: number;
+  preamble: TrajectoryRow[];
+  turns: TrajectoryTurnRow[];
+}
+
+export interface RawTrajectoryRow {
+  seq: number;
+  type: string;
+  time: number;
+  preview: string;
+  deltaMs?: number | null;
+  summary?: string | null;
+  localTime: string;
+  elapsed: string;
+}
+
+export interface RawTrajectoryResponse {
+  id: string;
+  mode: 'raw';
+  page: number;
+  pageSize: number;
+  totalEvents: number;
+  totalPages: number;
+  rows: RawTrajectoryRow[];
+}
+
+export interface ProjectCommand {
+  id: string;
+  label: string;
+  detail: string;
+  group: string;
+  commandLine: string;
+  workingDirectory: string;
+}
+
+export interface RunSnapshot {
+  id: string;
+  label: string;
+  commandLine: string;
+  workingDirectory: string;
+  running: boolean;
+  exitCode?: number | null;
+  output: string;
+  startedAt: string;
+  processId: number;
+  stopRequested: boolean;
+}
+
+export interface TerminalStatusResponse {
+  supported: boolean;
+  enabled: boolean;
+  terminalId?: string | null;
+  running: boolean;
+}
+
+export interface TerminalSnapshot {
+  terminalId?: string | null;
+  running: boolean;
+  output: string;
+}
+
+export interface HeadroomCheckResponse {
+  reachable: boolean;
+  detail: string;
+  url: string;
+}
+
+export interface TelemetryDay {
+  date: string;
+  turns: number;
+  assistantMessages?: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  toolCalls: Record<string, number>;
+}
+
+export interface TelemetrySnapshot {
+  generatedAt: number;
+  enabled: boolean;
+  days: TelemetryDay[];
+}
+

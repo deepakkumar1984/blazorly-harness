@@ -1,0 +1,207 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, MessageSquarePlus, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
+import { api, ApiError } from '@/api/client';
+import { Composer } from '@/components/chat/Composer';
+import { InteractionPanel } from '@/components/chat/InteractionPanel';
+import { MessageList } from '@/components/chat/MessageList';
+import { QueueBar } from '@/components/chat/QueueBar';
+import { SessionHeader } from '@/components/chat/SessionHeader';
+import { SessionRightRail } from '@/components/chat/SessionRightRail';
+import { BottomDock } from '@/components/dock/BottomDock';
+import { CodeWorkspace } from '@/components/editor/CodeWorkspace';
+import type { AppShellContext } from '@/components/layout/AppShell';
+import { TrajectoryView } from '@/components/trajectory/TrajectoryView';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useWorkspaceStore } from '@/stores/workspace';
+
+export function SessionPage() {
+  const { sessionId = '' } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { createNewChat } = useOutletContext<AppShellContext>();
+
+  const sessionView = useWorkspaceStore((s) => s.sessionView);
+  const rightRailOpen = useWorkspaceStore((s) => s.rightRailOpen);
+  const dockOpen = useWorkspaceStore((s) => s.dockOpen);
+  const setDockOpen = useWorkspaceStore((s) => s.setDockOpen);
+  const openDockTab = useWorkspaceStore((s) => s.openDockTab);
+  const openChatTab = useWorkspaceStore((s) => s.openChatTab);
+  const setActiveWorkspaceId = useWorkspaceStore((s) => s.setActiveWorkspaceId);
+
+  const [take, setTake] = useState(200);
+
+  useEffect(() => {
+    setTake(200);
+  }, [sessionId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === '`') {
+        e.preventDefault();
+        if (useWorkspaceStore.getState().dockOpen) {
+          setDockOpen(false);
+        } else {
+          openDockTab('terminal');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setDockOpen, openDockTab]);
+
+  const {
+    data: snapshot,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['session', sessionId, take],
+    queryFn: () => api.getSessionSnapshot(sessionId, take),
+    enabled: sessionId.length > 0,
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+    refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+  });
+
+  useEffect(() => {
+    if (!snapshot) return;
+    openChatTab(snapshot.id, snapshot.title, snapshot.workspaceId);
+    if (snapshot.workspaceId) setActiveWorkspaceId(snapshot.workspaceId);
+    document.title = `${snapshot.title} · Blazorly Harness`;
+  }, [snapshot?.id, snapshot?.title, snapshot?.workspaceId, openChatTab, setActiveWorkspaceId]);
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['session', sessionId] });
+    void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+  };
+
+  const handleStop = async () => {
+    try {
+      await api.cancelSession(sessionId);
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not stop active turn');
+    }
+  };
+
+  const handleForkAt = async (seq: number) => {
+    try {
+      const child = await api.forkSession(sessionId, seq);
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+      toast.success('Forked chat from turn');
+      navigate(`/session/${child.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Fork failed');
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-1 flex-col">
+        <div className="flex h-12 items-center justify-between border-b border-border px-4">
+          <Skeleton className="h-5 w-48" />
+          <div className="flex gap-2">
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-7 w-20" />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-[76ch] flex-1 space-y-4 p-6">
+          <Skeleton className="ml-auto h-12 w-2/3 rounded-2xl" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-10 w-3/4" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !snapshot) {
+    const isNotFound = error instanceof ApiError && error.status === 404;
+    return (
+      <div className="flex flex-1 items-center justify-center p-6">
+        <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
+          <AlertCircle className="mx-auto h-7 w-7 text-muted-foreground" />
+          <div className="space-y-1">
+            <h1 className="text-base font-semibold text-foreground">
+              {isNotFound ? 'Session not found' : 'Could not load session'}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {isNotFound
+                ? `Session ${sessionId} no longer exists on this machine.`
+                : error instanceof Error
+                  ? error.message
+                  : 'An unexpected error occurred.'}
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2">
+            {!isNotFound && (
+              <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </Button>
+            )}
+            <Button size="sm" onClick={() => void createNewChat()}>
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              New chat
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <SessionHeader snapshot={snapshot} onRefresh={refresh} />
+
+      {sessionView === 'chat' ? (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <MessageList
+              nodes={snapshot.nodes}
+              hiddenCount={snapshot.hiddenCount}
+              running={snapshot.running}
+              workspaceName={snapshot.workspaceName}
+              onLoadEarlier={() => setTake((t) => t + 150)}
+              onForkAt={snapshot.running ? undefined : (seq) => void handleForkAt(seq)}
+            />
+
+            <InteractionPanel interactions={snapshot.pendingInteractions} onAnswered={refresh} />
+
+            <QueueBar
+              sessionId={snapshot.id}
+              nextTurn={snapshot.queue.nextTurn}
+              nextStep={snapshot.queue.nextStep}
+              onMutated={refresh}
+            />
+
+            <Composer
+              sessionId={snapshot.id}
+              running={snapshot.running}
+              hasModelRoute={snapshot.route.hasModelRoute}
+              onSent={refresh}
+              onStop={() => void handleStop()}
+            />
+          </div>
+
+          {rightRailOpen && (
+            <SessionRightRail
+              sessionId={snapshot.id}
+              todos={snapshot.todos}
+              delegations={snapshot.delegations}
+              onMutated={refresh}
+            />
+          )}
+        </div>
+      ) : sessionView === 'trajectory' ? (
+        <TrajectoryView sessionId={snapshot.id} running={snapshot.running} />
+      ) : (
+        <CodeWorkspace />
+      )}
+
+      {dockOpen && <BottomDock sessionId={snapshot.id} workspaceId={snapshot.workspaceId} />}
+    </div>
+  );
+}

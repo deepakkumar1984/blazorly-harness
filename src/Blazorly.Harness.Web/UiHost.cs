@@ -1,16 +1,14 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Reflection;
-using Microsoft.Extensions.FileProviders;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using Blazorly.Harness.Core.Instructions;
 using Blazorly.Harness.Core.Sessions;
-using Blazorly.Harness.Kernel;
-using Blazorly.Harness.Llm;
+using Blazorly.Harness.Web.Api;
 using Blazorly.Harness.Web.Components;
 using Blazorly.Harness.Web.Services;
+using Microsoft.Extensions.FileProviders;
 
 namespace Blazorly.Harness.Web;
 
@@ -30,452 +28,8 @@ public static class UiHost
             return 0;
         }
 
-        var builder = WebApplication.CreateBuilder(args);
-
-        // Published binaries have no launchSettings.json: bind :5080 explicitly unless
-        // the environment (ASPNETCORE_URLS / --urls) already chose something. An explicit
-        // --port/-p or --host/-h always wins — `dotnet run` injects ASPNETCORE_URLS from
-        // launchSettings, which would otherwise silently bury the flags.
-        if (uiArgs.PortExplicit || uiArgs.HostExplicit
-            || (Environment.GetEnvironmentVariable("ASPNETCORE_URLS") is not { Length: > 0 }
-                && args.All(a => !a.StartsWith("--urls", StringComparison.Ordinal))))
-        {
-            builder.WebHost.UseUrls(uiArgs.ListenUrl);
-        }
-
-        // The packaged product talks to humans on stdout, not through ASP.NET's info
-        // chatter (DataProtection keys, hosting lifetime). Dev runs keep full logs.
-        // Hosting errors are handled locally (see the bind-failure catch below).
-        if (Assembly.GetEntryAssembly()?.GetName().Name != "Blazorly.Harness.Web")
-        {
-            builder.Logging.SetMinimumLevel(LogLevel.Warning);
-            builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.Critical);
-        }
-
-        builder.Services.AddRazorComponents()
-        .AddInteractiveServerComponents()
-        .AddHubOptions(options => options.MaximumReceiveMessageSize = WorkspaceFiles.MaxBytes * 6 + 16 * 1024);
-    builder.Services.AddHttpClient();
-
-    builder.Services.AddSingleton<HarnessBootstrapper>();
-    builder.Services.AddSingleton<UiEventBroker>();
-    builder.Services.AddSingleton<UiInteractions>();
-    builder.Services.AddSingleton<SessionFacade>();
-    builder.Services.AddSingleton(sp =>
-    {
-        var harness = sp.GetRequiredService<HarnessBootstrapper>();
-        return new ConversationAssembler(harness.Tools, harness.Meter);
-    });
-    builder.Services.AddSingleton<MarkdownService>();
-    builder.Services.AddSingleton<RunSupervisor>();
-    builder.Services.AddSingleton<UpdateService>();
-    builder.Services.AddSingleton<AppRestartService>();
-    builder.Services.AddSingleton<WorkspaceDeletionService>();
-    builder.Services.AddScoped<WorkspaceUiState>();
-
-    var app = builder.Build();
-
-    // Boot the harness composition before serving anything.
-    var bootstrapper = app.Services.GetRequiredService<HarnessBootstrapper>();
-    await bootstrapper.StartAsync(default);
-    var broker = app.Services.GetRequiredService<UiEventBroker>();
-    var interactions = app.Services.GetRequiredService<UiInteractions>();
-    interactions.Mount(bootstrapper);
-
-    if (!app.Environment.IsDevelopment())
-    {
-        app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    }
-    app.UseStatusCodePagesWithReExecute("/not-found");app.UseWebSockets();
-    app.UseAntiforgery();
-
-    // Token gate ahead of static files, the API, and Blazor: loopback passes, the
-    // network must show the boot token once (then the cookie carries refreshes).
-    var gate = new UiAccessGate(uiArgs.Token);
-    app.Use(async (context, next) =>
-    {
-        if (!gate.IsAuthorized(context))
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            context.Response.ContentType = "text/html; charset=utf-8";
-            await context.Response.WriteAsync(UiAccessGate.LockedPage);
-            return;
-        }
-        if (context.Request.Query.ContainsKey(UiAccessGate.QueryParameter)) gate.IssueCookie(context);
-        await next();
-    });
-
-        // Static assets: when the Web project is the host (dev / its own publish) the
-        // optimized manifest pipeline applies. The packaged launcher (entry = blazorly)
-        // can't remap the manifest's build-time paths — it serves wwwroot plainly from
-        // beside the binary (ContentRoot tracks the CWD, the archive layout does not).
-        if (Assembly.GetEntryAssembly()?.GetName().Name == "Blazorly.Harness.Web")
-            app.MapStaticAssets();
-        else
-            app.UseStaticFiles(new StaticFileOptions
-            {
-                FileProvider = new PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "wwwroot")),
-                // No fingerprint on this path: let the browser cache revalidate so
-                // upgraded binaries ship their new app.js instead of a stale copy.
-                OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
-            });
-
-    // ---- REST surface (mirrors dsh's apiproxy session domain) ----
-
-    app.MapGet("/api/session.list", async (SessionFacade facade) =>
-        JsonSerializer.Serialize(new
-        {
-            sessions = (await facade.ListPersistedAsync()).Select(h => new { h.Id, h.CreatedAt, h.Cwd, h.ParentSession }).ToList(),
-        }));
-
-    app.MapPost("/api/session.create", (SessionFacade facade) =>
-    {
-        try
-        {
-            var session = facade.CreateSession();
-            return Results.Json(new { session.Id });
-        }
-        catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
-    });
-
-    app.MapPost("/api/session.prompt", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<PromptRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId) || string.IsNullOrWhiteSpace(body.Content))
-            return Results.BadRequest(new { error = "sessionId and content are required" });
-        await facade.PromptAsync(body.SessionId, body.Content, string.IsNullOrWhiteSpace(body.Mode) ? "queue" : body.Mode, body.AttachmentIds);
-        await facade.FlushAsync(body.SessionId);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapPost("/api/session.cancel", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<PromptRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        facade.Cancel(body.SessionId);
-        await facade.FlushAsync(body.SessionId);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapGet("/api/session.history", async (string id, SessionFacade facade) =>
-    {
-        var session = await facade.OpenSessionAsync(id);
-        return Results.Json(new
-        {
-            id = session.Id,
-            seq = session.Seq,
-            events = session.Events.Select(e => new
-            {
-                e.Type,
-                e.Seq,
-                e.Time,
-                data = e.Data,
-            }),
-        });
-    });
-
-    app.MapGet("/api/session.projection", async (string sessionId, string name, HarnessBootstrapper harness) =>
-    {
-        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(name))
-            return Results.BadRequest(new { error = "sessionId and name are required" });
-        try
-        {
-            var (value, throughEvents) = await harness.Projections.ProjectAsync(sessionId, name);
-            return Results.Json(new { sessionId, name, throughEvents, value });
-        }
-        catch (HarnessException ex) when (ex.Code is "SESSION_NOT_FOUND" or "UNKNOWN_PROJECTION")
-        {
-            return Results.NotFound(new { error = ex.Message });
-        }
-    });
-
-    app.MapGet("/api/session.export", async (string id, SessionFacade facade) =>
-    {
-        if (string.IsNullOrWhiteSpace(id)) return Results.BadRequest(new { error = "id is required" });
-        try
-        {
-            var session = await facade.OpenSessionAsync(id);
-            var zip = SessionExport.BuildZip(session.Header, session.Events);
-            return Results.File(zip, "application/zip", $"{session.Id}.zip");
-        }
-        catch (HarnessException ex) when (ex.Code is "SESSION_NOT_FOUND" or "NO_PERSISTENCE")
-        {
-            return Results.NotFound(new { error = ex.Message });
-        }
-    });
-
-    app.MapPost("/api/session.fork", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<ForkRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        var child = facade.Fork(body.SessionId, body.AtSeq);
-        await facade.FlushAsync(child.Id);
-        return Results.Json(new { id = child.Id });
-    });
-
-    app.MapPost("/api/session.docs-preview", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<DocsRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        var preview = facade.PreviewSessionDocs(body.SessionId, Math.Clamp(body.Depth ?? DocsInitService.DefaultDepth, 0, 5));
-        return Results.Json(new
-        {
-            root = preview.Root,
-            files = preview.Files.Select(f => new { path = f.RelativePath, chars = f.Content.Length, exists = f.Exists, changed = f.Changed }),
-            stale = preview.StaleReferences.Select(s => new { doc = s.DocPath, line = s.Line, reference = s.Reference }),
-        });
-    });
-
-    app.MapPost("/api/session.docs-apply", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<DocsRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        var result = facade.ApplySessionDocs(body.SessionId, Math.Clamp(body.Depth ?? DocsInitService.DefaultDepth, 0, 5), body.Force ?? false);
-        return Results.Json(new
-        {
-            root = result.Root,
-            written = result.Written,
-            unchanged = result.Unchanged,
-            stale = result.StaleReferences.Select(s => new { doc = s.DocPath, line = s.Line, reference = s.Reference }),
-        });
-    });
-
-    app.MapPost("/api/interaction.answer", async (HttpContext http, UiInteractions ui) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<AnswerRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Id)) return Results.BadRequest();
-        var ok = ui.TryAnswer(body.Id, body.Answer ?? "");
-        return Results.Json(new { ok });
-    });
-
-    // ---- workspace + host surface ----
-
-    app.MapGet("/api/workspace.list", (SessionFacade facade) => Results.Json(new
-    {
-        workspaces = facade.Workspaces().Select(w => new { w.Id, w.Name, w.Root, w.Order, w.SystemPrompt, w.EnabledTools }),
-    }));
-
-    app.MapPost("/api/workspace.add", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<WorkspaceRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Root)) return Results.BadRequest(new { error = "root is required" });
-        try
-        {
-            var workspace = facade.AddWorkspace(body.Name ?? "", body.Root);
-            return Results.Json(new { workspace.Id, workspace.Name, workspace.Root });
-        }
-        catch (Exception ex)
-        {
-            return Results.BadRequest(new { error = ex.Message });
-        }
-    });
-
-    app.MapPost("/api/workspace.remove", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<WorkspaceRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Id)) return Results.BadRequest();
-        facade.RemoveWorkspace(body.Id);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapPost("/api/workspace.delete", async (HttpContext http, WorkspaceDeletionService deletion) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<WorkspaceRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Id) || string.IsNullOrWhiteSpace(body.Root))
-            return Results.BadRequest(new { error = "The workspace id and confirmed folder path are required." });
-        try
-        {
-            await deletion.DeleteAsync(body.Id, body.Root);
-            return Results.Json(new { ok = true });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or TimeoutException or System.ComponentModel.Win32Exception)
-        {
-            return Results.BadRequest(new { error = ex.Message });
-        }
-    });
-
-    app.MapGet("/api/host.browse", (string? path) =>
-    {
-        try
-        {
-            var entries = DirectoryBrowser.List(path ?? "/");
-            return Results.Json(new
-            {
-                path = Path.GetFullPath(string.IsNullOrWhiteSpace(path) ? "/" : path),
-                parent = Directory.GetParent(Path.GetFullPath(string.IsNullOrWhiteSpace(path) ? "/" : path))?.FullName,
-                entries,
-            });
-        }
-        catch (Exception ex)
-        {
-            return Results.BadRequest(new { error = ex.Message });
-        }
-    });
-
-    app.MapPost("/api/session.rename", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<PromptRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        facade.RenameSession(body.SessionId, body.Content ?? "");
-        await facade.FlushAsync(body.SessionId);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapPost("/api/session.archive", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<ArchiveRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest();
-        facade.Archive(body.SessionId, body.Archived);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapPost("/api/session.command", async (HttpContext http, SessionFacade facade) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<PromptRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.SessionId) || string.IsNullOrWhiteSpace(body.Content))
-            return Results.BadRequest(new { error = "sessionId and content are required" });
-        var outcome = facade.TryCommand(body.SessionId, body.Content);
-        if (outcome is null) return Results.BadRequest(new { error = "not a command" });
-        await facade.FlushAsync(body.SessionId);
-        return Results.Json(new { outcome.Name, outcome.Ok, outcome.Text });
-    });
-
-    app.MapGet("/api/session.search", (string q, SessionFacade facade) =>
-        Results.Json(new { hits = facade.Search(q).Select(h => new { h.SessionId, h.Title, h.Kind, h.Snippet }) }));
-
-    app.MapGet("/api/session.files", (string sessionId, string? q, SessionFacade facade) =>
-    {
-        if (string.IsNullOrWhiteSpace(sessionId)) return Results.BadRequest(new { error = "sessionId is required" });
-        var files = facade.FileCandidates(sessionId, q);
-        return Results.Json(new { files = files.Select(f => new { f.Path, isDir = f.IsDir, f.Size }) });
-    });
-
-    app.MapPost("/api/session.uploadFile", async (HttpContext http, SessionFacade facade) =>
-    {
-        var form = await http.Request.ReadFormAsync();
-        var sessionId = form["sessionId"].FirstOrDefault();
-        var file = form.Files.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(sessionId) || file is null)
-            return Results.BadRequest(new { error = "sessionId and one file are required" });
-        const long maxBytes = 32 * 1024 * 1024;
-        if (file.Length > maxBytes)
-            return Results.BadRequest(new { error = $"file exceeds {maxBytes / (1024 * 1024)} MB cap" });
-        var mime = file.ContentType;
-        if (string.IsNullOrWhiteSpace(mime))
-            mime = ImageMimeHelper.Of(file.FileName);
-        using var ms = new System.IO.MemoryStream();
-        await file.CopyToAsync(ms);
-        var result = await facade.UploadFileAsync(sessionId, ms.ToArray(), mime, file.FileName);
-        return Results.Json(new
-        {
-            result.Id,
-            result.FileName,
-            result.MimeType,
-            result.Kind,
-            textIncluded = result.TextContent is { Length: > 0 },
-        });
-    }).DisableAntiforgery();
-
-    // ---- credentials + jobs surface ----
-
-    app.MapGet("/api/telemetry", (HarnessBootstrapper harness) => Results.Json(
-        harness.Telemetry is { } telemetry ? telemetry.Snapshot() : new { generatedAt = 0L, enabled = false, days = Array.Empty<object>() }));
-
-    app.MapGet("/api/llm.providers", (HarnessBootstrapper harness) => Results.Json(new
-    {
-        providers = harness.Llm.ListProviders().Select(p => new { id = p, models = harness.Llm.ListModels(p) }),
-        catalog = ProviderCatalog.Providers,
-    }));
-
-    app.MapPost("/api/llm.discover", async (HttpContext http, HarnessBootstrapper harness) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<DiscoverRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Provider)) return Results.BadRequest(new { error = "provider is required" });
-
-        // Same path the Settings UI uses: fetch GET /models, persist the list, rebuild the route.
-        var knownRoute = body.Provider == harness.Settings.Provider
-            || harness.Settings.CustomProviders.Any(c => c.Name == body.Provider);
-        if (!knownRoute) return Results.BadRequest(new { error = "unknown provider route" });
-
-        var (ids, error) = await harness.DiscoverModelsAsync(body.Provider, body.BaseUrl, body.ApiKey);
-        if (error is not null) return Results.BadRequest(new { error });
-        return Results.Json(new { provider = body.Provider, models = harness.RuntimeModels(body.Provider) });
-    });
-
-    app.MapGet("/api/credentials.describe", (HarnessBootstrapper harness) => Results.Json(new
-    {
-        names = harness.Credentials.Describe().Select(c => new { c.Name, c.Source }),
-    }));
-
-    app.MapPost("/api/credentials.set", async (HttpContext http, HarnessBootstrapper harness) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<CredentialRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Name)) return Results.BadRequest();
-        await harness.Credentials.SetAsync(body.Name, body.Value ?? "");
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapPost("/api/credentials.unset", async (HttpContext http, HarnessBootstrapper harness) =>
-    {
-        var body = await http.Request.ReadFromJsonAsync<CredentialRequest>();
-        if (body is null || string.IsNullOrWhiteSpace(body.Name)) return Results.BadRequest();
-        await harness.Credentials.UnsetAsync(body.Name);
-        return Results.Json(new { ok = true });
-    });
-
-    app.MapGet("/api/jobs.list", (HarnessBootstrapper harness) => Results.Json(new
-    {
-        jobs = harness.Jobs.List().Select(j => new { j.Id, j.Kind, j.Description, j.Status, j.ExitCode, StartedAt = j.StartedAt.ToUnixTimeMilliseconds() }),
-    }));
-
-    app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade) =>
-    {
-        if (!http.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "websocket required" });
-        var sessionId = http.Request.Query["sessionId"].ToString();
-        using var socket = await http.WebSockets.AcceptWebSocketAsync();
-        if (!string.IsNullOrEmpty(sessionId))
-        {
-            // Opening a session over the API keeps it live for event replay.
-            try { await facade.OpenSessionAsync(sessionId); } catch { /* unknown session streams anyway */ }
-        }
-        var queue = Channel.CreateUnbounded<UiEventBroker.Frame>();
-        using var subscription = brokerRef.Subscribe(frame =>
-        {
-            if (string.IsNullOrEmpty(sessionId) || frame.SessionId == sessionId) queue.Writer.TryWrite(frame);
-            return Task.CompletedTask;
-        });
-        try
-        {
-            if (!string.IsNullOrEmpty(sessionId))
-            {
-                var session = facade.Harness.Sessions.Get(sessionId);
-                if (session is not null)
-                {
-                    foreach (var e in session.Events)
-                    {
-                        await SendEvent(socket, sessionId, e);
-                    }
-                }
-            }
-            while (socket.State == WebSocketState.Open)
-            {
-                var frame = await queue.Reader.ReadAsync(http.RequestAborted);
-                await SendEvent(socket, frame.SessionId, frame.Event);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // client disconnected
-        }
-        catch (WebSocketException)
-        {
-            // client disconnected
-        }
-        return Results.Empty;
-    });
-
-    app.MapRazorComponents<App>()
-        .AddInteractiveServerRenderMode();
+        var gate = new UiAccessGate(uiArgs.Token);
+        var app = await BuildAppAsync(args, uiArgs, gate);
 
         var url = $"{uiArgs.OpenUrl}?token={Uri.EscapeDataString(gate.Token)}";
         Console.WriteLine($"blazorly {UiVersion.Text} — UI at {url} (Ctrl+C to stop)");
@@ -515,6 +69,262 @@ public static class UiHost
         return 0;
     }
 
+    internal static async Task<WebApplication> BuildAppAsync(string[] args, UiArgs uiArgs, UiAccessGate gate)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+
+        // Published binaries have no launchSettings.json: bind :5080 explicitly unless
+        // the environment (ASPNETCORE_URLS / --urls) already chose something. An explicit
+        // --port/-p or --host/-h always wins — `dotnet run` injects ASPNETCORE_URLS from
+        // launchSettings, which would otherwise silently bury the flags.
+        if (uiArgs.PortExplicit || uiArgs.HostExplicit
+            || (Environment.GetEnvironmentVariable("ASPNETCORE_URLS") is not { Length: > 0 }
+                && args.All(a => !a.StartsWith("--urls", StringComparison.Ordinal))))
+        {
+            builder.WebHost.UseUrls(uiArgs.ListenUrl);
+        }
+
+        // The packaged product talks to humans on stdout, not through ASP.NET's info
+        // chatter (DataProtection keys, hosting lifetime). Dev runs keep full logs.
+        // Hosting errors are handled locally (see the bind-failure catch in RunAsync).
+        if (Assembly.GetEntryAssembly()?.GetName().Name != "Blazorly.Harness.Web")
+        {
+            builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.Critical);
+        }
+
+        builder.Services.AddRazorComponents()
+            .AddInteractiveServerComponents()
+            .AddHubOptions(options => options.MaximumReceiveMessageSize = WorkspaceFiles.MaxBytes * 6 + 16 * 1024);
+        builder.Services.AddHttpClient();
+
+        builder.Services.AddSingleton<HarnessBootstrapper>();
+        builder.Services.AddSingleton<UiEventBroker>();
+        builder.Services.AddSingleton<UiInteractions>();
+        builder.Services.AddSingleton<SessionFacade>();
+        builder.Services.AddSingleton(sp =>
+        {
+            var harness = sp.GetRequiredService<HarnessBootstrapper>();
+            return new ConversationAssembler(harness.Tools, harness.Meter);
+        });
+        builder.Services.AddSingleton<SessionSnapshotCache>();
+        builder.Services.AddSingleton<MarkdownService>();
+        builder.Services.AddSingleton<RunSupervisor>();
+        builder.Services.AddSingleton<UpdateService>();
+        builder.Services.AddSingleton<AppRestartService>();
+        builder.Services.AddSingleton<WorkspaceDeletionService>();
+        builder.Services.AddSingleton<UiHostRuntimeInfo>();
+        builder.Services.AddScoped<WorkspaceUiState>();
+
+        var app = builder.Build();
+
+        // Boot the harness composition before serving anything.
+        var bootstrapper = app.Services.GetRequiredService<HarnessBootstrapper>();
+        await bootstrapper.StartAsync(default);
+        var interactions = app.Services.GetRequiredService<UiInteractions>();
+        interactions.Mount(bootstrapper);
+
+        // Decide UI mode: React SPA (`Blazorly.Harness.App/dist` staged under `wwwroot/app`) is
+        // the default primary UI. `--legacy-ui` or `BLAZORLY_UI=blazor` opts back into Blazor
+        // Interactive Server (and bare test/dev hosts without a built SPA fall back gracefully).
+        var forceLegacy = uiArgs.LegacyUi
+            || string.Equals(Environment.GetEnvironmentVariable("BLAZORLY_UI"), "blazor", StringComparison.OrdinalIgnoreCase);
+        var reactAppRoot = forceLegacy ? null : ResolveReactAppRoot(app.Environment.WebRootPath, app.Environment.ContentRootPath);
+        var servingReact = reactAppRoot is not null;
+        app.Services.GetRequiredService<UiHostRuntimeInfo>().Configure(servingReact ? "react" : "blazor", reactAppRoot);
+
+        if (!app.Environment.IsDevelopment() && !servingReact)
+        {
+            app.UseExceptionHandler("/Error", createScopeForErrors: true);
+        }
+        if (!servingReact)
+        {
+            app.UseStatusCodePagesWithReExecute("/not-found");
+        }
+        app.UseWebSockets();
+        app.UseAntiforgery();
+
+        // Token gate ahead of static files, the API, and UI routes: loopback passes, the
+        // network must show the boot token once (then the cookie carries refreshes).
+        app.Use(async (context, next) =>
+        {
+            if (!gate.IsAuthorized(context))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.ContentType = "text/html; charset=utf-8";
+                await context.Response.WriteAsync(UiAccessGate.LockedPage);
+                return;
+            }
+            if (context.Request.Query.ContainsKey(UiAccessGate.QueryParameter)) gate.IssueCookie(context);
+            await next();
+        });
+
+        // Static assets: React SPA serves its own hashed bundle from `reactAppRoot` (with long
+        // immutable cache headers for content-hashed `/assets/*` and `/fonts/*` and `no-cache`
+        // for everything else). Legacy Blazor keeps its existing wwwroot / MapStaticAssets flow.
+        if (servingReact)
+        {
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new PhysicalFileProvider(reactAppRoot!),
+                OnPrepareResponse = ctx =>
+                {
+                    var reqPath = ctx.Context.Request.Path.Value ?? "";
+                    var immutable = reqPath.StartsWith("/assets/", StringComparison.Ordinal)
+                        || reqPath.StartsWith("/fonts/", StringComparison.Ordinal);
+                    ctx.Context.Response.Headers.CacheControl = immutable
+                        ? "public, max-age=31536000, immutable"
+                        : "no-cache";
+                },
+            });
+        }
+        else if (Assembly.GetEntryAssembly()?.GetName().Name == "Blazorly.Harness.Web")
+        {
+            app.MapStaticAssets();
+        }
+        else
+        {
+            var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            if (Directory.Exists(wwwroot))
+            {
+                app.UseStaticFiles(new StaticFileOptions
+                {
+                    FileProvider = new PhysicalFileProvider(wwwroot),
+                    // No fingerprint on this path: let the browser cache revalidate so
+                    // upgraded binaries ship their new app.js instead of a stale copy.
+                    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+                });
+            }
+        }
+
+        // ---- Modular REST API surface ----
+        app.MapSessionEndpoints();
+        app.MapWorkspaceEndpoints();
+        app.MapWorkspaceFilesEndpoints();
+        app.MapGitEndpoints();
+        app.MapSettingsEndpoints();
+        app.MapRunAndTerminalEndpoints();
+        app.MapSystemEndpoints();
+
+        // ---- Live WebSocket event stream ----
+        app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade) =>
+        {
+            if (!http.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "websocket required" });
+            var sessionId = http.Request.Query["sessionId"].ToString();
+            var replay = !string.Equals(http.Request.Query["replay"].ToString(), "false", StringComparison.OrdinalIgnoreCase);
+            var hasAfterSeq = int.TryParse(http.Request.Query["afterSeq"].ToString(), out var afterSeq);
+            using var socket = await http.WebSockets.AcceptWebSocketAsync();
+            if (!string.IsNullOrEmpty(sessionId))
+            {
+                // Opening a session over the API keeps it live for event replay.
+                try { await facade.OpenSessionAsync(sessionId); } catch { /* unknown session streams anyway */ }
+            }
+            var queue = Channel.CreateUnbounded<UiEventBroker.Frame>();
+            using var subscription = brokerRef.Subscribe(frame =>
+            {
+                if (string.IsNullOrEmpty(sessionId) || frame.SessionId == sessionId) queue.Writer.TryWrite(frame);
+                return Task.CompletedTask;
+            });
+            try
+            {
+                var replayedUpTo = hasAfterSeq ? afterSeq : -1;
+                if (!string.IsNullOrEmpty(sessionId) && replay)
+                {
+                    var session = facade.Harness.Sessions.Get(sessionId);
+                    if (session is not null)
+                    {
+                        foreach (var e in session.Events)
+                        {
+                            if (hasAfterSeq && e.Seq <= afterSeq) continue;
+                            await SendEvent(socket, sessionId, e);
+                            if (e.Seq > replayedUpTo) replayedUpTo = e.Seq;
+                        }
+                    }
+                }
+                while (socket.State == WebSocketState.Open)
+                {
+                    var frame = await queue.Reader.ReadAsync(http.RequestAborted);
+                    // Avoid duplicating events already emitted during replay (single-session stream only;
+                    // ui/* events carry Seq = -1 and always pass).
+                    if (!string.IsNullOrEmpty(sessionId) && replay && frame.Event.Seq >= 0 && frame.Event.Seq <= replayedUpTo) continue;
+                    await SendEvent(socket, frame.SessionId, frame.Event);
+                    if (!string.IsNullOrEmpty(sessionId) && frame.Event.Seq > replayedUpTo) replayedUpTo = frame.Event.Seq;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // client disconnected
+            }
+            catch (WebSocketException)
+            {
+                // client disconnected
+            }
+            return Results.Empty;
+        });
+
+        // Unknown /api/* routes return JSON 404 instead of falling through to SPA or Blazor HTML.
+        app.Map("/api/{**unmatched}", () => Results.NotFound(new { error = "unknown API endpoint" }))
+            .WithOrder(int.MaxValue);
+
+        if (servingReact)
+        {
+            var indexPath = Path.Combine(reactAppRoot!, "index.html");
+            app.MapFallback("{*path:nonfile}", async (HttpContext http) =>
+            {
+                var p = http.Request.Path.Value ?? "";
+                if (p.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+                    || p.Equals("/api", StringComparison.OrdinalIgnoreCase)
+                    || p.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase)
+                    || p.StartsWith("/fonts/", StringComparison.OrdinalIgnoreCase))
+                {
+                    http.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+                http.Response.Headers.CacheControl = "no-cache";
+                http.Response.ContentType = "text/html; charset=utf-8";
+                await http.Response.SendFileAsync(indexPath, http.RequestAborted);
+            });
+        }
+        else
+        {
+            app.MapRazorComponents<App>()
+                .AddInteractiveServerRenderMode();
+        }
+
+        return app;
+    }
+
+    /// <summary>Locate the built React SPA directory (`index.html`). Resolution order:
+    /// 1) `BLAZORLY_APP_DIST` env var override,
+    /// 2) `wwwroot/app` beside the running binary (published archives and build outputs),
+    /// 3) `WebRootPath/app`,
+    /// 4) sibling repo `src/Blazorly.Harness.App/dist` for local `dotnet run`.</summary>
+    internal static string? ResolveReactAppRoot(string? webRootPath, string? contentRootPath)
+    {
+        static string? Valid(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return null;
+            var full = Path.GetFullPath(dir);
+            return File.Exists(Path.Combine(full, "index.html")) ? full : null;
+        }
+
+        if (Valid(Environment.GetEnvironmentVariable("BLAZORLY_APP_DIST")) is { } envDist) return envDist;
+        if (Valid(Path.Combine(AppContext.BaseDirectory, "wwwroot", "app")) is { } baseDist) return baseDist;
+        if (!string.IsNullOrWhiteSpace(webRootPath) && Valid(Path.Combine(webRootPath, "app")) is { } webDist) return webDist;
+
+        foreach (var start in new[] { contentRootPath, AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(start)) continue;
+            var dir = new DirectoryInfo(Path.GetFullPath(start));
+            for (var depth = 0; depth < 6 && dir is not null; depth++, dir = dir.Parent)
+            {
+                if (Valid(Path.Combine(dir.FullName, "src", "Blazorly.Harness.App", "dist")) is { } repoDist) return repoDist;
+                if (Valid(Path.Combine(dir.FullName, "Blazorly.Harness.App", "dist")) is { } siblingDist) return siblingDist;
+            }
+        }
+        return null;
+    }
+
     private static async Task SendEvent(WebSocket socket, string sessionId, SessionEvent e)
     {
         var payload = JsonSerializer.Serialize(new
@@ -546,6 +356,18 @@ public static class UiHost
     }
 }
 
+public sealed class UiHostRuntimeInfo
+{
+    public string UiMode { get; private set; } = "blazor";
+    public string? ReactAppRoot { get; private set; }
+
+    internal void Configure(string uiMode, string? reactAppRoot)
+    {
+        UiMode = uiMode;
+        ReactAppRoot = reactAppRoot;
+    }
+}
+
 public sealed record PromptRequest(string? SessionId, string? Content, string? Mode, string[]? AttachmentIds);
 public sealed record ForkRequest(string? SessionId, int? AtSeq);
 public sealed record DocsRequest(string? SessionId, int? Depth, bool? Force);
@@ -554,15 +376,3 @@ public sealed record WorkspaceRequest(string? Id, string? Name, string? Root);
 public sealed record ArchiveRequest(string? SessionId, bool Archived);
 public sealed record CredentialRequest(string? Name, string? Value);
 public sealed record DiscoverRequest(string? Provider, string? BaseUrl = null, string? ApiKey = null);
-
-file static class ImageMimeHelper
-{
-    public static string Of(string path) => Path.GetExtension(path).ToLowerInvariant() switch
-    {
-        ".png" => "image/png",
-        ".jpg" or ".jpeg" => "image/jpeg",
-        ".gif" => "image/gif",
-        ".webp" => "image/webp",
-        _ => "application/octet-stream",
-    };
-}

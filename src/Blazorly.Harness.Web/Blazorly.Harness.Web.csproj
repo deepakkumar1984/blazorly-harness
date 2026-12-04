@@ -9,11 +9,32 @@
     <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blazorly.Harness.Tests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <ReactAppDir>$(MSBuildProjectDirectory)\..\Blazorly.Harness.App</ReactAppDir>
+    <ReactAppDistDir>$(ReactAppDir)\dist</ReactAppDistDir>
   </PropertyGroup>
+
+  <!-- Opt-in frontend build via /p:BuildFrontend=true (installer/make-dist.sh builds once before multi-RID publish). -->
+  <Target Name="BuildReactApp" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsInputs" Condition="'$(BuildFrontend)' == 'true'">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(ReactAppDir)" Condition="!Exists('$(ReactAppDir)\node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(ReactAppDir)" />
+  </Target>
+
+  <!-- Stage built React SPA assets into wwwroot/app alongside the binary so UiHost serves them by default. -->
+  <ItemGroup Condition="Exists('$(ReactAppDistDir)\index.html')">
+    <Content Include="$(ReactAppDistDir)\**\*"
+             Link="wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             ExcludeFromSingleFile="true" />
+  </ItemGroup>
 
 </Project>

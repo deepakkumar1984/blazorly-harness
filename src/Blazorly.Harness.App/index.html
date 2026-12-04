@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blazorly Harness</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('blazorly.app.appearance');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var state = parsed && parsed.state ? parsed.state : {};
+          var theme = state.theme || 'system';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
+          document.documentElement.classList.toggle('dark', resolved === 'dark');
+          document.documentElement.dataset.theme = resolved;
+          if (state.accent) document.documentElement.dataset.accent = state.accent;
+          if (state.textSize) document.documentElement.dataset.textSize = state.textSize;
+          if (state.reducedMotion) document.documentElement.classList.add('reduce-motion');
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
