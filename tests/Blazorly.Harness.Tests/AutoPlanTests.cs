@@ -118,6 +118,19 @@ public class AutoPlanPolicyTests
     }
 
     [Fact]
+    public void DelegatedChildSessions_WithoutDescriptor_NeverEngage()
+    {
+        // One-shot children (the reviewer) persist no descriptor; lineage alone must exempt
+        // them, or a long orchestrator brief auto-engages plan mode and locks their bash.
+        var (harness, lead) = Boot();
+        var child = harness.CreateAgent(meta: new SessionMeta(
+            Cwd: lead.Session.Header.Cwd,
+            ParentSession: lead.Session.Id,
+            DelegationDepth: 1));
+        Assert.False(AutoPlanPolicy.ShouldEngage(child.Session, [Message.CreateUserText(AutoPlanBriefs.Complex)], 55, out _));
+    }
+
+    [Fact]
     public void ActiveGoalSessions_NeverEngage()
     {
         var (_, agent) = Boot();

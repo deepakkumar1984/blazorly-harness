@@ -133,7 +133,12 @@ public static class AutoPlanPolicy
     /// </summary>
     public static string? EligibleBrief(Session session, IReadOnlyList<Message> messages)
     {
-        if (session.Events.Any(e => e.Type == SessionEventTypes.SubagentDescriptor)) return null; // subagent briefs are orchestrator-authored
+        // Delegated children have no human brief: their messages are orchestrator-authored.
+        // The header check covers every child — the descriptor check alone misses one-shot
+        // children (the reviewer), which used to get auto-planned and then had bash locked
+        // by the mutation guard behind an exit_plan_mode children are not allowed to call.
+        if (session.Header.ParentSession is not null) return null;
+        if (session.Events.Any(e => e.Type == SessionEventTypes.SubagentDescriptor)) return null; // ACP sessions carry the descriptor without a lineage header
         if (GoalService.Active(session) is not null) return null; // goal rounds drive their own continuation turns
 
         var text = string.Join("\n", messages

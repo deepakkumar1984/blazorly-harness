@@ -70,7 +70,7 @@ export function findServerBinary({ override = null } = {}) {
   }
   candidates.push({
     source: 'dev-build',
-    file: path.join(APP_ROOT, '..', 'src', 'Blazorly.Harness.Cli', 'bin', 'Debug', 'net10.0', executableName()),
+    file: path.join(APP_ROOT, '..', 'src', 'Blazorly.Harness.Cli', 'bin', 'Debug', 'net11.0', executableName()),
   });
 
   for (const candidate of candidates) {

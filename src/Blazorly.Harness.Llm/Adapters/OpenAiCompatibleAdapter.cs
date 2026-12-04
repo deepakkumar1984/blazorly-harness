@@ -169,6 +169,7 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        AppAttribution.Apply(request);
         if (_upstreamBaseUrl is not null)
             request.Headers.TryAddWithoutValidation("x-headroom-base-url", _upstreamBaseUrl);
 

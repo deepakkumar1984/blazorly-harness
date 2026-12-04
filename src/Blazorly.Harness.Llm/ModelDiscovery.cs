@@ -30,6 +30,7 @@ public static class LlmModelDiscovery
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
         }
         request.Headers.TryAddWithoutValidation("User-Agent", "blazorly-harness");
+        AppAttribution.Apply(request);
 
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
