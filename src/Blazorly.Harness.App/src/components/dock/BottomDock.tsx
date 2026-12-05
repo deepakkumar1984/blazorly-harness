@@ -528,6 +528,55 @@ function TerminalPane({
             )}
           </div>
 
+          {/* Touch-friendly mobile terminal quick-keys */}
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-white/10 bg-[#121212] px-2.5 py-1 md:hidden">
+            <button
+              type="button"
+              disabled={!terminalId}
+              onClick={() => void handleSignal()}
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+            >
+              Ctrl+C
+            </button>
+            <button
+              type="button"
+              disabled={!terminalId}
+              onClick={() => setCommand((c) => c + '\t')}
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+            >
+              Tab
+            </button>
+            <button
+              type="button"
+              disabled={!terminalId}
+              onClick={() => void api.sendTerminal(sessionId, '\u0004', terminalId ?? undefined)}
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+            >
+              Ctrl+D
+            </button>
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={() => {
+                if (history.length === 0) return;
+                const next = historyIdx === -1 ? history.length - 1 : Math.max(0, historyIdx - 1);
+                setHistoryIdx(next);
+                setCommand(history[next]);
+              }}
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+            >
+              ↑ Prev
+            </button>
+            <button
+              type="button"
+              disabled={!terminalId}
+              onClick={() => void handleClear()}
+              className="ml-auto rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#a3a3a3] active:bg-white/20"
+            >
+              Clear
+            </button>
+          </div>
+
           <form
             onSubmit={(e) => void handleSend(e)}
             className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#0d0d0d] px-3 py-1.5"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting';
 
@@ -14,10 +15,22 @@ interface EventEnvelope {
   };
 }
 
+function buildEventsWebSocketUrl(): string {
+  const target = getActiveEnvironmentTarget();
+  const tokenParam = target.token ? `&token=${encodeURIComponent(target.token)}` : '';
+  if (target.isRemote) {
+    let wsBase = target.baseUrl;
+    if (wsBase.startsWith('https://')) wsBase = 'wss://' + wsBase.slice('https://'.length);
+    else if (wsBase.startsWith('http://')) wsBase = 'ws://' + wsBase.slice('http://'.length);
+    return `${wsBase}/api/events?replay=false${tokenParam}`;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/api/events?replay=false${tokenParam}`;
+}
+
 /**
- * Maintains a resilient WebSocket connection to /api/events with exponential backoff.
- * Coalesces high-frequency streaming chunks into ~120ms snapshot refreshes so React stays
- * buttery smooth without dropping live updates or pending interactions.
+ * Maintains a resilient WebSocket connection to /api/events with exponential backoff,
+ * seamlessly following active environment switches (local, direct remote, or relay).
  */
 export function useEventStream(activeSessionId?: string) {
   const queryClient = useQueryClient();
@@ -25,7 +38,26 @@ export function useEventStream(activeSessionId?: string) {
   const activeSessionRef = useRef(activeSessionId);
   activeSessionRef.current = activeSessionId;
 
+  const activeEnvId = useEnvironmentStore((s) => s.activeEnvironmentId);
+  const localToken = useEnvironmentStore((s) => s.localOriginToken);
+  const authRequired = useEnvironmentStore((s) => s.authRequired);
+  const activeEnvUrl = useEnvironmentStore((s) =>
+    s.activeEnvironmentId === 'local'
+      ? ''
+      : s.environments.find((e) => e.id === s.activeEnvironmentId)?.baseUrl ?? '',
+  );
+  const activeEnvToken = useEnvironmentStore((s) =>
+    s.activeEnvironmentId === 'local'
+      ? s.localOriginToken
+      : s.environments.find((e) => e.id === s.activeEnvironmentId)?.token ?? null,
+  );
+
   useEffect(() => {
+    if (authRequired) {
+      setStatus('reconnecting');
+      return;
+    }
+
     let closed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
@@ -67,8 +99,7 @@ export function useEventStream(activeSessionId?: string) {
 
     const connect = () => {
       if (closed) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/api/events?replay=false`;
+      const url = buildEventsWebSocketUrl();
       setStatus(attempt === 0 ? 'connecting' : 'reconnecting');
 
       try {
@@ -81,7 +112,6 @@ export function useEventStream(activeSessionId?: string) {
       socket.onopen = () => {
         attempt = 0;
         setStatus('connected');
-        // Refresh active view after reconnect so nothing was missed while offline.
         if (activeSessionRef.current) {
           queryClient.invalidateQueries({ queryKey: ['session', activeSessionRef.current] });
         }
@@ -154,7 +184,7 @@ export function useEventStream(activeSessionId?: string) {
         // ignore
       }
     };
-  }, [queryClient]);
+  }, [queryClient, activeEnvId, activeEnvUrl, activeEnvToken, localToken, authRequired]);
 
   return status;
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Check, FolderPlus, MessageSquarePlus, Settings } from 'lucide-react';
+import { ArrowRight, Check, FolderPlus, Globe, MessageSquarePlus, Settings } from 'lucide-react';
 import { api } from '@/api/client';
 import type { AppShellContext } from '@/components/layout/AppShell';
 import {
@@ -157,7 +157,30 @@ export function HomePage() {
               )}
             </div>
 
-            {/* Step 3: Start chatting */}
+            {/* Step 3: Background Service & Domain */}
+            <div className="flex items-center justify-between gap-4 p-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                    3
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">Background service &amp; domain</p>
+                </div>
+                <p className="mt-1 pl-7 text-xs text-neutral-500">
+                  Run Blazorly always-on in the background, connect a custom HTTPS domain, and pair Mobile.
+                </p>
+              </div>
+              <DepthOutlineButton
+                size="sm"
+                onClick={() => navigate('/settings?tab=remote')}
+                className="shrink-0"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                Setup server
+              </DepthOutlineButton>
+            </div>
+
+            {/* Step 4: Start chatting */}
             {hasWorkspaces && preferredWorkspace && (
               <div className="flex items-center justify-between gap-4 bg-neutral-50/80 p-4">
                 <div className="min-w-0">

@@ -7,7 +7,7 @@ internal static class SystemEndpoints
 {
     public static void MapSystemEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/system.info", (SessionFacade facade, UiHostRuntimeInfo runtime) =>
+        app.MapGet("/api/system.info", (SessionFacade facade, UiHostRuntimeInfo runtime, RemoteAccessStore remote) =>
         {
             var harness = facade.Harness;
             var platform = OperatingSystem.IsMacOS() ? "darwin"
@@ -15,6 +15,8 @@ internal static class SystemEndpoints
                 : "linux";
             return Results.Json(new
             {
+                environmentId = remote.EnvironmentId,
+                machineName = remote.MachineName,
                 version = AppVersion.Current,
                 displayVersion = AppVersion.Display,
                 isInstalled = AppVersion.IsInstalled,

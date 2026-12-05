@@ -411,6 +411,8 @@ export interface SettingsSnapshot {
 }
 
 export interface SystemInfo {
+  environmentId?: string;
+  machineName?: string;
   version: string;
   displayVersion: string;
   isInstalled: boolean;
@@ -621,5 +623,208 @@ export interface TelemetrySnapshot {
   generatedAt: number;
   enabled: boolean;
   days: TelemetryDay[];
+}
+
+// ---- Remote Connect, Auth, Relay, OS Daemon & Host Services ----
+
+export interface AuthStatusResponse {
+  authorized: boolean;
+  environmentId: string;
+  machineName: string;
+  version: string;
+  platform: string;
+  requireApproval: boolean;
+}
+
+export interface UnlockResponse {
+  ok: boolean;
+  token: string;
+  deviceId?: string | null;
+  environmentId: string;
+  machineName: string;
+  version: string;
+  platform: string;
+  error?: string;
+}
+
+export interface DeviceApprovalStartResponse {
+  requestId: string;
+  userCode: string;
+  pollSecret: string;
+  expiresAtMs: number;
+  environmentId: string;
+  machineName: string;
+}
+
+export interface DeviceApprovalPollResponse {
+  status: 'pending' | 'approved' | 'denied' | 'expired' | 'invalid';
+  token?: string | null;
+  deviceId?: string | null;
+  environmentId: string;
+  machineName: string;
+  version: string;
+  platform: string;
+}
+
+export interface DiscoveredEndpointDto {
+  kind: 'tailscale' | 'lan' | 'local' | string;
+  label: string;
+  url: string;
+  host: string;
+}
+
+export interface PairedDeviceDto {
+  id: string;
+  name: string;
+  platform: string;
+  createdAtMs: number;
+  lastSeenAtMs: number;
+}
+
+export interface PendingDeviceApprovalDto {
+  requestId: string;
+  userCode: string;
+  deviceName: string;
+  platform: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface DaemonStatusDto {
+  platform: string;
+  kind: string;
+  supported: boolean;
+  installed: boolean;
+  running: boolean;
+  lingerEnabled: boolean;
+  unitPath: string;
+  executablePath: string;
+  host: string;
+  port: number;
+  message?: string | null;
+}
+
+export interface DomainStatusDto {
+  mode: 'none' | 'cloudflare' | 'caddy' | 'tailscale' | 'custom' | string;
+  publicUrl: string;
+  cloudflareMode: 'token' | 'quick' | string;
+  hasCloudflareToken: boolean;
+  caddyEmail?: string | null;
+  tailscaleFunnel: boolean;
+  verified: boolean;
+  verifiedAtMs?: number | null;
+  verificationMessage?: string | null;
+  cloudflaredInstalled: boolean;
+  cloudflaredVersion?: string | null;
+  tunnelRunning: boolean;
+  caddyInstalled: boolean;
+  tailscaleInstalled: boolean;
+  tailscaleDnsName?: string | null;
+  caddyfilePreview: string;
+  nginxConfigPreview: string;
+  relayDaemonInstalled: boolean;
+  relayDaemonRunning: boolean;
+  relayDaemonPort: number;
+}
+
+export interface RemoteStatusResponse {
+  environmentId: string;
+  machineName: string;
+  requireApproval: boolean;
+  isLoopbackOnly: boolean;
+  listenUrl: string;
+  boundPort: number;
+  hostTokenPreview: string;
+  endpoints: DiscoveredEndpointDto[];
+  pairedDevices: PairedDeviceDto[];
+  pendingApprovals: PendingDeviceApprovalDto[];
+  daemon: DaemonStatusDto;
+  domain: DomainStatusDto;
+  relay: {
+    configured: boolean;
+    enabled: boolean;
+    relayUrl: string;
+    accountLabel: string;
+    linkedAtMs?: number | null;
+    state: 'disconnected' | 'connecting' | 'connected' | 'error' | string;
+    lastError?: string | null;
+    connectedSince?: number | null;
+  };
+}
+
+export interface PairingInviteResponse {
+  code: string;
+  baseUrl: string;
+  webPairUrl: string;
+  deepLink: string;
+  qrSvg: string;
+  expiresAtMs: number;
+}
+
+export interface ManagedServiceConfigDto {
+  id?: string;
+  name: string;
+  description?: string | null;
+  workingDirectory: string;
+  statusCommand?: string | null;
+  startCommand?: string | null;
+  stopCommand?: string | null;
+  restartCommand?: string | null;
+  updateCommand?: string | null;
+  logsCommand?: string | null;
+}
+
+export interface HostServiceItemDto {
+  id: string;
+  name: string;
+  source: 'custom' | 'docker-compose' | 'systemd-user' | string;
+  status: 'running' | 'stopped' | 'unknown' | string;
+  workingDirectory: string;
+  description?: string | null;
+  canStart: boolean;
+  canStop: boolean;
+  canRestart: boolean;
+  canUpdate: boolean;
+  canLogs: boolean;
+  editable: boolean;
+  config?: ManagedServiceConfigDto | null;
+}
+
+export interface CliToolStatusDto {
+  id: string;
+  name: string;
+  binary: string;
+  installed: boolean;
+  version?: string | null;
+  canUpdate: boolean;
+  updateHint?: string | null;
+}
+
+export interface ServicesListResponse {
+  daemon: DaemonStatusDto;
+  services: HostServiceItemDto[];
+  cliTools: CliToolStatusDto[];
+}
+
+export interface RelayAccountAuthResponse {
+  token: string;
+  account: {
+    id: string;
+    email: string;
+    displayName: string;
+  };
+}
+
+export interface RelayEnvironmentsResponse {
+  environments: {
+    id: string;
+    name: string;
+    platform: string;
+    version: string;
+    lanUrl?: string;
+    online: boolean;
+    lastSeenAtMs: number;
+    proxyBaseUrl: string;
+  }[];
 }
 

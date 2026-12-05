@@ -6,11 +6,13 @@ import {
   Cpu,
   Database,
   Download,
+  Globe,
   Loader2,
   MessageSquareText,
   Palette,
   RotateCcw,
   Save,
+  Server,
   Shield,
   Wrench,
   Zap,
@@ -23,7 +25,9 @@ import { AppearanceSection } from '@/components/settings/AppearanceSection';
 import { CapabilitiesSection, type CapabilitiesDraft } from '@/components/settings/CapabilitiesSection';
 import { ContextSection, type ContextDraft } from '@/components/settings/ContextSection';
 import { ProvidersSection } from '@/components/settings/ProvidersSection';
+import { RemoteSection } from '@/components/settings/RemoteSection';
 import { SandboxSection, type SandboxDraft } from '@/components/settings/SandboxSection';
+import { ServicesSection } from '@/components/settings/ServicesSection';
 import { TokenSaverSection, type TokenSaverDraft } from '@/components/settings/TokenSaverSection';
 import { UpdatesSection } from '@/components/settings/UpdatesSection';
 import { SystemAlertBanner, ThreeDButton } from '@/components/opensource-ui';
@@ -34,6 +38,8 @@ import { cn } from '@/lib/utils';
 
 type SettingsTabId =
   | 'providers'
+  | 'remote'
+  | 'services'
   | 'answers'
   | 'tokensaver'
   | 'context'
@@ -44,6 +50,8 @@ type SettingsTabId =
 
 const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: typeof Cpu }[] = [
   { id: 'providers', label: 'Providers', icon: Cpu },
+  { id: 'remote', label: 'Remote access', icon: Globe },
+  { id: 'services', label: 'Remote services', icon: Server },
   { id: 'answers', label: 'Answers', icon: MessageSquareText },
   { id: 'tokensaver', label: 'Token saver', icon: Zap },
   { id: 'context', label: 'Sessions & context', icon: Database },
@@ -114,6 +122,7 @@ function normalizeTab(raw: string | null): SettingsTabId {
   if (!raw) return 'providers';
   const lower = raw.toLowerCase();
   if (lower === 'provider' || lower === 'custom') return 'providers';
+  if (lower === 'domain' || lower === 'server') return 'remote';
   if (SETTINGS_TABS.some((t) => t.id === lower)) return lower as SettingsTabId;
   return 'providers';
 }
@@ -431,6 +440,10 @@ export function SettingsPage() {
 
             {activeTab === 'appearance' ? (
               <AppearanceSection />
+            ) : activeTab === 'remote' ? (
+              <RemoteSection />
+            ) : activeTab === 'services' ? (
+              <ServicesSection />
             ) : activeTab === 'updates' ? (
               <UpdatesSection />
             ) : isLoading || !settings || !draft ? (

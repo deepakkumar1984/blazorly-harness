@@ -28,14 +28,15 @@ public static class UiHost
             return 0;
         }
 
-        var gate = new UiAccessGate(uiArgs.Token);
-        var app = await BuildAppAsync(args, uiArgs, gate);
+        var remoteStore = new RemoteAccessStore();
+        var gate = new UiAccessGate(uiArgs.Token, remoteStore);
+        var app = await BuildAppAsync(args, uiArgs, gate, remoteStore);
 
         var url = $"{uiArgs.OpenUrl}?token={Uri.EscapeDataString(gate.Token)}";
         Console.WriteLine($"blazorly {UiVersion.Text} — UI at {url} (Ctrl+C to stop)");
         Console.WriteLine(gate.Pinned
             ? "blazorly access token: pinned via --token"
-            : "blazorly access token: fresh this boot (restart rotates it)");
+            : "blazorly access token: persistent (~/.blazorly/remote.json · run `blazorly pair` for QR pairing)");
         if (!uiArgs.IsLoopbackOnly)
         {
             Console.Error.WriteLine(
@@ -69,7 +70,11 @@ public static class UiHost
         return 0;
     }
 
-    internal static async Task<WebApplication> BuildAppAsync(string[] args, UiArgs uiArgs, UiAccessGate gate)
+    internal static async Task<WebApplication> BuildAppAsync(
+        string[] args,
+        UiArgs uiArgs,
+        UiAccessGate gate,
+        RemoteAccessStore? explicitRemoteStore = null)
     {
         var builder = WebApplication.CreateBuilder(args);
 
@@ -105,7 +110,32 @@ public static class UiHost
             .AddHubOptions(options => options.MaximumReceiveMessageSize = WorkspaceFiles.MaxBytes * 6 + 16 * 1024);
         builder.Services.AddHttpClient();
 
+        builder.Services.AddSingleton(gate);
         builder.Services.AddSingleton<HarnessBootstrapper>();
+        builder.Services.AddSingleton(sp =>
+        {
+            var harness = sp.GetRequiredService<HarnessBootstrapper>();
+            var store = explicitRemoteStore ?? new RemoteAccessStore(harness.DataDirectory);
+            gate.AttachStore(store);
+            return store;
+        });
+        builder.Services.AddSingleton(sp =>
+        {
+            var harness = sp.GetRequiredService<HarnessBootstrapper>();
+            return new ServiceDaemonManager(harness.DataDirectory);
+        });
+        builder.Services.AddSingleton(sp =>
+        {
+            var harness = sp.GetRequiredService<HarnessBootstrapper>();
+            return new HostServicesManager(harness.DataDirectory);
+        });
+        builder.Services.AddSingleton(sp =>
+        {
+            var harness = sp.GetRequiredService<HarnessBootstrapper>();
+            var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+            return new DomainAndTunnelManager(httpFactory, harness.DataDirectory);
+        });
+        builder.Services.AddSingleton<RelayTunnelClient>();
         builder.Services.AddSingleton<UiEventBroker>();
         builder.Services.AddSingleton<UiInteractions>();
         builder.Services.AddSingleton<SessionFacade>();
@@ -128,9 +158,12 @@ public static class UiHost
         // Boot the harness composition before serving anything.
         var bootstrapper = app.Services.GetRequiredService<HarnessBootstrapper>();
         await bootstrapper.StartAsync(default);
+        _ = app.Services.GetRequiredService<RemoteAccessStore>(); // ensure attached to gate
         var interactions = app.Services.GetRequiredService<UiInteractions>();
         interactions.Mount(bootstrapper);
         var runSupervisor = app.Services.GetRequiredService<RunSupervisor>();
+        var relayTunnel = app.Services.GetRequiredService<RelayTunnelClient>();
+        var runtimeInfo = app.Services.GetRequiredService<UiHostRuntimeInfo>();
 
         // Begin winding down active agents, parked interactions, and child processes as soon as
         // Ctrl+C / SIGTERM fires rather than waiting until after Kestrel finishes draining.
@@ -148,7 +181,17 @@ public static class UiHost
             || string.Equals(Environment.GetEnvironmentVariable("BLAZORLY_UI"), "blazor", StringComparison.OrdinalIgnoreCase);
         var reactAppRoot = forceLegacy ? null : ResolveReactAppRoot(app.Environment.WebRootPath, app.Environment.ContentRootPath);
         var servingReact = reactAppRoot is not null;
-        app.Services.GetRequiredService<UiHostRuntimeInfo>().Configure(servingReact ? "react" : "blazor", reactAppRoot);
+        runtimeInfo.Configure(servingReact ? "react" : "blazor", reactAppRoot, uiArgs.ListenUrl, uiArgs.IsLoopbackOnly, uiArgs.Port);
+
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            var boundPort = uiArgs.Port;
+            var firstUrl = app.Urls.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(firstUrl) && Uri.TryCreate(firstUrl, UriKind.Absolute, out var parsedUri) && parsedUri.Port > 0)
+                boundPort = parsedUri.Port;
+            runtimeInfo.SetBoundPort(boundPort);
+            relayTunnel.Start(boundPort, app.Lifetime.ApplicationStopping);
+        });
 
         if (!app.Environment.IsDevelopment() && !servingReact)
         {
@@ -161,19 +204,73 @@ public static class UiHost
         app.UseWebSockets();
         app.UseAntiforgery();
 
-        // Token gate ahead of static files, the API, and UI routes: loopback passes, the
-        // network must show the boot token once (then the cookie carries refreshes).
+        // Cross-origin Bearer API support for Desktop, Mobile (Expo), and multi-host Web clients.
+        // Credentials (cookies) are intentionally NOT allowed cross-origin so ambient browser
+        // cookies cannot be abused across origins; remote clients present `Authorization: Bearer`.
         app.Use(async (context, next) =>
         {
-            if (!gate.IsAuthorized(context))
+            var origin = context.Request.Headers.Origin.ToString();
+            if (!string.IsNullOrEmpty(origin))
             {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                context.Response.ContentType = "text/html; charset=utf-8";
-                await context.Response.WriteAsync(UiAccessGate.LockedPage);
+                context.Response.Headers["Access-Control-Allow-Origin"] = origin;
+                context.Response.Headers["Vary"] = "Origin";
+                context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
+                context.Response.Headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Accept, X-Requested-With";
+            }
+            if (HttpMethods.IsOptions(context.Request.Method))
+            {
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
                 return;
             }
-            if (context.Request.Query.ContainsKey(UiAccessGate.QueryParameter)) gate.IssueCookie(context);
             await next();
+        });
+
+        // Token gate ahead of API and protected routes: loopback passes; network callers present
+        // the persistent host token or a revocable paired-device token. Public `/api/auth.*` and
+        // the static React SPA shell pass through so unauthenticated mobile/desktop browsers get
+        // the interactive Pair / Sign-In UI instead of a dead-end error page.
+        app.Use(async (context, next) =>
+        {
+            var path = context.Request.Path.Value ?? "";
+            var isPublicAuthApi = path.StartsWith("/api/auth.", StringComparison.OrdinalIgnoreCase);
+
+            if (gate.TryMatchPresentedToken(context, out var matchedToken))
+            {
+                if (context.Request.Query.ContainsKey(UiAccessGate.QueryParameter))
+                    gate.IssueCookie(context, matchedToken);
+                await next();
+                return;
+            }
+
+            if (isPublicAuthApi)
+            {
+                await next();
+                return;
+            }
+
+            var isApiRequest = path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/api", StringComparison.OrdinalIgnoreCase);
+
+            if (isApiRequest)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "Authentication required.",
+                    code = "AUTH_REQUIRED",
+                });
+                return;
+            }
+
+            if (servingReact)
+            {
+                await next();
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "text/html; charset=utf-8";
+            await context.Response.WriteAsync(UiAccessGate.LockedPage);
         });
 
         // Static assets: React SPA serves its own hashed bundle from `reactAppRoot` (with long
@@ -222,6 +319,8 @@ public static class UiHost
         app.MapSettingsEndpoints();
         app.MapRunAndTerminalEndpoints();
         app.MapSystemEndpoints();
+        app.MapRemoteAndAuthEndpoints();
+        app.MapServicesEndpoints();
 
         // ---- Live WebSocket event stream ----
         app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade, IHostApplicationLifetime lifetime) =>
@@ -429,11 +528,22 @@ public sealed class UiHostRuntimeInfo
 {
     public string UiMode { get; private set; } = "blazor";
     public string? ReactAppRoot { get; private set; }
+    public string ListenUrl { get; private set; } = "http://localhost:5080";
+    public bool IsLoopbackOnly { get; private set; } = true;
+    public int BoundPort { get; private set; } = 5080;
 
-    internal void Configure(string uiMode, string? reactAppRoot)
+    internal void Configure(string uiMode, string? reactAppRoot, string listenUrl, bool isLoopbackOnly, int port)
     {
         UiMode = uiMode;
         ReactAppRoot = reactAppRoot;
+        ListenUrl = listenUrl;
+        IsLoopbackOnly = isLoopbackOnly;
+        BoundPort = port;
+    }
+
+    internal void SetBoundPort(int port)
+    {
+        if (port > 0) BoundPort = port;
     }
 }
 

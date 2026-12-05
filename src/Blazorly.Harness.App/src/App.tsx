@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
+import { UnlockGate } from '@/components/remote/UnlockGate';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CodePage } from '@/pages/CodePage';
@@ -38,15 +39,17 @@ export function App() {
       <TooltipProvider delayDuration={300}>
         <AppearanceSync />
         <BrowserRouter>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/session/:sessionId" element={<SessionPage />} />
-              <Route path="/code" element={<CodePage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          <UnlockGate>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/session/:sessionId" element={<SessionPage />} />
+                <Route path="/code" element={<CodePage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </UnlockGate>
         </BrowserRouter>
         <Toaster />
       </TooltipProvider>

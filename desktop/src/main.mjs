@@ -274,12 +274,8 @@ function onServerCrashed(diagnostics) {
 
 async function checkForUpdates() {
   if (server.attachMode) {
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Blazorly Harness',
-      message: 'You are connected to an engine you started outside the app.',
-      detail: 'Update that engine from your terminal with `blazorly update`.',
-    });
+    showWindow();
+    navigate('/settings?tab=updates');
     return;
   }
   const binary = findServerBinary({ override: cliArgs.serverBin });

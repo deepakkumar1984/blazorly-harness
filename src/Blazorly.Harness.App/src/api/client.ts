@@ -1,4 +1,11 @@
+import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
 import type {
+  AuthStatusResponse,
+  CliToolStatusDto,
+  DaemonStatusDto,
+  DeviceApprovalPollResponse,
+  DeviceApprovalStartResponse,
+  DomainStatusDto,
   DocsGenerateResponse,
   DocsPreviewResponse,
   FileCandidate,
@@ -6,12 +13,19 @@ import type {
   GitStatusResponse,
   HeadroomCheckResponse,
   HostBrowseResponse,
+  HostServiceItemDto,
+  ManagedServiceConfigDto,
   ModelInfoDto,
+  PairingInviteResponse,
   PendingInteraction,
   ProjectCommand,
   RawTrajectoryResponse,
+  RelayAccountAuthResponse,
+  RelayEnvironmentsResponse,
+  RemoteStatusResponse,
   RunSnapshot,
   SearchHit,
+  ServicesListResponse,
   SessionSnapshot,
   SessionSummary,
   SettingsSnapshot,
@@ -22,6 +36,7 @@ import type {
   TerminalSnapshot,
   TerminalStatusResponse,
   ToolsListResponse,
+  UnlockResponse,
   UpdateStatus,
   UploadedFile,
   Workspace,
@@ -46,13 +61,46 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...init,
+export function resolveApiTarget(path: string, explicitBaseUrl?: string, explicitToken?: string | null): {
+  fullUrl: string;
+  credentials: RequestCredentials;
+  authHeader: Record<string, string>;
+  isPublicAuth: boolean;
+} {
+  const isPublicAuth = path.startsWith('/api/auth.');
+  if (explicitBaseUrl !== undefined) {
+    const clean = explicitBaseUrl.replace(/\/+$/, '');
+    return {
+      fullUrl: `${clean}${path}`,
+      credentials: clean === '' ? 'same-origin' : 'omit',
+      authHeader: explicitToken ? { Authorization: `Bearer ${explicitToken}` } : {},
+      isPublicAuth,
+    };
+  }
+
+  const target = getActiveEnvironmentTarget();
+  return {
+    fullUrl: target.isRemote ? `${target.baseUrl}${path}` : path,
+    credentials: target.isRemote ? 'omit' : 'same-origin',
+    authHeader: target.token ? { Authorization: `Bearer ${target.token}` } : {},
+    isPublicAuth,
+  };
+}
+
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit & { explicitBaseUrl?: string; explicitToken?: string | null },
+): Promise<T> {
+  const { explicitBaseUrl, explicitToken, ...fetchInit } = init ?? {};
+  const resolved = resolveApiTarget(url, explicitBaseUrl, explicitToken);
+
+  const res = await fetch(resolved.fullUrl, {
+    credentials: resolved.credentials,
+    ...fetchInit,
     headers: {
-      ...(init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
+      ...(fetchInit.body && !(fetchInit.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...resolved.authHeader,
+      ...fetchInit.headers,
     },
   });
 
@@ -68,12 +116,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    const code = typeof obj?.code === 'string' ? obj.code : undefined;
+    if (res.status === 401 && !resolved.isPublicAuth && explicitBaseUrl === undefined) {
+      useEnvironmentStore.getState().setAuthRequired(true);
+    }
     const message =
       (typeof obj?.error === 'string' && obj.error) ||
       (typeof obj?.detail === 'string' && obj.detail) ||
       `Request failed (${res.status})`;
     throw new ApiError(message, res.status, {
-      code: typeof obj?.code === 'string' ? obj.code : undefined,
+      code,
       conflict: obj?.conflict === true,
     });
   }
@@ -328,4 +380,123 @@ export const api = {
     postJson<{ ok: boolean }>('/api/terminal.clear', { sessionId, terminalId }),
   closeTerminal: (sessionId: string, terminalId?: string) =>
     postJson<{ ok: boolean }>('/api/terminal.close', { sessionId, terminalId }),
+
+  // ---- Auth, Pairing, Relay & Remote Management ----
+  getAuthStatus: (explicitBaseUrl?: string, explicitToken?: string | null) =>
+    requestJson<AuthStatusResponse>('/api/auth.status', { explicitBaseUrl, explicitToken }),
+  unlockHost: (
+    payload: { token?: string; pairingCode?: string; deviceName?: string; platform?: string },
+    explicitBaseUrl?: string,
+  ) =>
+    requestJson<UnlockResponse>('/api/auth.unlock', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      explicitBaseUrl,
+    }),
+  requestDeviceApproval: (payload: { deviceName?: string; platform?: string }, explicitBaseUrl?: string) =>
+    requestJson<DeviceApprovalStartResponse>('/api/auth.device.request', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      explicitBaseUrl,
+    }),
+  pollDeviceApproval: (payload: { requestId: string; pollSecret: string }, explicitBaseUrl?: string) =>
+    requestJson<DeviceApprovalPollResponse>('/api/auth.device.poll', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      explicitBaseUrl,
+    }),
+  getRemoteStatus: () => requestJson<RemoteStatusResponse>('/api/remote.status'),
+  updateRemoteSettings: (payload: { machineName?: string; requireApproval?: boolean }) =>
+    postJson<{ ok: boolean; machineName: string; requireApproval: boolean }>('/api/remote.settings', payload),
+  createPairingInvite: (baseUrl?: string) =>
+    postJson<PairingInviteResponse>('/api/remote.pair.create', baseUrl ? { baseUrl } : {}),
+  showHostToken: () => postJson<{ token: string }>('/api/remote.token.show'),
+  rotateHostToken: () =>
+    postJson<{ ok: boolean; token: string; hostTokenPreview: string }>('/api/remote.token.rotate'),
+  approvePendingDevice: (code: string) => postJson<{ ok: boolean }>('/api/remote.devices.approve', { code }),
+  denyPendingDevice: (code: string) => postJson<{ ok: boolean }>('/api/remote.devices.deny', { code }),
+  revokePairedDevice: (id: string) => postJson<{ ok: boolean }>('/api/remote.devices.revoke', { id }),
+  loginHostToRelay: (payload: {
+    relayUrl: string;
+    email: string;
+    password: string;
+    mode?: 'login' | 'register';
+    displayName?: string;
+  }) =>
+    postJson<{ ok: boolean; relayUrl: string; accountLabel: string; accountToken: string }>(
+      '/api/remote.relay.login',
+      payload,
+    ),
+  configureHostRelay: (payload: {
+    relayUrl?: string;
+    accountToken?: string;
+    accountLabel?: string;
+    enabled?: boolean;
+    disconnect?: boolean;
+  }) => postJson<{ ok: boolean }>('/api/remote.relay.configure', payload),
+
+  // ---- Direct Client -> Relay Sync ----
+  relayAuthenticate: async (
+    relayUrl: string,
+    payload: { email: string; password: string; displayName?: string; mode?: 'login' | 'register' },
+  ): Promise<RelayAccountAuthResponse> => {
+    const clean = relayUrl.replace(/\/+$/, '');
+    const path = payload.mode === 'register' ? '/relay/v1/auth/register' : '/relay/v1/auth/login';
+    return requestJson<RelayAccountAuthResponse>(path, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: payload.email,
+        password: payload.password,
+        displayName: payload.displayName,
+      }),
+      explicitBaseUrl: clean,
+    });
+  },
+  relayListEnvironments: async (relayUrl: string, accountToken: string): Promise<RelayEnvironmentsResponse> => {
+    const clean = relayUrl.replace(/\/+$/, '');
+    return requestJson<RelayEnvironmentsResponse>('/relay/v1/environments', {
+      explicitBaseUrl: clean,
+      explicitToken: accountToken,
+    });
+  },
+
+  // ---- Remote Machine Services & CLI Updater ----
+  listServices: (refreshTools = false) =>
+    requestJson<ServicesListResponse>(`/api/services.list?refreshTools=${refreshTools ? 'true' : 'false'}`),
+  controlDaemon: (payload: { action: string; host?: string; port?: number; lines?: number }) =>
+    postJson<{ ok: boolean; output: string; daemon: DaemonStatusDto }>('/api/services.daemon', payload),
+  executeServiceAction: (id: string, action: 'start' | 'stop' | 'restart' | 'update' | 'logs') =>
+    postJson<{ ok: boolean; output: string; services: HostServiceItemDto[] }>('/api/services.action', { id, action }),
+  saveService: (config: ManagedServiceConfigDto) =>
+    postJson<{ ok: boolean; service: ManagedServiceConfigDto; services: HostServiceItemDto[] }>(
+      '/api/services.save',
+      config,
+    ),
+  removeService: (id: string) =>
+    postJson<{ ok: boolean; services: HostServiceItemDto[] }>('/api/services.remove', { id }),
+  updateCliTool: (toolId: string) =>
+    postJson<{ ok: boolean; output: string; cliTools: CliToolStatusDto[] }>('/api/services.tool.update', { toolId }),
+
+  // ---- Server Domain, HTTPS Tunnel & Self-Hosted Relay Service ----
+  getDomainStatus: () => requestJson<DomainStatusDto>('/api/domain.status'),
+  installCloudflared: () =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.cloudflared.install'),
+  startCloudflareTunnel: (payload: {
+    cloudflareMode: 'token' | 'quick';
+    publicUrl?: string;
+    tunnelToken?: string;
+  }) => postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.cloudflare.start', payload),
+  stopCloudflareTunnel: (clearConfig = false) =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.cloudflare.stop', { clearConfig }),
+  configureCaddyDomain: (payload: { domain: string; email?: string; startManagedCaddy?: boolean }) =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.caddy.configure', payload),
+  configureTailscaleDomain: (payload: { action: 'enable' | 'disable'; funnel?: boolean }) =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.tailscale', payload),
+  saveCustomDomain: (publicUrl: string) =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.custom.save', { publicUrl }),
+  verifyDomain: () =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.verify'),
+  getDomainTunnelLogs: () => requestJson<{ output: string }>('/api/domain.logs'),
+  controlRelayDaemon: (action: 'install' | 'uninstall' | 'start' | 'stop', port = 5090) =>
+    postJson<{ ok: boolean; message: string; domain: DomainStatusDto }>('/api/domain.relay.daemon', { action, port }),
 };

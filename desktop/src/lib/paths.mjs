@@ -142,6 +142,11 @@ export function deepLinkTarget(url) {
       if (/^[A-Za-z0-9._-]{1,128}$/.test(id)) return `/session/${id}`;
       return '/';
     }
+    if (first === 'pair') {
+      return `/?pair_deeplink=${encodeURIComponent(url)}`;
+    }
+    if (first === 'remote') return '/settings?tab=remote';
+    if (first === 'services') return '/settings?tab=services';
     if (first === 'settings') return '/settings';
     return '/';
   } catch {

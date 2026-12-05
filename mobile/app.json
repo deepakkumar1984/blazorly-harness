@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Blazorly Harness",
+    "slug": "blazorly-harness",
+    "scheme": "blazorly",
+    "version": "0.21.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.blazorly.harness.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan Blazorly QR codes to pair your phone with your desktop or remote server."
+      }
+    },
+    "android": {
+      "package": "com.blazorly.harness.mobile",
+      "permissions": ["CAMERA"]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Blazorly to scan pairing QR codes."
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

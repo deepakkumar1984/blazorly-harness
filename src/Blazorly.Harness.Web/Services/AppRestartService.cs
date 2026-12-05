@@ -19,10 +19,33 @@ public sealed class AppRestartService(IHostApplicationLifetime lifetime, ILogger
     {
         get
         {
+            if (ServiceDaemonManager.IsManagedServiceProcess)
+                return null;
             if (OperatingSystem.IsWindows())
-                return "Restart from the app is not supported on Windows — stop and start blazorly instead.";
-            return Environment.ProcessPath is null ? "Cannot locate the running executable." : null;
+                return "Restart from the app is not supported on Windows unless installed via `blazorly service install`.";
+            return ResolveRestartExecutablePath(Environment.ProcessPath) is null
+                ? "Cannot locate the running executable."
+                : null;
         }
+    }
+
+    private static string? ResolveRestartExecutablePath(string? processPath)
+    {
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            var cleaned = processPath.EndsWith(" (deleted)", StringComparison.Ordinal)
+                ? processPath[..^" (deleted)".Length]
+                : processPath;
+            if (File.Exists(cleaned)) return cleaned;
+            // After `blazorly update`, the old directory was moved to `.old` and deleted while
+            // the new binary now lives at `current/<exe>`.
+            var replaced = cleaned.Replace($"{Path.DirectorySeparatorChar}.old{Path.DirectorySeparatorChar}",
+                $"{Path.DirectorySeparatorChar}current{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+            if (File.Exists(replaced)) return replaced;
+        }
+        var exeName = OperatingSystem.IsWindows() ? "blazorly.exe" : "blazorly";
+        var candidate = Path.Combine(RemoteAccessStore.ResolveHomeDirectory(), "app", "current", exeName);
+        return File.Exists(candidate) ? candidate : processPath;
     }
 
     /// <summary>Starts the restart helper and schedules this process to stop. Returns false
@@ -36,9 +59,26 @@ public sealed class AppRestartService(IHostApplicationLifetime lifetime, ILogger
             return false;
         }
 
+        // Under systemd --user (Restart=always) or launchd (KeepAlive=true), stopping cleanly
+        // lets the OS supervisor respawn the freshly updated `~/.blazorly/app/current/blazorly`
+        // inside a clean cgroup without orphan shell wrappers.
+        if (ServiceDaemonManager.IsManagedServiceProcess)
+        {
+            log.LogInformation("managed service restart requested; stopping host for supervisor respawn");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                lifetime.StopApplication();
+                await Task.Delay(4_000).ConfigureAwait(false);
+                Environment.Exit(0);
+            });
+            return true;
+        }
+
+        var resolvedExe = ResolveRestartExecutablePath(Environment.ProcessPath)!;
         var (fileName, arguments) = RelaunchCommand(
             Assembly.GetEntryAssembly()?.GetName().Name ?? "",
-            Environment.ProcessPath!,
+            resolvedExe,
             Environment.GetCommandLineArgs());
         try
         {

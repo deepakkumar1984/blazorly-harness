@@ -7,10 +7,12 @@ import {
   FolderPlus,
   FolderRoot,
   GitBranch,
+  Globe,
   MessageSquare,
   Palette,
   Play,
   Plus,
+  Server,
   Settings,
   Terminal,
 } from 'lucide-react';
@@ -32,6 +34,7 @@ interface CommandPaletteProps {
   onNewChat: () => void;
   onAddWorkspace: () => void;
   onSwitchWorkspace: (workspaceId: string) => void;
+  onOpenEnvironments?: () => void;
 }
 
 export function CommandPalette({
@@ -40,6 +43,7 @@ export function CommandPalette({
   onNewChat,
   onAddWorkspace,
   onSwitchWorkspace,
+  onOpenEnvironments,
 }: CommandPaletteProps) {
   const navigate = useNavigate();
   const setSidebarOpen = useWorkspaceStore((s) => s.setSidebarOpen);
@@ -95,6 +99,20 @@ export function CommandPalette({
           <CommandItem onSelect={() => run(onAddWorkspace)}>
             <FolderPlus className="h-4 w-4 text-neutral-400" />
             <span>Add workspace…</span>
+          </CommandItem>
+          {onOpenEnvironments && (
+            <CommandItem onSelect={() => run(onOpenEnvironments)}>
+              <Globe className="h-4 w-4 text-neutral-400" />
+              <span>Switch or connect remote machine…</span>
+            </CommandItem>
+          )}
+          <CommandItem onSelect={() => run(() => navigate('/settings?tab=remote'))}>
+            <Globe className="h-4 w-4 text-neutral-400" />
+            <span>Server, background service &amp; domain setup…</span>
+          </CommandItem>
+          <CommandItem onSelect={() => run(() => navigate('/settings?tab=services'))}>
+            <Server className="h-4 w-4 text-neutral-400" />
+            <span>Manage &amp; update remote services…</span>
           </CommandItem>
           <CommandItem onSelect={() => run(() => navigate('/settings'))}>
             <Settings className="h-4 w-4 text-neutral-400" />

@@ -32,6 +32,22 @@ public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, 
         var hostExplicit = false;
         string? token = null;
         var legacyUi = false;
+
+        if (Environment.GetEnvironmentVariable("BLAZORLY_PORT") is { Length: > 0 } envPort
+            && int.TryParse(envPort, out var parsedEnvPort) && parsedEnvPort is > 0 and < 65536)
+        {
+            port = parsedEnvPort;
+            portExplicit = true;
+        }
+        if (Environment.GetEnvironmentVariable("BLAZORLY_HOST") is { Length: > 0 } envHost
+            && TakeHost(envHost, ref host))
+        {
+            hostExplicit = true;
+        }
+        if (Environment.GetEnvironmentVariable("BLAZORLY_TOKEN") is { Length: > 0 } envToken)
+        {
+            TakeToken(envToken, ref token);
+        }
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])

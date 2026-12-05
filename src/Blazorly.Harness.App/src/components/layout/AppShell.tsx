@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { useEventStream } from '@/api/useEventStream';
 import { Button } from '@/components/ui/button';
+import { EnvironmentSwitcherDialog } from '@/components/remote/EnvironmentSwitcherDialog';
 import { AddWorkspaceDialog } from '@/components/workspace/AddWorkspaceDialog';
 import { isDesktopApp } from '@/lib/desktop';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -31,6 +32,7 @@ export function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [addWorkspaceOpen, setAddWorkspaceOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [envDialogOpen, setEnvDialogOpen] = useState(false);
 
   const connectionState = useEventStream(sessionId);
 
@@ -108,7 +110,7 @@ export function AppShell() {
 
   return (
     <div
-      className="app-shell flex h-screen w-screen overflow-hidden bg-background text-foreground"
+      className="app-shell flex h-[100dvh] w-screen overflow-hidden bg-background text-foreground"
       data-desktop={isDesktopApp() ? 'true' : undefined}
     >
       {/* Desktop sidebar */}
@@ -121,6 +123,7 @@ export function AppShell() {
             onAddWorkspace={() => setAddWorkspaceOpen(true)}
             onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
             onOpenCommandPalette={() => setPaletteOpen(true)}
+            onOpenEnvironments={() => setEnvDialogOpen(true)}
             onCollapse={() => setSidebarOpen(false)}
           />
         </div>
@@ -146,6 +149,10 @@ export function AppShell() {
               onOpenCommandPalette={() => {
                 setMobileMenuOpen(false);
                 setPaletteOpen(true);
+              }}
+              onOpenEnvironments={() => {
+                setMobileMenuOpen(false);
+                setEnvDialogOpen(true);
               }}
               onCollapse={() => setMobileMenuOpen(false)}
               onNavigateMobile={() => setMobileMenuOpen(false)}
@@ -217,7 +224,10 @@ export function AppShell() {
         onNewChat={() => void createNewChat()}
         onAddWorkspace={() => setAddWorkspaceOpen(true)}
         onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
+        onOpenEnvironments={() => setEnvDialogOpen(true)}
       />
+
+      <EnvironmentSwitcherDialog open={envDialogOpen} onOpenChange={setEnvDialogOpen} />
     </div>
   );
 }

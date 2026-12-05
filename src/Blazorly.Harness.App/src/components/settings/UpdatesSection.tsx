@@ -7,9 +7,12 @@ import { CopyButton, DepthOutlineButton, ThreeDButton } from '@/components/opens
 import { Badge } from '@/components/ui/badge';
 import { getDesktopBridge } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
+import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
 
 export function UpdatesSection() {
   const queryClient = useQueryClient();
+  const activeEnvironmentId = useEnvironmentStore((s) => s.activeEnvironmentId);
+  const isRemote = activeEnvironmentId !== 'local';
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -62,34 +65,47 @@ export function UpdatesSection() {
 
   const waitForReload = () => {
     const start = Date.now();
+    const target = getActiveEnvironmentTarget();
     const poll = async () => {
       try {
-        const res = await fetch('/api/system.info', { cache: 'no-store' });
-        if (res.ok) {
+        const info = await api.getSystemInfo();
+        if (info?.version) {
+          if (target.isRemote) {
+            setRestarting(false);
+            setRestartNote(null);
+            await queryClient.resetQueries();
+            toast.success(`Reconnected to ${info.machineName ?? target.name} (${info.displayVersion})`);
+            return;
+          }
           window.location.reload();
           return;
         }
       } catch {
         // server restarting
       }
-      if (Date.now() - start < 30_000) {
-        window.setTimeout(() => void poll(), 600);
+      if (Date.now() - start < 40_000) {
+        window.setTimeout(() => void poll(), 800);
       } else {
         setRestarting(false);
-        setRestartNote('Engine did not respond within 30s. Reload manually once started.');
+        setRestartNote('Engine did not respond within 40s. Check Remote Services or reload manually.');
       }
     };
     window.setTimeout(() => void poll(), 1200);
   };
 
   const handleRestart = async () => {
+    const target = getActiveEnvironmentTarget();
     setRestarting(true);
-    setRestartNote('Restarting local engine…');
+    setRestartNote(target.isRemote ? `Restarting ${target.name}…` : 'Restarting engine…');
     try {
       const desktop = getDesktopBridge();
-      if (desktop) {
-        await desktop.restartServer();
-        return;
+      if (desktop && !target.isRemote) {
+        const status = await desktop.getServerStatus().catch(() => null);
+        const isExternalAttach = Boolean((status as { attachMode?: boolean } | null)?.attachMode);
+        if (!isExternalAttach) {
+          await desktop.restartServer();
+          return;
+        }
       }
       const res = await api.restartApp();
       if (!res.ok) {
@@ -168,7 +184,9 @@ export function UpdatesSection() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-xs font-medium text-neutral-900">Restart local engine</p>
+            <p className="text-xs font-medium text-neutral-900">
+              {isRemote ? `Restart remote engine (${systemInfo?.machineName ?? 'host'})` : 'Restart engine'}
+            </p>
             <p className="text-[11px] text-neutral-500">
               {restartNote ??
                 updateStatus?.restartBlockedReason ??

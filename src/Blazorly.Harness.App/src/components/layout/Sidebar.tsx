@@ -10,7 +10,9 @@ import {
   Folder,
   FolderCode,
   GitBranch,
+  Globe,
   Inbox,
+  Laptop,
   MessageSquare,
   Moon,
   MoreHorizontal,
@@ -67,6 +69,7 @@ import { RemoveWorkspaceDialog } from '@/components/workspace/RemoveWorkspaceDia
 import { WorkspaceAgentDialog } from '@/components/workspace/WorkspaceAgentDialog';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { isDarkSurface, useAppearanceStore } from '@/stores/appearance';
+import { useEnvironmentStore } from '@/stores/environments';
 import { chatTabKey, useWorkspaceStore, type SidebarSection } from '@/stores/workspace';
 
 interface SidebarProps {
@@ -76,6 +79,7 @@ interface SidebarProps {
   onAddWorkspace: () => void;
   onSwitchWorkspace: (workspaceId: string) => void;
   onOpenCommandPalette: () => void;
+  onOpenEnvironments?: () => void;
   onCollapse: () => void;
   onNavigateMobile?: () => void;
 }
@@ -87,6 +91,7 @@ export function Sidebar({
   onAddWorkspace,
   onSwitchWorkspace,
   onOpenCommandPalette,
+  onOpenEnvironments,
   onCollapse,
   onNavigateMobile,
 }: SidebarProps) {
@@ -101,6 +106,15 @@ export function Sidebar({
   const surface = useAppearanceStore((s) => s.surface);
   const toggleDarkLight = useAppearanceStore((s) => s.toggleDarkLight);
   const darkSurface = isDarkSurface(surface);
+  const activeEnvironmentId = useEnvironmentStore((s) => s.activeEnvironmentId);
+  const savedEnvironments = useEnvironmentStore((s) => s.environments);
+  const activeRemoteEnv = useMemo(
+    () =>
+      activeEnvironmentId === 'local'
+        ? null
+        : savedEnvironments.find((e) => e.id === activeEnvironmentId) ?? null,
+    [activeEnvironmentId, savedEnvironments],
+  );
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -281,14 +295,26 @@ export function Sidebar({
         </button>
 
         <div className="flex items-center gap-1">
-          {connectionState === 'reconnecting' && (
-            <span
-              className="flex items-center gap-1 rounded-md border border-[var(--warning-border)] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning-text)]"
-              title="Reconnecting to local engine"
+          {onOpenEnvironments && (
+            <button
+              type="button"
+              onClick={onOpenEnvironments}
+              title={activeRemoteEnv ? `Connected to ${activeRemoteEnv.name} (click to switch)` : 'Switch or connect remote machine'}
+              className="inline-flex max-w-[122px] cursor-pointer items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-300 hover:text-neutral-900"
             >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
-              Syncing
-            </span>
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                  connectionState === 'connected' ? 'bg-emerald-500' : 'animate-pulse bg-amber-500',
+                )}
+              />
+              {activeRemoteEnv ? (
+                <Globe className="h-3 w-3 shrink-0 text-neutral-500" />
+              ) : (
+                <Laptop className="h-3 w-3 shrink-0 text-neutral-500" />
+              )}
+              <span className="truncate">{activeRemoteEnv ? activeRemoteEnv.name : 'Local'}</span>
+            </button>
           )}
           <Button
             size="icon-sm"

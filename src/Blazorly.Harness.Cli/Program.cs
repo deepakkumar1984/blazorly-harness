@@ -13,6 +13,14 @@ using Blazorly.Harness.Web;
 return args.Length == 0 ? await ServeAsync([]) : args[0] switch
 {
     "serve" => await ServeAsync(args[1..]),
+    "up" => await RemoteCliCommands.UpAsync(args[1..]),
+    "pair" => await RemoteCliCommands.PairAsync(args[1..]),
+    "login" => await RemoteCliCommands.LoginAsync(args[1..]),
+    "logout" => await RemoteCliCommands.LogoutAsync(args[1..]),
+    "service" => RemoteCliCommands.Service(args[1..]),
+    "devices" => await RemoteCliCommands.DevicesAsync(args[1..]),
+    "status" => RemoteCliCommands.Status(),
+    "relay" => await RemoteCliCommands.RelayAsync(args[1..]),
     "init" => await Blazorly.Harness.Cli.InitCommand.RunAsync(args[1..]),
     "run" => await RunAsync(args[1..]),
     "sessions" => await SessionsAsync(args[1..]),
@@ -104,6 +112,16 @@ static int Help()
                            ~/.blazorly/app/current in place). Env:
                              BLAZORLY_INSTALL_BASE  install from a local dist/ folder
                              BLAZORLY_REPO          github repo (owner/name)
+          up              Start remote host mode (--lan, --port N, --relay URL, --daemon)
+                           and print a scannable pairing QR code.
+          pair            Generate a 10-minute 6-digit pairing code & QR for Mobile/Desktop.
+          login           Sign into a Blazorly Connect relay (--relay https://host) to sync
+                           this machine across Desktop, Web & Mobile without port forwarding.
+          service         Manage the persistent background daemon (install | uninstall |
+                           start | stop | restart | status | logs).
+          devices         List, approve (`approve <code>`), or revoke (`revoke <id>`) devices.
+          status          Show host identity, daemon status, relay link & reachable URLs.
+          relay           Run a self-hosted Blazorly Connect relay server (--port 5090).
           serve-stdio      Serve the JSON-RPC automation protocol on stdin/stdout                           (initialize, session/new, session/prompt, session/cancel,
                            shutdown; session.event + session.status notifications).
                            Flag:
