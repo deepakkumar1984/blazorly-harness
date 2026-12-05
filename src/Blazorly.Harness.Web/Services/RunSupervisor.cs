@@ -68,6 +68,18 @@ public sealed class RunSupervisor : IDisposable
         slot?.Kill();
     }
 
+    /// <summary>Signals every running supervised child process to terminate (called early on host shutdown).</summary>
+    public void StopAll()
+    {
+        Slot[] slots;
+        lock (_gate) slots = _runs.Values.ToArray();
+        foreach (var slot in slots)
+        {
+            try { slot.Kill(); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+    }
+
     public RunSnapshot? Get(string id)
     {
         lock (_gate) return _runs.TryGetValue(id, out var slot) ? slot.Snapshot() : null;

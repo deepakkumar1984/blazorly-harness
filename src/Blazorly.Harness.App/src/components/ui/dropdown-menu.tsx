@@ -17,7 +17,7 @@ export const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={12}
       className={cn(
-        'z-50 min-w-[11rem] overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-lg)]',
+        'z-50 min-w-[11rem] overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 font-sans text-neutral-900 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.14)]',
         className,
       )}
       {...props}
@@ -33,9 +33,9 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none transition-colors',
-      'focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
-      destructive && 'text-destructive-text focus:bg-destructive/10 focus:text-destructive-text',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-700 outline-none transition-colors',
+      'focus:bg-neutral-100 focus:text-neutral-900 data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+      destructive && 'text-[var(--danger-text)] focus:bg-[var(--danger-soft)] focus:text-[var(--danger-text)]',
       inset && 'pl-8',
       className,
     )}
@@ -50,7 +50,7 @@ export const DropdownMenuLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn('px-2.5 py-1.5 text-xs font-medium text-muted-foreground', className)}
+    className={cn('px-2.5 py-1.5 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase', className)}
     {...props}
   />
 ));
@@ -60,6 +60,6 @@ export const DropdownMenuSeparator = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Separator>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.Separator ref={ref} className={cn('-mx-1 my-1 h-px bg-border', className)} {...props} />
+  <DropdownMenuPrimitive.Separator ref={ref} className={cn('-mx-1 my-1 h-px bg-neutral-100', className)} {...props} />
 ));
 DropdownMenuSeparator.displayName = DropdownMenuPrimitive.Separator.displayName;

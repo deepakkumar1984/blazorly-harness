@@ -7,12 +7,12 @@ import {
   Circle,
   Clock,
   ListChecks,
-  Loader2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { DelegationView, TodoItem } from '@/api/types';
+import { ProgressRingCard, SpinLoader } from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import { cn, formatElapsedSince, formatTimeOfDay } from '@/lib/utils';
 
@@ -68,28 +68,37 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
   return (
     <aside
       aria-label="Tasks and delegated agents"
-      className="hidden h-full w-[288px] shrink-0 flex-col overflow-y-auto border-l border-border bg-sidebar/45 lg:flex"
+      className="hidden h-full w-[292px] shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 lg:flex"
     >
-      {/* Tactile Tasks timeline rail */}
+      {/* Tactile Tasks timeline rail with Opensource UI ProgressRingCard */}
       {todos.length > 0 && (
-        <section className="border-b border-border p-3.5">
+        <section className="border-b border-neutral-200 p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <ListChecks className="h-3.5 w-3.5 text-muted-foreground" />
-              <h2 className="text-xs font-semibold text-foreground">Tasks</h2>
-              <span className="text-xs tabular-nums text-muted-foreground">
+              <ListChecks className="h-3.5 w-3.5 text-neutral-500" />
+              <h2 className="text-xs font-semibold text-neutral-900">Tasks</h2>
+              <span className="font-mono text-[11px] tabular-nums text-neutral-400">
                 {completedTodos}/{todos.length}
               </span>
             </div>
-            <Button size="xs" variant="ghost" onClick={() => void handleClearTodos()} className="h-6 px-1.5 text-[11px] text-muted-foreground">
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => void handleClearTodos()}
+              className="h-6 px-1.5 text-[11px] text-neutral-500"
+            >
               Clear
             </Button>
           </div>
 
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300"
-              style={{ width: `${todoPercent}%` }}
+          <div className="mt-2.5">
+            <ProgressRingCard
+              compact
+              title=""
+              progress={todoPercent}
+              progressLabel={`${completedTodos} of ${todos.length}`}
+              ringStartColor={todoPercent === 100 ? '#10b981' : 'var(--primary-ring-start)'}
+              ringEndColor={todoPercent === 100 ? '#047857' : 'var(--primary-ring-end)'}
             />
           </div>
 
@@ -103,29 +112,29 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   key={`${idx}-${todo.content}`}
                   className={cn(
                     'relative flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-xs transition-colors',
-                    isActive && 'bg-primary/[0.07]',
+                    isActive && 'border border-neutral-200 bg-white',
                   )}
                 >
                   {!isLast && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-[15px] top-6 bottom-[-6px] w-px bg-border"
+                      className="absolute left-[15px] top-6 bottom-[-6px] w-px bg-neutral-200"
                     />
                   )}
                   <span
                     className={cn(
                       'relative z-10 mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
                       isDone
-                        ? 'border-success bg-success text-white'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
                         : isActive
-                          ? 'border-primary bg-card text-primary-text'
-                          : 'border-border-strong bg-card text-muted-foreground',
+                          ? 'border-primary bg-white text-primary'
+                          : 'border-neutral-300 bg-white text-neutral-400',
                     )}
                   >
                     {isDone ? (
                       <Check className="h-2.5 w-2.5" strokeWidth={3} />
                     ) : isActive ? (
-                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      <SpinLoader size="xs" label="In progress" iconClassName="size-2.5" />
                     ) : (
                       <Circle className="h-1.5 w-1.5 fill-current" />
                     )}
@@ -133,8 +142,8 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   <span
                     className={cn(
                       'leading-snug',
-                      isDone ? 'text-muted-foreground line-through' : 'text-foreground',
-                      isActive && 'font-medium',
+                      isDone ? 'text-neutral-400 line-through' : 'text-neutral-800',
+                      isActive && 'font-medium text-neutral-900',
                     )}
                   >
                     {todo.content}
@@ -151,9 +160,9 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
         <section className="p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Bot className="h-3.5 w-3.5 text-muted-foreground" />
-              <h2 className="text-xs font-semibold text-foreground">Agents</h2>
-              <span className="text-xs tabular-nums text-muted-foreground">{delegations.length}</span>
+              <Bot className="h-3.5 w-3.5 text-neutral-500" />
+              <h2 className="text-xs font-semibold text-neutral-900">Agents</h2>
+              <span className="font-mono text-[11px] tabular-nums text-neutral-400">{delegations.length}</span>
             </div>
             <div className="flex items-center gap-0.5">
               {delegations.some((d) => !d.isInProgress) && (
@@ -161,7 +170,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   size="xs"
                   variant="ghost"
                   onClick={() => void handleClearDelegations('settled')}
-                  className="h-6 px-1.5 text-[11px] text-muted-foreground"
+                  className="h-6 px-1.5 text-[11px] text-neutral-500"
                 >
                   Clear done
                 </Button>
@@ -170,7 +179,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                 size="xs"
                 variant="ghost"
                 onClick={() => void handleClearDelegations('all')}
-                className="h-6 px-1.5 text-[11px] text-muted-foreground"
+                className="h-6 px-1.5 text-[11px] text-neutral-500"
               >
                 Clear all
               </Button>
@@ -186,25 +195,25 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                 <div
                   key={d.childSessionId}
                   className={cn(
-                    'rounded-lg border p-2.5 text-xs transition-colors',
-                    isRunning ? 'border-primary/35 bg-card' : 'border-border bg-card/70',
+                    'rounded-xl border bg-white p-2.5 text-xs transition-colors',
+                    isRunning ? 'border-primary' : 'border-neutral-200',
                   )}
                 >
                   <div className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0">
                       {isRunning ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-text" />
+                        <SpinLoader size="xs" label="Agent running" />
                       ) : isDone ? (
-                        <Check className="h-3.5 w-3.5 text-success" />
+                        <Check className="h-3.5 w-3.5 text-[var(--success-text)]" />
                       ) : isError ? (
-                        <AlertCircle className="h-3.5 w-3.5 text-destructive-text" />
+                        <AlertCircle className="h-3.5 w-3.5 text-[var(--danger-text)]" />
                       ) : (
-                        <Circle className="h-3 w-3 text-muted-foreground" />
+                        <Circle className="h-3.5 w-3.5 text-neutral-400" />
                       )}
                     </span>
                     <Link
                       to={`/session/${d.childSessionId}`}
-                      className="min-w-0 flex-1 font-medium text-foreground hover:text-primary-text hover:underline"
+                      className="min-w-0 flex-1 font-medium text-neutral-900 hover:underline"
                     >
                       {d.description || d.childSessionId}
                     </Link>
@@ -212,14 +221,14 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                       type="button"
                       aria-label="Hide agent row"
                       onClick={() => void handleDismissDelegation(d.childSessionId)}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </div>
 
                   {d.startedAt > 0 && (
-                    <div className="mt-1.5 flex items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
+                    <div className="mt-1.5 flex items-center gap-1 font-mono text-[10px] tabular-nums text-neutral-400">
                       <Clock className="h-3 w-3" />
                       <span>{formatTimeOfDay(d.startedAt)}</span>
                       {isRunning && <span>· {formatElapsedSince(d.startedAt, now)}</span>}
@@ -227,7 +236,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   )}
 
                   {d.summary && (
-                    <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">{d.summary}</p>
+                    <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-neutral-500">{d.summary}</p>
                   )}
                 </div>
               );

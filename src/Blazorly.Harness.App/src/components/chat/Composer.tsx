@@ -14,6 +14,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { FileCandidate, SlashCommand } from '@/api/types';
+import { DepthOutlineButton, SpinLoader, ThreeDButton } from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import { cn, formatFileSize } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -356,33 +357,33 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
           </div>
         )}
 
-        {/* Main composer surface */}
+        {/* Main composer surface — Opensource UI border-only focus */}
         <div
           className={cn(
-            'rounded-xl border bg-card transition-colors duration-150 shadow-[var(--shadow-sm)]',
+            'rounded-2xl border bg-white transition-[border-color,background-color] duration-200',
             dragging
-              ? 'border-primary ring-2 ring-primary/25'
-              : 'border-border focus-within:border-border-strong focus-within:ring-2 focus-within:ring-ring/20',
+              ? 'border-primary bg-neutral-50'
+              : 'border-neutral-200 focus-within:border-primary',
           )}
         >
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
+            <div className="flex flex-wrap gap-1.5 border-b border-neutral-100 px-3.5 py-2">
               {attachments.map((att) => (
                 <span
                   key={att.id}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-1 text-xs text-foreground"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-800"
                 >
                   {att.kind === 'image' ? (
-                    <ImageIcon className="h-3.5 w-3.5 text-primary-text" />
+                    <ImageIcon className="h-3.5 w-3.5 text-neutral-700" />
                   ) : (
-                    <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+                    <FileText className="h-3.5 w-3.5 text-neutral-400" />
                   )}
                   <span className="max-w-[180px] truncate">{att.fileName}</span>
                   <button
                     type="button"
                     aria-label={`Remove ${att.fileName}`}
                     onClick={() => removeDraftAttachment(sessionId, att.id)}
-                    className="flex h-4 w-4 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                    className="flex h-4 w-4 cursor-pointer items-center justify-center rounded text-neutral-400 hover:bg-neutral-200 hover:text-neutral-900"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -400,11 +401,11 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
             onPaste={handlePaste}
             placeholder={placeholder}
             aria-label="Message composer"
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+            className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm leading-relaxed text-neutral-900 ring-0 outline-none placeholder:text-neutral-400 focus:ring-0"
           />
 
-          <div className="flex items-center justify-between gap-2 px-2.5 pb-2">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+            <div className="flex items-center gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -424,12 +425,12 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                 title="Attach file (or paste / drop)"
               >
                 {uploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                  <SpinLoader size="xs" label="Uploading" />
                 ) : (
-                  <Paperclip className="h-4 w-4 text-muted-foreground" />
+                  <Paperclip className="h-4 w-4 text-neutral-500" />
                 )}
               </Button>
-              <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              <span className="hidden text-[11px] text-neutral-400 md:inline">
                 Enter to {running ? 'queue' : 'send'} · Shift+Enter for newline
               </span>
             </div>
@@ -437,22 +438,21 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
             <div className="flex items-center gap-1.5">
               {running && (
                 <>
-                  <Button
+                  <DepthOutlineButton
                     size="xs"
-                    variant="outline"
                     disabled={!canSend || isCommand}
                     onClick={() => void sendMessage('steer')}
                     title="Deliver at the next step boundary"
                   >
                     <CornerDownRight className="h-3.5 w-3.5" />
                     Steer
-                  </Button>
+                  </DepthOutlineButton>
                   <Button
                     size="xs"
                     variant="secondary"
                     onClick={onStop}
                     aria-label="Stop active turn"
-                    className="text-foreground"
+                    className="text-neutral-800"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     Stop
@@ -460,15 +460,16 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                 </>
               )}
 
-              <Button
+              <ThreeDButton
                 size="sm"
+                variant="solid"
                 disabled={!canSend}
                 onClick={() => void sendMessage('queue')}
                 aria-label={running ? 'Queue message' : 'Send message'}
               >
                 {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
                 <span>{running ? 'Queue' : 'Send'}</span>
-              </Button>
+              </ThreeDButton>
             </div>
           </div>
         </div>

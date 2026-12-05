@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { Workspace } from '@/api/types';
+import { HoldToDeleteButton, ThreeDButton } from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -145,17 +146,25 @@ export function RemoveWorkspaceDialog({ workspace, onOpenChange, onRemoved }: Re
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="md:items-center">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Cancel
           </Button>
-          <Button
-            variant={deleteFiles ? 'destructive' : 'default'}
-            disabled={!canSubmit}
-            onClick={handleConfirm}
-          >
-            {busy ? 'Working…' : deleteFiles ? 'Delete permanently' : 'Remove from Blazorly'}
-          </Button>
+          {deleteFiles ? (
+            <HoldToDeleteButton
+              key={workspace.id}
+              size="sm"
+              holdMs={900}
+              label={busy ? 'Deleting…' : 'Hold to delete permanently'}
+              doneLabel="Deleting…"
+              disabled={!canSubmit}
+              onHoldComplete={() => void handleConfirm()}
+            />
+          ) : (
+            <ThreeDButton size="sm" disabled={!canSubmit} onClick={handleConfirm}>
+              {busy ? 'Working…' : 'Remove from Blazorly'}
+            </ThreeDButton>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

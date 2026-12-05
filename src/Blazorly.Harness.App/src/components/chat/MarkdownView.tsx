@@ -1,8 +1,8 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
-import { Check, Copy } from 'lucide-react';
+import { CopyButton } from '@/components/opensource-ui';
 import { cn } from '@/lib/utils';
 import { MermaidDiagram } from './MermaidDiagram';
 
@@ -13,8 +13,6 @@ interface MarkdownViewProps {
 }
 
 function CodeBlock({ language, code, settled }: { language: string; code: string; settled: boolean }) {
-  const [copied, setCopied] = useState(false);
-
   const highlighted = useMemo(() => {
     try {
       if (language && hljs.getLanguage(language)) {
@@ -33,34 +31,17 @@ function CodeBlock({ language, code, settled }: { language: string; code: string
     return <MermaidDiagram code={code} settled={settled} />;
   }
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // clipboard unavailable
-    }
-  };
-
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border bg-muted/45 px-3 py-1">
-        <span className="font-mono text-[11px] text-muted-foreground">{language || 'text'}</span>
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-        >
-          {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
+    <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
+      <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3 py-1.5">
+        <span className="font-mono text-[11px] text-neutral-500">{language || 'text'}</span>
+        <CopyButton value={code} label="Copy" copiedLabel="Copied" size="xs" />
       </div>
-      <pre className="overflow-x-auto p-3 text-xs leading-relaxed">
+      <pre className="overflow-x-auto bg-white p-3.5 text-xs leading-relaxed">
         {highlighted ? (
           <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} />
         ) : (
-          <code>{code}</code>
+          <code className="text-neutral-800">{code}</code>
         )}
       </pre>
     </div>

@@ -627,6 +627,30 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         }
     }
 
+    [Fact]
+    public async Task Host_ShutsDownPromptly_WithOpenEventStreamWebSocket()
+    {
+        var host = await StartHostAsync();
+        using var wsClient = new ClientWebSocket();
+        try
+        {
+            var wsUri = new Uri($"ws://127.0.0.1:{host.BaseUri.Port}/api/events?replay=false");
+            await wsClient.ConnectAsync(wsUri, CancellationToken.None);
+
+            // Simulate Ctrl+C while a browser tab still holds /api/events open.
+            var sw = Stopwatch.StartNew();
+            await host.App.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            sw.Stop();
+
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3),
+                $"Expected prompt shutdown with open /api/events WebSocket, took {sw.Elapsed.TotalSeconds:F2}s");
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
+
     private static async Task<JsonElement> ReceiveWsJsonAsync(ClientWebSocket ws)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));

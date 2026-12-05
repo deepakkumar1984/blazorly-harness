@@ -16,9 +16,9 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { Workspace, WorkspaceFileEntry } from '@/api/types';
+import { HoldToDeleteButton } from '@/components/opensource-ui';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -26,7 +26,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -320,16 +320,15 @@ export function WorkspaceExplorer({ workspace, onFileOpened }: WorkspaceExplorer
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
+            <HoldToDeleteButton
+              key={deleteTarget?.relativePath ?? 'none'}
+              size="sm"
+              holdMs={700}
+              label={busy ? 'Deleting…' : 'Hold to delete'}
+              doneLabel="Deleting…"
               disabled={busy}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleDelete();
-              }}
-              className={buttonVariants({ variant: 'destructive' })}
-            >
-              {busy ? 'Deleting…' : 'Delete'}
-            </AlertDialogAction>
+              onHoldComplete={() => void handleDelete()}
+            />
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -375,7 +374,7 @@ function TreeNode({
         className={cn(
           'group flex items-center gap-1 rounded-md pr-1 text-xs transition-colors',
           isActive
-            ? 'bg-card font-medium text-foreground shadow-[var(--shadow-sm)] ring-1 ring-border'
+            ? 'border border-neutral-200 bg-white font-medium text-neutral-900'
             : 'text-foreground/85 hover:bg-accent/70 hover:text-foreground',
         )}
         style={{ paddingLeft: 6 + depth * 12 }}

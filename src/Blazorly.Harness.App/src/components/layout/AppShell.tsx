@@ -130,7 +130,7 @@ export function AppShell() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/35 backdrop-blur-[2px] dark:bg-black/60"
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative z-10 h-full w-[280px] max-w-[85vw] shadow-[var(--shadow-lg)]">
@@ -154,7 +154,7 @@ export function AppShell() {
               type="button"
               aria-label="Close navigation menu"
               onClick={() => setMobileMenuOpen(false)}
-              className="absolute -right-10 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-card text-foreground shadow-[var(--shadow-md)]"
+              className="absolute -right-10 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 shadow-sm"
             >
               <X className="h-4 w-4" />
             </button>
@@ -163,10 +163,10 @@ export function AppShell() {
       )}
 
       {/* Main canvas */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <div className="flex items-center">
           {!sidebarOpen && (
-            <div className="hidden h-9 items-center border-b border-r border-border bg-sidebar/60 px-1.5 md:flex">
+            <div className="hidden h-9 items-center border-b border-r border-neutral-200 bg-neutral-50 px-1.5 md:flex">
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -174,18 +174,18 @@ export function AppShell() {
                 aria-label="Show sidebar"
                 title="Show sidebar"
               >
-                <PanelLeftOpen className="h-4 w-4 text-muted-foreground" />
+                <PanelLeftOpen className="h-4 w-4 text-neutral-500" />
               </Button>
             </div>
           )}
-          <div className="flex h-9 items-center border-b border-r border-border bg-sidebar/60 px-1.5 md:hidden">
+          <div className="flex h-9 items-center border-b border-r border-neutral-200 bg-neutral-50 px-1.5 md:hidden">
             <Button
               size="icon-sm"
               variant="ghost"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
             >
-              <PanelLeftOpen className="h-4 w-4 text-muted-foreground" />
+              <PanelLeftOpen className="h-4 w-4 text-neutral-500" />
             </Button>
           </div>
           <div className="min-w-0 flex-1">

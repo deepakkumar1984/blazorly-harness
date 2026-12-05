@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Code2, Eye } from 'lucide-react';
-import { resolveTheme, useAppearanceStore } from '@/stores/appearance';
+import { CopyButton } from '@/components/opensource-ui';
+import { isDarkSurface, useAppearanceStore } from '@/stores/appearance';
 
 interface MermaidDiagramProps {
   code: string;
@@ -18,8 +19,8 @@ function loadMermaid() {
 
 export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
   const reactId = useId().replace(/[:]/g, '');
-  const themeMode = useAppearanceStore((s) => s.theme);
-  const resolved = resolveTheme(themeMode);
+  const surface = useAppearanceStore((s) => s.surface);
+  const dark = isDarkSurface(surface);
 
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,8 +37,8 @@ export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
-          theme: resolved === 'dark' ? 'dark' : 'neutral',
-          fontFamily: '"DM Sans", sans-serif',
+          theme: dark ? 'dark' : 'neutral',
+          fontFamily: '"Geist", sans-serif',
         });
         const renderId = `mmd-${reactId}-${Date.now()}`;
         const result = await mermaid.render(renderId, code.trim());
@@ -57,28 +58,31 @@ export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
     return () => {
       cancelled = true;
     };
-  }, [code, settled, resolved, reactId]);
+  }, [code, settled, reactId, dark]);
 
   if (!settled) {
     return (
-      <div className="my-3 rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs text-muted-foreground">
+      <div className="my-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-500">
         Streaming diagram…
       </div>
     );
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5">
-        <span className="font-mono text-[11px] font-medium text-muted-foreground">mermaid</span>
-        <button
-          type="button"
-          onClick={() => setShowSource((v) => !v)}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-        >
-          {showSource ? <Eye className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-          <span>{showSource ? 'Diagram' : 'Source'}</span>
-        </button>
+    <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
+      <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3 py-1.5">
+        <span className="font-mono text-[11px] font-medium text-neutral-500">mermaid</span>
+        <div className="flex items-center gap-1.5">
+          <CopyButton value={code} label="Copy" copiedLabel="Copied" size="xs" />
+          <button
+            type="button"
+            onClick={() => setShowSource((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+          >
+            {showSource ? <Eye className="h-3 w-3" /> : <Code2 className="h-3 w-3" />}
+            <span>{showSource ? 'Diagram' : 'Source'}</span>
+          </button>
+        </div>
       </div>
 
       {showSource || error || !svg ? (

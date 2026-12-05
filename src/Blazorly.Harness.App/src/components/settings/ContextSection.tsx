@@ -152,10 +152,10 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   aria-checked={active}
                   onClick={() => onChange({ persistence: opt.id })}
                   className={cn(
-                    'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer',
+                    'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors',
                     active
-                      ? 'border-primary bg-primary/10 text-foreground'
-                      : 'border-border bg-background/60 text-muted-foreground hover:border-border-strong hover:text-foreground',
+                      ? 'border-primary bg-neutral-50 text-neutral-900'
+                      : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                   )}
                 >
                   <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-primary-text' : 'text-muted-foreground')} />
@@ -224,10 +224,10 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                     type="button"
                     onClick={() => onChange({ compactionThreshold: v })}
                     className={cn(
-                      'rounded border px-1.5 py-0.5 transition-colors cursor-pointer',
+                      'cursor-pointer rounded-md border px-1.5 py-0.5 transition-colors',
                       active
-                        ? 'border-primary/50 bg-primary/10 text-primary-text'
-                        : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                     )}
                   >
                     {Math.round(v * 100)}%
@@ -266,10 +266,10 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   type="button"
                   onClick={() => onChange({ contextWindowTokens: p.value })}
                   className={cn(
-                    'rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer',
+                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
                     draft.contextWindowTokens === p.value
-                      ? 'border-primary/50 bg-primary/10 text-primary-text'
-                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                   )}
                 >
                   {p.label}
@@ -304,10 +304,10 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   type="button"
                   onClick={() => onChange({ maxOutputTokens: p.value })}
                   className={cn(
-                    'rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer',
+                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
                     draft.maxOutputTokens === p.value
-                      ? 'border-primary/50 bg-primary/10 text-primary-text'
-                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                   )}
                 >
                   {p.label}

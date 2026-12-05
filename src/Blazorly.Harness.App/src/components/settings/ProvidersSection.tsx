@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { CatalogProviderDto, ModelInfoDto, ProviderSummaryDto, SettingsSnapshot } from '@/api/types';
 import {
+  HoldToDeleteButton,
+  PasswordFieldInput,
+  SearchInput,
+  SelectFieldInput,
+  ThreeDButton,
+  type SelectFieldOption,
+} from '@/components/opensource-ui';
+import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -15,7 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -109,49 +116,38 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
         </p>
       </div>
 
-      {/* Default route */}
-      <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-foreground">Default provider</span>
-          <select
-            value={settings.activeProvider}
-            onChange={(e) => void handleDefaultProviderChange(e.target.value)}
-            disabled={disabled}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="">Select a configured provider</option>
-            {settings.providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.displayName}
-                {p.keyClass === 'missing' ? ' — key missing' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+      {/* Default route — Opensource UI SelectFieldInput */}
+      <div className="grid gap-4 rounded-2xl border border-neutral-200 bg-white p-4 md:grid-cols-2">
+        <SelectFieldInput
+          label="Default provider"
+          placeholder="Select a configured provider"
+          value={settings.activeProvider}
+          disabled={disabled}
+          onValueChange={(val) => void handleDefaultProviderChange(val)}
+          options={settings.providers.map((p) => ({
+            value: p.id,
+            label: `${p.displayName}${p.keyClass === 'missing' ? ' — key missing' : ''}`,
+          }))}
+        />
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-foreground">Default model</span>
-          <select
-            value={settings.activeModel}
-            onChange={(e) => void handleDefaultModelChange(e.target.value)}
-            disabled={disabled || settings.activeModels.length === 0}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {settings.activeModels.length === 0 && <option value="">Discover or enter model IDs</option>}
-            {settings.activeModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name || m.id}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectFieldInput
+          label="Default model"
+          placeholder="Discover or enter model IDs"
+          value={settings.activeModel}
+          disabled={disabled || settings.activeModels.length === 0}
+          onValueChange={(val) => void handleDefaultModelChange(val)}
+          options={settings.activeModels.map((m) => ({
+            value: m.id,
+            label: m.name || m.id,
+          }))}
+        />
       </div>
 
       {/* Configured providers table */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">Configured providers</h3>
-          <Button
+          <h3 className="text-sm font-semibold text-neutral-900">Configured providers</h3>
+          <ThreeDButton
             size="sm"
             onClick={() => {
               setEditingProvider(null);
@@ -159,9 +155,9 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
             }}
             disabled={disabled}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             Add provider
-          </Button>
+          </ThreeDButton>
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
@@ -278,12 +274,14 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void handleRemoveProvider()}
-              className={buttonVariants({ variant: 'destructive' })}
-            >
-              Remove provider
-            </AlertDialogAction>
+            <HoldToDeleteButton
+              key={removeTarget?.id ?? 'none'}
+              size="sm"
+              holdMs={700}
+              label="Hold to remove"
+              doneLabel="Removing…"
+              onHoldComplete={() => void handleRemoveProvider()}
+            />
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -487,6 +485,24 @@ function ProviderEditorDialog({
   const defaultUrl = catalogMatch?.defaultBaseUrl ?? editing?.defaultBaseUrl ?? null;
   const showResetUrl = Boolean(defaultUrl && baseUrl.trim().replace(/\/+$/, '') !== defaultUrl.replace(/\/+$/, ''));
 
+  const providerOptions = useMemo<SelectFieldOption[]>(() => {
+    const opts: SelectFieldOption[] = [];
+    for (const grp of groupedCatalog) {
+      const groupLabel = formatCategoryLabel(grp.category);
+      for (const p of grp.items) {
+        opts.push({ value: p.id, label: p.name, group: groupLabel });
+      }
+    }
+    opts.push({ value: '__custom', label: 'Custom gateway…', group: 'Custom' });
+    return opts;
+  }, [groupedCatalog]);
+
+  const apiProtocolOptions: readonly SelectFieldOption[] = [
+    { value: 'openai', label: 'OpenAI-compatible (auto)' },
+    { value: 'responses', label: 'OpenAI Responses' },
+    { value: 'anthropic', label: 'Anthropic Messages' },
+  ];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl" onPointerDownOutside={(e) => e.preventDefault()}>
@@ -500,41 +516,22 @@ function ProviderEditorDialog({
         </DialogHeader>
 
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-foreground">Provider</span>
-              <select
-                value={providerKey}
-                disabled={Boolean(editing)}
-                onChange={(e) => handleProviderSelect(e.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground disabled:opacity-60"
-              >
-                <option value="">Select provider…</option>
-                {groupedCatalog.map((grp) => (
-                  <optgroup key={grp.category} label={formatCategoryLabel(grp.category)}>
-                    {grp.items.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                <option value="__custom">Custom gateway…</option>
-              </select>
-            </label>
+          <div className="grid gap-3 md:grid-cols-2">
+            <SelectFieldInput
+              label="Provider"
+              placeholder="Select provider…"
+              value={providerKey}
+              disabled={Boolean(editing)}
+              onValueChange={handleProviderSelect}
+              options={providerOptions}
+            />
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-foreground">API protocol</span>
-              <select
-                value={apiType}
-                onChange={(e) => setApiType(e.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground"
-              >
-                <option value="openai">OpenAI-compatible (auto)</option>
-                <option value="responses">OpenAI Responses</option>
-                <option value="anthropic">Anthropic Messages</option>
-              </select>
-            </label>
+            <SelectFieldInput
+              label="API protocol"
+              value={apiType}
+              onValueChange={setApiType}
+              options={apiProtocolOptions}
+            />
 
             {isCustom && (
               <label className="flex flex-col gap-1.5 sm:col-span-2">
@@ -591,13 +588,14 @@ function ProviderEditorDialog({
                   </label>
                 )}
               </div>
-              <Input
+              <PasswordFieldInput
                 id="provider-api-key"
-                type="password"
                 value={apiKey}
                 disabled={clearSavedKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={editing?.hasSavedKey ? editing.keyHint : 'sk-…'}
+                showLabel="Show API key"
+                hideLabel="Hide API key"
                 autoComplete="off"
               />
               {!isCustom && (catalogMatch?.apiKeyEnv || editing?.apiKeyEnv) && (
@@ -669,15 +667,14 @@ function ProviderEditorDialog({
             {listedModels.length > 0 && (
               <div className="space-y-1.5">
                 {listedModels.length > 6 && (
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={modelFilter}
-                      onChange={(e) => setModelFilter(e.target.value)}
-                      placeholder="Filter listed models…"
-                      className="h-7 pl-8 text-xs"
-                    />
-                  </div>
+                  <SearchInput
+                    compact
+                    value={modelFilter}
+                    onChange={(val) => setModelFilter(val)}
+                    onClear={() => setModelFilter('')}
+                    placeholder="Filter listed models…"
+                    label="Filter listed models"
+                  />
                 )}
 
                 <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-background p-1.5">
@@ -734,9 +731,9 @@ function ProviderEditorDialog({
             <Button variant="outline" type="button" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !providerKey}>
+            <ThreeDButton type="submit" size="sm" disabled={saving || !providerKey}>
               {saving ? 'Saving…' : 'Save provider'}
-            </Button>
+            </ThreeDButton>
           </DialogFooter>
         </form>
       </DialogContent>

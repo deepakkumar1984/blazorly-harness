@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUp, Folder, FolderOpen, Home } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { ThreeDButton } from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -197,9 +198,9 @@ export function AddWorkspaceDialog({ open, onOpenChange, onAdded }: AddWorkspace
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <ThreeDButton type="submit" size="sm" disabled={submitting}>
               {submitting ? 'Adding…' : 'Add workspace'}
-            </Button>
+            </ThreeDButton>
           </DialogFooter>
         </form>
       </DialogContent>

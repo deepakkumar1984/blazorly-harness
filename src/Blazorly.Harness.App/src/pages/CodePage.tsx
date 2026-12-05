@@ -4,7 +4,7 @@ import { Code2, MessageSquarePlus } from 'lucide-react';
 import { api } from '@/api/client';
 import { CodeWorkspace } from '@/components/editor/CodeWorkspace';
 import type { AppShellContext } from '@/components/layout/AppShell';
-import { Button } from '@/components/ui/button';
+import { ThreeDButton } from '@/components/opensource-ui';
 import { useWorkspaceStore } from '@/stores/workspace';
 
 export function CodePage() {
@@ -22,21 +22,21 @@ export function CodePage() {
   const workspace = wsData?.workspaces.find((w) => w.id === targetWsId) ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Code2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <Code2 className="h-4 w-4 shrink-0 text-neutral-400" />
           <h1
-            className="truncate text-sm font-semibold tracking-tight text-foreground"
+            className="truncate text-sm font-semibold tracking-tight text-neutral-900"
             title={workspace?.root}
           >
             {workspace?.name ?? 'Workspace editor'}
           </h1>
         </div>
-        <Button size="xs" onClick={() => void createNewChat()}>
+        <ThreeDButton size="xs" onClick={() => void createNewChat()}>
           <MessageSquarePlus className="h-3.5 w-3.5" />
           New chat
-        </Button>
+        </ThreeDButton>
       </header>
 
       <CodeWorkspace />

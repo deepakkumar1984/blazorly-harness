@@ -14,7 +14,7 @@ import { BottomDock } from '@/components/dock/BottomDock';
 import { CodeWorkspace } from '@/components/editor/CodeWorkspace';
 import type { AppShellContext } from '@/components/layout/AppShell';
 import { TrajectoryView } from '@/components/trajectory/TrajectoryView';
-import { Button } from '@/components/ui/button';
+import { DepthOutlineButton, SpinLoader, ThreeDButton } from '@/components/opensource-ui';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspaceStore } from '@/stores/workspace';
 
@@ -100,9 +100,12 @@ export function SessionPage() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col">
-        <div className="flex h-12 items-center justify-between border-b border-border px-4">
-          <Skeleton className="h-5 w-48" />
+      <div className="flex flex-1 flex-col bg-background">
+        <div className="flex h-12 items-center justify-between border-b border-neutral-200 px-4">
+          <div className="flex items-center gap-2.5">
+            <SpinLoader size="xs" label="Loading session" />
+            <Skeleton className="h-4 w-44" />
+          </div>
           <div className="flex gap-2">
             <Skeleton className="h-7 w-28" />
             <Skeleton className="h-7 w-20" />
@@ -110,8 +113,8 @@ export function SessionPage() {
         </div>
         <div className="mx-auto w-full max-w-[76ch] flex-1 space-y-4 p-6">
           <Skeleton className="ml-auto h-12 w-2/3 rounded-2xl" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-10 w-3/4" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-10 w-3/4 rounded-xl" />
         </div>
       </div>
     );
@@ -120,14 +123,14 @@ export function SessionPage() {
   if (error || !snapshot) {
     const isNotFound = error instanceof ApiError && error.status === 404;
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
-          <AlertCircle className="mx-auto h-7 w-7 text-muted-foreground" />
+      <div className="flex flex-1 items-center justify-center bg-neutral-50 p-6">
+        <div className="max-w-md space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 text-center">
+          <AlertCircle className="mx-auto h-7 w-7 text-neutral-400" />
           <div className="space-y-1">
-            <h1 className="text-base font-semibold text-foreground">
+            <h1 className="font-serif text-2xl font-normal text-neutral-900">
               {isNotFound ? 'Session not found' : 'Could not load session'}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-neutral-500">
               {isNotFound
                 ? `Session ${sessionId} no longer exists on this machine.`
                 : error instanceof Error
@@ -137,15 +140,15 @@ export function SessionPage() {
           </div>
           <div className="flex items-center justify-center gap-2">
             {!isNotFound && (
-              <Button size="sm" variant="outline" onClick={() => void refetch()}>
+              <DepthOutlineButton size="sm" onClick={() => void refetch()}>
                 <RefreshCw className="h-3.5 w-3.5" />
                 Retry
-              </Button>
+              </DepthOutlineButton>
             )}
-            <Button size="sm" onClick={() => void createNewChat()}>
+            <ThreeDButton size="sm" onClick={() => void createNewChat()}>
               <MessageSquarePlus className="h-3.5 w-3.5" />
               New chat
-            </Button>
+            </ThreeDButton>
           </div>
         </div>
       </div>

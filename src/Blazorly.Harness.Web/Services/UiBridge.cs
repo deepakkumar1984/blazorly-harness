@@ -154,6 +154,16 @@ public sealed class UiInteractions
         return resolved;
     }
 
+    /// <summary>Abandons every parked interaction immediately (used during graceful host shutdown).</summary>
+    public void CancelAll()
+    {
+        foreach (var id in _pending.Keys.ToArray())
+        {
+            if (_pending.TryRemove(id, out var interaction))
+                interaction.Completion.TrySetResult("cancelled");
+        }
+    }
+
     /// <summary>
     /// Drops a parked ask whose wait ended with no answer (tool timeout, or the turn was
     /// cancelled). Leaving it pending keeps a dead card on screen that silently swallows whatever

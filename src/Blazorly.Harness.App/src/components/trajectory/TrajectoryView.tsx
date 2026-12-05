@@ -13,7 +13,6 @@ import {
   Layers,
   Loader2,
   RefreshCw,
-  Search,
   Terminal,
   User,
   Wrench,
@@ -21,9 +20,9 @@ import {
 import { api } from '@/api/client';
 import type { RawTrajectoryRow, TrajectoryRow, TrajectoryTurnRow } from '@/api/types';
 import { JsonTree } from '@/components/chat/JsonTree';
+import { SearchInput, SegmentedToggleButton } from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn, formatDurationMs } from '@/lib/utils';
 
@@ -100,50 +99,34 @@ export function TrajectoryView({ sessionId, running }: TrajectoryViewProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-sidebar/40 px-4 py-2">
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode('structured')}
-              className={cn(
-                'rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                mode === 'structured'
-                  ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Timeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('raw')}
-              className={cn(
-                'rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                mode === 'raw'
-                  ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Raw events
-            </button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-4 py-2">
+        <div className="flex items-center gap-2.5">
+          <SegmentedToggleButton
+            aria-label="Trajectory mode"
+            size="xs"
+            options={[
+              { value: 'structured', label: 'Timeline' },
+              { value: 'raw', label: 'Raw events' },
+            ]}
+            value={mode}
+            onValueChange={(v) => setMode(v as 'structured' | 'raw')}
+          />
 
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-neutral-400">
             {totalEvents.toLocaleString()} event{totalEvents === 1 ? '' : 's'}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="relative w-52">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter events…"
-              className="h-7 pl-8 text-xs"
-            />
-          </div>
+          <SearchInput
+            compact
+            containerClassName="w-52"
+            value={filter}
+            onChange={(val) => setFilter(val)}
+            onClear={() => setFilter('')}
+            placeholder="Filter events…"
+            label="Filter trajectory events"
+          />
           <Button
             size="icon-sm"
             variant="ghost"
@@ -151,7 +134,7 @@ export function TrajectoryView({ sessionId, running }: TrajectoryViewProps) {
             onClick={() => (mode === 'structured' ? void refetchStructured() : void refetchRaw())}
           >
             <RefreshCw
-              className={cn('h-3.5 w-3.5 text-muted-foreground', (fetchingStructured || fetchingRaw) && 'animate-spin')}
+              className={cn('h-3.5 w-3.5 text-neutral-500', (fetchingStructured || fetchingRaw) && 'animate-spin')}
             />
           </Button>
         </div>

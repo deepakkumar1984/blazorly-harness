@@ -1,8 +1,13 @@
 import { useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle, ShieldAlert } from 'lucide-react';
+import { BookOpen, Check, HelpCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { AskQuestion, PendingInteraction } from '@/api/types';
+import {
+  DepthOutlineButton,
+  SystemAlertBanner,
+  ThreeDButton,
+} from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -56,30 +61,27 @@ function ApprovalCard({ interaction, onAnswered }: { interaction: PendingInterac
   };
 
   return (
-    <div className="rounded-xl border border-warning/45 bg-card p-4 shadow-[var(--shadow-md)]">
-      <div className="flex items-start gap-3">
-        <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
-        <div className="min-w-0 flex-1 space-y-2">
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              Approval requested · <code className="font-mono text-xs">{interaction.toolName ?? 'tool'}</code>
-            </p>
-            {interaction.reason && <p className="mt-1 text-sm text-muted-foreground">{interaction.reason}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button size="sm" disabled={busy} onClick={() => void respond('allowed')}>
+    <SystemAlertBanner
+      tone="warning"
+      appName="Approval requested"
+      title={interaction.toolName ?? 'tool'}
+      description={
+        <div className="space-y-2.5">
+          {interaction.reason && <p className="text-sm text-neutral-600">{interaction.reason}</p>}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <ThreeDButton size="xs" variant="solid" disabled={busy} onClick={() => void respond('allowed')}>
               Allow once
-            </Button>
-            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void respond('rejected')}>
+            </ThreeDButton>
+            <ThreeDButton size="xs" variant="danger" disabled={busy} onClick={() => void respond('rejected')}>
               Reject
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void respond('cancelled')}>
+            </ThreeDButton>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => void respond('cancelled')}>
               Cancel
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+      }
+    />
   );
 }
 
@@ -163,28 +165,28 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
   const singleDocQuestion = interaction.document && questions.length === 1 ? questions[0] : null;
 
   return (
-    <div className="rounded-xl border border-primary/35 bg-card p-4 shadow-[var(--shadow-md)]">
+    <div className="rounded-2xl border border-primary/25 bg-white p-4 shadow-[var(--shadow-md)]">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2">
           <HelpCircle className="h-4 w-4 text-primary-text" />
-          <span className="text-sm font-semibold text-foreground">
+          <span className="text-sm font-semibold text-neutral-900">
             {interaction.document ? interaction.document.title : 'Input needed'}
           </span>
         </div>
         {questions.length > 1 && (
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-neutral-500">
             {answeredCount}/{questions.length} answered
           </span>
         )}
       </div>
 
       {interaction.document && (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{interaction.document.preview}</p>
-          <Button size="xs" variant="outline" onClick={() => setPlanOpen(true)}>
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
+          <p className="min-w-0 flex-1 truncate text-xs text-neutral-600">{interaction.document.preview}</p>
+          <DepthOutlineButton size="xs" onClick={() => setPlanOpen(true)}>
             <BookOpen className="h-3.5 w-3.5" />
             Read document
-          </Button>
+          </DepthOutlineButton>
         </div>
       )}
 
@@ -195,11 +197,15 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
           return (
             <div key={q.id} className="space-y-2">
               <div>
-                {q.header && <span className="text-xs font-medium text-primary-text">{q.header}</span>}
-                <p className="text-sm text-foreground">{q.question}</p>
+                {q.header && (
+                  <span className="font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                    {q.header}
+                  </span>
+                )}
+                <p className="text-sm text-neutral-900">{q.question}</p>
               </div>
               {hasOptions ? (
-                <div className="grid gap-1.5 sm:grid-cols-2">
+                <div className="grid gap-1.5 md:grid-cols-2">
                   {q.options!.map((opt) => {
                     const selected = picked.includes(opt.label);
                     return (
@@ -208,24 +214,24 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
                         type="button"
                         onClick={() => toggleOption(q, opt.label)}
                         className={cn(
-                          'flex items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors cursor-pointer',
+                          'flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
                           selected
-                            ? 'border-primary bg-primary/10 text-foreground'
-                            : 'border-border bg-background hover:border-border-strong hover:bg-accent/40',
+                            ? 'border-primary bg-neutral-50 text-neutral-900'
+                            : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50',
                         )}
                       >
                         <span
                           className={cn(
                             'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong',
+                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-neutral-300',
                           )}
                         >
                           {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                         </span>
                         <span className="min-w-0">
-                          <span className="block font-medium text-foreground">{opt.label}</span>
+                          <span className="block font-medium text-neutral-900">{opt.label}</span>
                           {opt.description && (
-                            <span className="mt-0.5 block text-muted-foreground">{opt.description}</span>
+                            <span className="mt-0.5 block text-neutral-500">{opt.description}</span>
                           )}
                         </span>
                       </button>
@@ -248,9 +254,9 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}>
           Dismiss
         </Button>
-        <Button size="sm" disabled={busy || answeredCount === 0} onClick={() => void submitPayload()}>
+        <ThreeDButton size="sm" disabled={busy || answeredCount === 0} onClick={() => void submitPayload()}>
           {busy ? 'Sending…' : 'Submit'}
-        </Button>
+        </ThreeDButton>
       </div>
 
       {interaction.document && (

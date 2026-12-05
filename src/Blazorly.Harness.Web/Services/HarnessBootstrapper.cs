@@ -1263,7 +1263,22 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
             settings.Model = "";
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        CancelAllAgents();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Requests cancellation on every live agent without blocking (called as soon as host shutdown starts).</summary>
+    public void CancelAllAgents()
+    {
+        if (Agents is null) return;
+        foreach (var agent in Agents.LiveAgents())
+        {
+            try { agent.Cancel(AgentCancelCause.Disposed()); }
+            catch { /* best-effort shutdown signal */ }
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -1272,7 +1287,23 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         try
         {
             if (Agents is not null)
-                foreach (var agent in Agents.LiveAgents()) await agent.DisposeAsync().ConfigureAwait(false);
+            {
+                var liveAgents = Agents.LiveAgents().ToArray();
+                foreach (var agent in liveAgents)
+                {
+                    try { agent.Cancel(AgentCancelCause.Disposed()); }
+                    catch { /* best-effort cancel */ }
+                }
+                if (liveAgents.Length > 0)
+                {
+                    // Dispose live agents concurrently with a bounded grace window so a wedged
+                    // outbound call or child process can never hang Ctrl+C shutdown.
+                    var disposeTasks = liveAgents.Select(a => a.DisposeAsync().AsTask()).ToArray();
+                    try { await Task.WhenAll(disposeTasks).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+                    catch (TimeoutException) { }
+                    catch { /* disposal continues */ }
+                }
+            }
         }
         finally
         {

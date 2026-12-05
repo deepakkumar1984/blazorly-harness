@@ -26,6 +26,13 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { ProjectCommand, SessionSnapshot } from '@/api/types';
+import {
+  CopyButton,
+  DepthOutlineButton,
+  ProgressRingCard,
+  SearchInput,
+  SegmentedToggleButton,
+} from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -274,17 +281,31 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
     }
   };
 
-  const viewTabs: { id: SessionViewMode; label: string; icon: typeof MessageSquare }[] = [
-    { id: 'chat', label: 'Chat', icon: MessageSquare },
-    { id: 'trajectory', label: 'Trajectory', icon: Activity },
-    { id: 'code', label: 'Code', icon: Code2 },
-  ];
+  const viewOptions = useMemo(
+    () => [
+      { value: 'chat', label: 'Chat', icon: <MessageSquare className="h-3 w-3" /> },
+      { value: 'trajectory', label: 'Trajectory', icon: <Activity className="h-3 w-3" /> },
+      { value: 'code', label: 'Code', icon: <Code2 className="h-3 w-3" /> },
+    ],
+    [],
+  );
 
   const railBadgeCount = snapshot.todos.length + snapshot.delegations.length;
   const ctxPercent = snapshot.context?.occupancyPercent ?? 0;
+  const ctxWindow = snapshot.context?.contextWindowTokens ?? 0;
+  const ctxSysTools = (snapshot.context?.systemTokens ?? 0) + (snapshot.context?.toolsTokens ?? 0);
+  const ctxMessages = snapshot.context?.messageTokens ?? 0;
+  const ctxSysPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxSysTools / ctxWindow) * 100)) : 0;
+  const ctxMsgPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxMessages / ctxWindow) * 100)) : 0;
+  const ctxRingColors =
+    ctxPercent >= 85
+      ? { start: '#f43f5e', end: '#e11d48' }
+      : ctxPercent >= 65
+        ? { start: '#f59e0b', end: '#d97706' }
+        : { start: 'var(--primary-ring-start)', end: 'var(--primary-ring-end)' };
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
       {/* Left: inline editable session title + view switcher */}
       <div className="flex min-w-0 items-center gap-3">
         {editingTitle ? (
@@ -305,7 +326,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
             />
           </form>
         ) : (
-          <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground">
+          <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-neutral-900">
             <button
               type="button"
               onClick={() => {
@@ -313,47 +334,29 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 setEditingTitle(true);
               }}
               title="Click to rename chat"
-              className="max-w-[260px] truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-accent cursor-pointer"
+              className="max-w-[260px] cursor-pointer truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-neutral-100"
             >
               {snapshot.title}
             </button>
           </h1>
         )}
 
-        <div
-          role="tablist"
-          aria-label="Session view"
-          className="hidden items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5 sm:inline-flex"
-        >
-          {viewTabs.map((t) => {
-            const Icon = t.icon;
-            const active = sessionView === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setSessionView(t.id);
-                  if (t.id === 'chat' || t.id === 'trajectory') {
-                    openChatTab(snapshot.id, snapshot.title, snapshot.workspaceId);
-                  } else if (t.id === 'code' && activeFile) {
-                    openFileTab(activeFile.workspaceId, activeFile.path);
-                  }
-                }}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  active
-                    ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+        <div className="hidden md:block">
+          <SegmentedToggleButton
+            aria-label="Session view"
+            size="xs"
+            options={viewOptions}
+            value={sessionView}
+            onValueChange={(val) => {
+              const next = val as SessionViewMode;
+              setSessionView(next);
+              if (next === 'chat' || next === 'trajectory') {
+                openChatTab(snapshot.id, snapshot.title, snapshot.workspaceId);
+              } else if (next === 'code' && activeFile) {
+                openFileTab(activeFile.workspaceId, activeFile.path);
+              }
+            }}
+          />
         </div>
 
         {snapshot.planMode && (
@@ -374,30 +377,32 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
               className="max-w-[220px] gap-1.5 font-normal"
               title="Switch model or reasoning effort"
             >
-              <Cpu className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate font-medium text-foreground">
+              <Cpu className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+              <span className="truncate font-medium text-neutral-900">
                 {snapshot.route.hasModelRoute ? snapshot.route.modelName || snapshot.route.model : 'Pick model'}
               </span>
               {snapshot.route.reasoningEffort && (
-                <span className="shrink-0 text-muted-foreground">· {snapshot.route.reasoningEffort}</span>
+                <span className="shrink-0 text-neutral-400">· {snapshot.route.reasoningEffort}</span>
               )}
-              <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+              <ChevronDown className="h-3 w-3 shrink-0 text-neutral-400" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-80 p-2">
-            <div className="space-y-2">
-              <Input
+          <PopoverContent align="end" className="w-80 p-2.5">
+            <div className="space-y-2.5">
+              <SearchInput
+                compact
                 value={modelSearch}
-                onChange={(e) => setModelSearch(e.target.value)}
+                onChange={(val) => setModelSearch(val)}
+                onClear={() => setModelSearch('')}
                 placeholder="Filter models…"
-                className="h-8 text-xs"
+                label="Filter models"
               />
 
               {snapshot.route.supportedEfforts.length > 0 && snapshot.route.hasModelRoute && (
-                <div className="rounded-lg border border-border bg-muted/40 p-2">
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-2">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-neutral-500">
                     <span>Reasoning effort</span>
-                    <span className="font-mono">
+                    <span className="font-mono text-neutral-700">
                       {snapshot.route.reasoningEffort ?? snapshot.route.defaultReasoningEffort ?? 'default'}
                     </span>
                   </div>
@@ -413,10 +418,10 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                           type="button"
                           onClick={() => void handleSelectEffort(eff)}
                           className={cn(
-                            'rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                            'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
                             active
                               ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-card text-foreground hover:bg-accent',
+                              : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50',
                           )}
                         >
                           {eff}
@@ -429,7 +434,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
 
               <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
                 {filteredProviders.length === 0 ? (
-                  <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                  <div className="px-2 py-4 text-center text-xs text-neutral-400">
                     <p>No configured models match.</p>
                     <Button size="xs" variant="link" onClick={() => navigate('/settings')}>
                       Configure providers in Settings
@@ -438,7 +443,9 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 ) : (
                   filteredProviders.map((prov) => (
                     <div key={prov.id} className="space-y-0.5">
-                      <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">{prov.displayName}</div>
+                      <div className="px-2 py-1 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                        {prov.displayName}
+                      </div>
                       {prov.models.map((m) => {
                         const isSelected = prov.id === snapshot.route.provider && m.id === snapshot.route.model;
                         return (
@@ -447,14 +454,16 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                             type="button"
                             onClick={() => void handleSelectModel(prov.id, m.id)}
                             className={cn(
-                              'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
-                              isSelected ? 'bg-accent font-medium text-foreground' : 'hover:bg-accent/60 text-foreground',
+                              'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors',
+                              isSelected
+                                ? 'bg-neutral-100 font-medium text-neutral-900'
+                                : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900',
                             )}
                           >
                             <span className="min-w-0 truncate">{m.name || m.id}</span>
                             <span className="flex shrink-0 items-center gap-1.5">
                               {m.contextWindowTokens && (
-                                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                <span className="font-mono text-[11px] tabular-nums text-neutral-400">
                                   {formatTokens(m.contextWindowTokens)}
                                 </span>
                               )}
@@ -480,13 +489,15 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
               className="hidden gap-1.5 font-normal md:inline-flex"
               title="Switch session permission preset"
             >
-              <Shield className="h-3.5 w-3.5 text-muted-foreground" />
+              <Shield className="h-3.5 w-3.5 text-neutral-400" />
               <span>{snapshot.effectiveSandboxMode}</span>
-              <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              <ChevronDown className="h-3 w-3 text-neutral-400" />
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-72 space-y-1.5 p-2">
-            <p className="px-2 py-1 text-xs font-semibold text-foreground">Permission preset</p>
+            <p className="px-2 py-1 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+              Permission preset
+            </p>
             {SANDBOX_MODES.map((m) => {
               const active = snapshot.effectiveSandboxMode === m.id;
               return (
@@ -495,73 +506,78 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                   type="button"
                   onClick={() => void handleSelectSandbox(m.id)}
                   className={cn(
-                    'flex w-full items-start justify-between gap-2 rounded-lg p-2 text-left transition-colors cursor-pointer',
-                    active ? 'bg-accent' : 'hover:bg-accent/60',
+                    'flex w-full cursor-pointer items-start justify-between gap-2 rounded-lg border-l-2 p-2 text-left transition-colors',
+                    active
+                      ? 'border-primary bg-neutral-50'
+                      : 'border-transparent hover:border-neutral-200 hover:bg-neutral-50',
                   )}
                 >
                   <span>
-                    <span className="block text-xs font-medium text-foreground">{m.label}</span>
-                    <span className="block text-[11px] text-muted-foreground">{m.desc}</span>
+                    <span className="block text-xs font-medium text-neutral-900">{m.label}</span>
+                    <span className="block text-[11px] text-neutral-500">{m.desc}</span>
                   </span>
                   {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text" />}
                 </button>
               );
             })}
             {snapshot.sandboxDegraded && (
-              <p className="rounded-md bg-[var(--warning-soft)] px-2.5 py-2 text-[11px] text-warning">
+              <p className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-2 text-[11px] text-[var(--warning-text)]">
                 Host has no Linux Landlock confinement; shell commands run directly unless explicitly restricted.
               </p>
             )}
           </PopoverContent>
         </Popover>
 
-        {/* Context meter popover */}
+        {/* Context meter popover with Opensource UI ProgressRingCard */}
         {snapshot.context && (
           <Popover open={ctxOpen} onOpenChange={setCtxOpen}>
             <PopoverTrigger asChild>
-              <Button size="xs" variant="outline" className="hidden gap-1.5 font-normal tabular-nums sm:inline-flex">
-                <Gauge className="h-3.5 w-3.5 text-muted-foreground" />
+              <Button size="xs" variant="outline" className="hidden gap-1.5 font-normal tabular-nums md:inline-flex">
+                <Gauge className="h-3.5 w-3.5 text-neutral-400" />
                 <span>{ctxPercent}%</span>
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-72 space-y-3 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-foreground">Context window</span>
-                <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {ctxPercent}% of {formatTokens(snapshot.context.contextWindowTokens ?? 0)}
+              <ProgressRingCard
+                compact
+                className="border-0 p-0"
+                title={`Context · ${formatTokens(ctxWindow)}`}
+                progress={ctxPercent}
+                progressLabel="occupied"
+                ringStartColor={ctxRingColors.start}
+                ringEndColor={ctxRingColors.end}
+                stages={[
+                  {
+                    label: 'System',
+                    value: ctxSysPct,
+                    meta: formatTokens(ctxSysTools),
+                    color: 'bg-primary',
+                  },
+                  {
+                    label: 'Messages',
+                    value: ctxMsgPct,
+                    meta: formatTokens(ctxMessages),
+                    color: 'bg-neutral-500',
+                  },
+                ]}
+              />
+
+              <div className="flex items-center justify-between border-t border-neutral-100 pt-2 text-[11px] tabular-nums text-neutral-500">
+                <span>Total in / out</span>
+                <span className="font-mono text-neutral-700">
+                  {formatTokens(snapshot.context.totalInputTokens)} / {formatTokens(snapshot.context.totalOutputTokens)}
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn(
-                    'h-full rounded-full transition-[width]',
-                    ctxPercent >= 85 ? 'bg-destructive' : ctxPercent >= 65 ? 'bg-warning' : 'bg-primary',
-                  )}
-                  style={{ width: `${Math.min(100, ctxPercent)}%` }}
-                />
-              </div>
-              <dl className="grid grid-cols-2 gap-y-1.5 text-xs tabular-nums">
-                <dt className="text-muted-foreground">System + tools</dt>
-                <dd className="text-right font-mono">
-                  {formatTokens(snapshot.context.systemTokens + snapshot.context.toolsTokens)}
-                </dd>
-                <dt className="text-muted-foreground">Messages</dt>
-                <dd className="text-right font-mono">{formatTokens(snapshot.context.messageTokens)}</dd>
-                <dt className="text-muted-foreground">Total in / out</dt>
-                <dd className="text-right font-mono">
-                  {formatTokens(snapshot.context.totalInputTokens)} / {formatTokens(snapshot.context.totalOutputTokens)}
-                </dd>
-              </dl>
-              <Button
+
+              <DepthOutlineButton
                 size="xs"
-                variant="outline"
                 className="w-full"
                 disabled={snapshot.running || compacting}
                 onClick={() => void handleCompact()}
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {compacting ? 'Compacting…' : 'Compact older context'}
-              </Button>
+              </DepthOutlineButton>
             </PopoverContent>
           </Popover>
         )}
@@ -736,7 +752,10 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Session stats</DialogTitle>
-            <DialogDescription className="font-mono text-xs">{snapshot.id}</DialogDescription>
+            <DialogDescription className="flex items-center justify-between gap-2 font-mono text-xs">
+              <span className="truncate">{snapshot.id}</span>
+              <CopyButton value={snapshot.id} label="Copy ID" copiedLabel="Copied" size="xs" />
+            </DialogDescription>
           </DialogHeader>
           <dl className="grid grid-cols-2 gap-y-2 text-sm tabular-nums">
             <dt className="text-muted-foreground">Turns</dt>

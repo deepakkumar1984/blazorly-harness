@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertCircle,
   ArrowLeft,
   Cpu,
   Database,
@@ -27,6 +26,7 @@ import { ProvidersSection } from '@/components/settings/ProvidersSection';
 import { SandboxSection, type SandboxDraft } from '@/components/settings/SandboxSection';
 import { TokenSaverSection, type TokenSaverDraft } from '@/components/settings/TokenSaverSection';
 import { UpdatesSection } from '@/components/settings/UpdatesSection';
+import { SystemAlertBanner, ThreeDButton } from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -318,12 +318,12 @@ export function SettingsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Top settings bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Button size="icon-sm" variant="ghost" onClick={() => navigate(-1)} aria-label="Back">
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 text-neutral-600" />
           </Button>
-          <h1 className="text-sm font-semibold tracking-tight text-foreground">Settings</h1>
+          <h1 className="text-sm font-semibold tracking-tight text-neutral-900">Settings</h1>
           {isDirty && <Badge variant="warning">Unsaved changes</Badge>}
         </div>
 
@@ -334,15 +334,15 @@ export function SettingsPage() {
                 <RotateCcw className="h-3.5 w-3.5" />
                 Discard
               </Button>
-              <Button size="xs" disabled={saving || Boolean(loadError)} onClick={() => void handleSave()}>
+              <ThreeDButton size="xs" disabled={saving || Boolean(loadError)} onClick={() => void handleSave()}>
                 {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 {saving ? 'Saving…' : 'Save changes'}
-              </Button>
+              </ThreeDButton>
             </>
           ) : (
             settings?.settingsFilePath && (
               <span
-                className="hidden max-w-[320px] truncate font-mono text-xs text-muted-foreground lg:inline"
+                className="hidden max-w-[320px] truncate font-mono text-xs text-neutral-400 lg:inline"
                 title={settings.settingsFilePath}
               >
                 {settings.settingsFilePath}
@@ -355,7 +355,7 @@ export function SettingsPage() {
       {/* Mobile horizontal category strip */}
       <nav
         aria-label="Settings categories"
-        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-sidebar/50 px-3 py-2 md:hidden"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-neutral-200 bg-neutral-50 px-3 py-2 md:hidden"
       >
         {SETTINGS_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -367,15 +367,15 @@ export function SettingsPage() {
               aria-current={active ? 'page' : undefined}
               onClick={() => selectTab(tab.id)}
               className={cn(
-                'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                 active
-                  ? 'bg-card text-foreground shadow-[var(--shadow-sm)] ring-1 ring-border'
-                  : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
+                  ? 'border-neutral-200 bg-white text-neutral-900'
+                  : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
               )}
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
-              {tab.id === 'updates' && hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+              {tab.id === 'updates' && hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />}
             </button>
           );
         })}
@@ -383,10 +383,10 @@ export function SettingsPage() {
 
       {/* Main two-column workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Desktop left category rail */}
+        {/* Desktop left category rail — Opensource UI 2px left ink active indicator */}
         <nav
           aria-label="Settings categories"
-          className="hidden w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-sidebar/40 p-3 md:flex"
+          className="hidden w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-3 md:flex"
         >
           {SETTINGS_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -398,19 +398,19 @@ export function SettingsPage() {
                 aria-current={active ? 'page' : undefined}
                 onClick={() => selectTab(tab.id)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors cursor-pointer',
+                  'flex w-full cursor-pointer items-center gap-2.5 rounded-r-lg border-l-2 px-2.5 py-2 text-left text-xs font-medium transition-colors',
                   active
-                    ? 'bg-card text-foreground shadow-[var(--shadow-sm)] ring-1 ring-border'
-                    : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
+                    ? 'border-primary bg-white text-neutral-900'
+                    : 'border-transparent text-neutral-500 hover:border-neutral-300 hover:bg-neutral-100/70 hover:text-neutral-900',
                 )}
               >
-                <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-primary-text' : 'text-muted-foreground')} />
+                <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-primary-text' : 'text-neutral-400')} />
                 <span className="truncate">{tab.label}</span>
                 {dirtyTabs.has(tab.id) && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-warning" title="Unsaved changes" />
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-amber-500" title="Unsaved changes" />
                 )}
                 {!dirtyTabs.has(tab.id) && tab.id === 'updates' && hasUpdate && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" title="Update available" />
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-rose-500" title="Update available" />
                 )}
               </button>
             );
@@ -418,16 +418,15 @@ export function SettingsPage() {
         </nav>
 
         {/* Active section scroll pane */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
-          <div className="mx-auto w-full max-w-4xl space-y-5 pb-12">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-5 md:px-7">
+          <div className="w-full space-y-5 pb-10">
             {loadError && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-destructive/35 bg-destructive/10 px-4 py-3 text-xs text-destructive-text"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{loadError}</span>
-              </div>
+              <SystemAlertBanner
+                tone="danger"
+                appName="Settings"
+                title="Configuration error"
+                description={loadError}
+              />
             )}
 
             {activeTab === 'appearance' ? (

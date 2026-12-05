@@ -7,6 +7,7 @@ import { basicSetup } from 'codemirror';
 import { AlertTriangle, Code2, FolderOpen, RefreshCw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/api/client';
+import { ThreeDButton } from '@/components/opensource-ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -321,10 +322,10 @@ function FileEditorSurface({
             <RefreshCw className="h-3.5 w-3.5" />
             Reload
           </Button>
-          <Button size="xs" disabled={!dirty || saving} onClick={() => void saveNow(false)}>
+          <ThreeDButton size="xs" disabled={!dirty || saving} onClick={() => void saveNow(false)}>
             <Save className="h-3.5 w-3.5" />
             {saving ? 'Saving…' : 'Save'}
-          </Button>
+          </ThreeDButton>
         </div>
       </div>
 

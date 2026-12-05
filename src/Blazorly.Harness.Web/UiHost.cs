@@ -55,7 +55,7 @@ public static class UiHost
 
         try
         {
-            app.Run();
+            await app.RunAsync();
         }
         catch (IOException ex) when (ex.InnerException is Microsoft.AspNetCore.Connections.AddressInUseException)
         {
@@ -93,6 +93,13 @@ public static class UiHost
             builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.Critical);
         }
 
+        builder.Services.Configure<HostOptions>(options =>
+        {
+            // Keep Ctrl+C / SIGTERM shutdown snappy even if a browser tab, Blazor circuit,
+            // or slow HTTP request is still connected (the default is 30 seconds).
+            options.ShutdownTimeout = TimeSpan.FromSeconds(5);
+        });
+
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents()
             .AddHubOptions(options => options.MaximumReceiveMessageSize = WorkspaceFiles.MaxBytes * 6 + 16 * 1024);
@@ -123,6 +130,16 @@ public static class UiHost
         await bootstrapper.StartAsync(default);
         var interactions = app.Services.GetRequiredService<UiInteractions>();
         interactions.Mount(bootstrapper);
+        var runSupervisor = app.Services.GetRequiredService<RunSupervisor>();
+
+        // Begin winding down active agents, parked interactions, and child processes as soon as
+        // Ctrl+C / SIGTERM fires rather than waiting until after Kestrel finishes draining.
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            interactions.CancelAll();
+            bootstrapper.CancelAllAgents();
+            runSupervisor.StopAll();
+        });
 
         // Decide UI mode: React SPA (`Blazorly.Harness.App/dist` staged under `wwwroot/app`) is
         // the default primary UI. `--legacy-ui` or `BLAZORLY_UI=blazor` opts back into Blazor
@@ -207,13 +224,18 @@ public static class UiHost
         app.MapSystemEndpoints();
 
         // ---- Live WebSocket event stream ----
-        app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade) =>
+        app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade, IHostApplicationLifetime lifetime) =>
         {
             if (!http.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "websocket required" });
+            if (lifetime.ApplicationStopping.IsCancellationRequested) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             var sessionId = http.Request.Query["sessionId"].ToString();
             var replay = !string.Equals(http.Request.Query["replay"].ToString(), "false", StringComparison.OrdinalIgnoreCase);
             var hasAfterSeq = int.TryParse(http.Request.Query["afterSeq"].ToString(), out var afterSeq);
             using var socket = await http.WebSockets.AcceptWebSocketAsync();
+            // Link ApplicationStopping with RequestAborted so Ctrl+C / SIGTERM closes open
+            // WebSockets immediately instead of holding Kestrel until HostOptions.ShutdownTimeout.
+            using var shutdownCts = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, lifetime.ApplicationStopping);
+            var ct = shutdownCts.Token;
             if (!string.IsNullOrEmpty(sessionId))
             {
                 // Opening a session over the API keeps it live for event replay.
@@ -225,6 +247,31 @@ public static class UiHost
                 if (string.IsNullOrEmpty(sessionId) || frame.SessionId == sessionId) queue.Writer.TryWrite(frame);
                 return Task.CompletedTask;
             });
+
+            // Observe incoming frames so a client Close frame releases this handler immediately
+            // rather than keeping the connection open until the next outbound event.
+            var receiveTask = Task.Run(async () =>
+            {
+                var buffer = new byte[256];
+                try
+                {
+                    while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                    {
+                        var result = await socket.ReceiveAsync(buffer, ct);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                        {
+                            shutdownCts.Cancel();
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (WebSocketException)
+                {
+                    shutdownCts.Cancel();
+                }
+            }, CancellationToken.None);
+
             try
             {
                 var replayedUpTo = hasAfterSeq ? afterSeq : -1;
@@ -236,28 +283,50 @@ public static class UiHost
                         foreach (var e in session.Events)
                         {
                             if (hasAfterSeq && e.Seq <= afterSeq) continue;
-                            await SendEvent(socket, sessionId, e);
+                            await SendEvent(socket, sessionId, e, ct);
                             if (e.Seq > replayedUpTo) replayedUpTo = e.Seq;
                         }
                     }
                 }
-                while (socket.State == WebSocketState.Open)
+                while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
-                    var frame = await queue.Reader.ReadAsync(http.RequestAborted);
+                    var frame = await queue.Reader.ReadAsync(ct);
                     // Avoid duplicating events already emitted during replay (single-session stream only;
                     // ui/* events carry Seq = -1 and always pass).
                     if (!string.IsNullOrEmpty(sessionId) && replay && frame.Event.Seq >= 0 && frame.Event.Seq <= replayedUpTo) continue;
-                    await SendEvent(socket, frame.SessionId, frame.Event);
+                    await SendEvent(socket, frame.SessionId, frame.Event, ct);
                     if (!string.IsNullOrEmpty(sessionId) && frame.Event.Seq > replayedUpTo) replayedUpTo = frame.Event.Seq;
                 }
             }
             catch (OperationCanceledException)
             {
-                // client disconnected
+                // client disconnected or server shutting down
             }
             catch (WebSocketException)
             {
                 // client disconnected
+            }
+            finally
+            {
+                shutdownCts.Cancel();
+                if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                {
+                    try
+                    {
+                        using var closeTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+                        var stopping = lifetime.ApplicationStopping.IsCancellationRequested;
+                        await socket.CloseOutputAsync(
+                            stopping ? WebSocketCloseStatus.EndpointUnavailable : WebSocketCloseStatus.NormalClosure,
+                            stopping ? "Server shutting down" : "Closing",
+                            closeTimeout.Token);
+                    }
+                    catch
+                    {
+                        // best-effort close frame on teardown
+                    }
+                }
+                try { await receiveTask.WaitAsync(TimeSpan.FromMilliseconds(250)); }
+                catch { /* socket disposal aborts any pending receive */ }
             }
             return Results.Empty;
         });
@@ -325,7 +394,7 @@ public static class UiHost
         return null;
     }
 
-    private static async Task SendEvent(WebSocket socket, string sessionId, SessionEvent e)
+    private static async Task SendEvent(WebSocket socket, string sessionId, SessionEvent e, CancellationToken ct)
     {
         var payload = JsonSerializer.Serialize(new
         {
@@ -334,7 +403,7 @@ public static class UiHost
             @event = new { e.Type, e.Seq, e.Time, data = e.Data },
         });
         await socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(payload)),
-            WebSocketMessageType.Text, true, CancellationToken.None);
+            WebSocketMessageType.Text, true, ct);
     }
 
     private static void OpenBrowser(string url)

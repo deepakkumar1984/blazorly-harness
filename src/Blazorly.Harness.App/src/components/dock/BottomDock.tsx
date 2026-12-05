@@ -4,9 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   Ban,
-  Check,
   ChevronDown,
-  Copy,
   CornerDownLeft,
   Eraser,
   Play,
@@ -20,6 +18,11 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { ProjectCommand, RunSnapshot } from '@/api/types';
+import {
+  CopyButton,
+  SegmentedToggleButton,
+  SoftPillButton,
+} from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -107,7 +110,7 @@ export function BottomDock({ sessionId, workspaceId }: BottomDockProps) {
     <section
       aria-label="Session bottom dock"
       style={{ height: `${dockHeight}px` }}
-      className="flex shrink-0 flex-col border-t border-border bg-sidebar/75 backdrop-blur-sm"
+      className="flex shrink-0 flex-col border-t border-neutral-200 bg-neutral-50"
     >
       {/* Top pointer-drag resize handle */}
       <div
@@ -125,13 +128,13 @@ export function BottomDock({ sessionId, workspaceId }: BottomDockProps) {
         onKeyDown={handleResizeKeyDown}
         className={cn(
           'group flex h-2 shrink-0 cursor-row-resize items-center justify-center transition-colors focus-visible:outline-none',
-          dragging ? 'bg-primary/15' : 'hover:bg-accent/70',
+          dragging ? 'bg-neutral-200/80' : 'hover:bg-neutral-200/50',
         )}
       >
         <span
           className={cn(
             'h-0.5 w-10 rounded-full transition-colors',
-            dragging ? 'bg-primary' : 'bg-border-strong/70 group-hover:bg-muted-foreground',
+            dragging ? 'bg-primary' : 'bg-neutral-300 group-hover:bg-neutral-500',
           )}
         />
       </div>
@@ -170,46 +173,32 @@ function DockTabSwitcher({
   onSwitchTab: (tab: 'terminal' | 'run') => void;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label="Dock panels"
-      className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted/60 p-0.5 text-xs"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active === 'terminal'}
-        onClick={() => onSwitchTab('terminal')}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded px-2 py-0.5 font-medium transition-colors cursor-pointer',
-          active === 'terminal'
-            ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-            : 'text-muted-foreground hover:text-foreground',
-        )}
-      >
-        <TerminalIcon className="h-3 w-3" />
-        <span>Terminal</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active === 'run'}
-        onClick={() => onSwitchTab('run')}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded px-2 py-0.5 font-medium transition-colors cursor-pointer',
-          active === 'run'
-            ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-            : 'text-muted-foreground hover:text-foreground',
-        )}
-      >
-        <Play className="h-3 w-3" />
-        <span>Run</span>
-        {runningRunCount > 0 && (
-          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums text-primary-foreground">
-            {runningRunCount}
-          </span>
-        )}
-      </button>
+    <div className="flex items-center gap-2.5">
+      <div className="hidden items-center gap-1.5 md:flex" aria-hidden>
+        <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
+        <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+        <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+      </div>
+      <SegmentedToggleButton
+        aria-label="Dock panels"
+        size="xs"
+        options={[
+          { value: 'terminal', label: 'Terminal', icon: <TerminalIcon className="h-3 w-3" /> },
+          {
+            value: 'run',
+            label: 'Run',
+            icon: <Play className="h-3 w-3" />,
+            badge:
+              runningRunCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-primary-foreground">
+                  {runningRunCount}
+                </span>
+              ) : undefined,
+          },
+        ]}
+        value={active}
+        onValueChange={(v) => onSwitchTab(v as 'terminal' | 'run')}
+      />
     </div>
   );
 }
@@ -244,7 +233,6 @@ function TerminalPane({
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [draftBeforeHistory, setDraftBeforeHistory] = useState('');
   const [followBottom, setFollowBottom] = useState(true);
-  const [copied, setCopied] = useState(false);
 
   const {
     data: status,
@@ -392,12 +380,6 @@ function TerminalPane({
     }
   };
 
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(cleaned);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1400);
-  };
-
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowUp') {
       if (history.length === 0) return;
@@ -467,9 +449,7 @@ function TerminalPane({
                 <RotateCw className={cn('h-3 w-3', opening && 'animate-spin')} />
                 <span className="hidden md:inline">Restart</span>
               </Button>
-              <Button size="icon-sm" variant="ghost" onClick={handleCopy} aria-label="Copy terminal output" title="Copy output">
-                {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5 text-muted-foreground" />}
-              </Button>
+              <CopyButton value={cleaned} label="Copy" copiedLabel="Copied" size="xs" iconOnly aria-label="Copy terminal output" />
             </>
           )}
           <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Close dock" title="Close dock">
@@ -523,36 +503,36 @@ function TerminalPane({
         </div>
       ) : (
         <>
-          <div className="relative min-h-0 flex-1 overflow-hidden bg-[var(--code-bg)]">
+          <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0d0d0d]">
             <pre
               ref={outputRef}
               onScroll={handleScroll}
-              className="h-full w-full overflow-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words"
+              className="h-full w-full overflow-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words"
             >
               {cleaned || (opening ? 'Starting shell…' : 'Shell ready. Type a command below and press Enter.')}
             </pre>
 
             {!followBottom && (
-              <Button
+              <SoftPillButton
                 size="xs"
-                variant="secondary"
+                variant="light"
                 onClick={() => {
                   setFollowBottom(true);
                   if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
                 }}
-                className="absolute bottom-2.5 right-3.5 shadow-[var(--shadow-sm)]"
+                className="absolute bottom-2.5 right-3.5"
               >
                 <ArrowDown className="h-3 w-3" />
                 Bottom
-              </Button>
+              </SoftPillButton>
             )}
           </div>
 
           <form
             onSubmit={(e) => void handleSend(e)}
-            className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 py-1.5"
+            className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#0d0d0d] px-3 py-1.5"
           >
-            <span className="select-none font-mono text-xs font-semibold text-primary-text" aria-hidden="true">
+            <span className="select-none font-mono text-xs font-semibold text-emerald-400" aria-hidden="true">
               $
             </span>
             <Input
@@ -563,9 +543,15 @@ function TerminalPane({
               disabled={opening || !terminalId}
               placeholder="Run a shell command… (↑/↓ history, Enter to send)"
               aria-label="Terminal command input"
-              className="h-7 flex-1 border-0 bg-transparent px-1 font-mono text-xs shadow-none focus-visible:ring-0"
+              className="h-7 flex-1 border-0 bg-transparent px-1 font-mono text-xs text-[#f5f5f5] placeholder:text-[#737373] shadow-none focus:border-0 focus-visible:border-0"
             />
-            <Button size="xs" type="submit" variant="secondary" disabled={sending || opening || !terminalId}>
+            <Button
+              size="xs"
+              type="submit"
+              variant="secondary"
+              disabled={sending || opening || !terminalId}
+              className="border-white/15 bg-white/10 text-[#f5f5f5] hover:bg-white/20 hover:text-white"
+            >
               <CornerDownLeft className="h-3 w-3" />
               Send
             </Button>
@@ -606,7 +592,6 @@ function RunPane({
   const [startingId, setStartingId] = useState<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [followBottom, setFollowBottom] = useState(true);
-  const [copied, setCopied] = useState(false);
 
   const {
     data: commandsData,
@@ -675,13 +660,6 @@ function RunPane({
     } finally {
       setStoppingId(null);
     }
-  };
-
-  const handleCopy = () => {
-    if (!activeRun) return;
-    void navigator.clipboard.writeText(cleaned);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1400);
   };
 
   return (
@@ -759,9 +737,7 @@ function RunPane({
             </Button>
           )}
           {activeRun && (
-            <Button size="icon-sm" variant="ghost" onClick={handleCopy} aria-label="Copy run output" title="Copy output">
-              {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5 text-muted-foreground" />}
-            </Button>
+            <CopyButton value={cleaned} label="Copy" copiedLabel="Copied" size="xs" iconOnly aria-label="Copy run output" />
           )}
           <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Close dock" title="Close dock">
             <X className="h-3.5 w-3.5 text-muted-foreground" />
@@ -866,7 +842,7 @@ function RunPane({
                 </div>
               </div>
 
-              <div className="relative min-h-0 flex-1 overflow-hidden bg-[var(--code-bg)]">
+              <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0d0d0d]">
                 <pre
                   ref={outputRef}
                   onScroll={() => {
@@ -874,24 +850,24 @@ function RunPane({
                     if (!el) return;
                     setFollowBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
                   }}
-                  className="h-full w-full overflow-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words"
+                  className="h-full w-full overflow-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words"
                 >
                   {cleaned || (activeRun.running ? 'Waiting for output…' : '(No output)')}
                 </pre>
 
                 {!followBottom && (
-                  <Button
+                  <SoftPillButton
                     size="xs"
-                    variant="secondary"
+                    variant="light"
                     onClick={() => {
                       setFollowBottom(true);
                       if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
                     }}
-                    className="absolute bottom-2.5 right-3.5 shadow-[var(--shadow-sm)]"
+                    className="absolute bottom-2.5 right-3.5"
                   >
                     <ArrowDown className="h-3 w-3" />
                     Bottom
-                  </Button>
+                  </SoftPillButton>
                 )}
               </div>
             </>

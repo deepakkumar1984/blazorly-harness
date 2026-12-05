@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Globe, Plug, Search, SlidersHorizontal, Wrench } from 'lucide-react';
+import { Check, Globe, Plug, SlidersHorizontal, Wrench } from 'lucide-react';
 import { api } from '@/api/client';
 import type { SettingsSnapshot } from '@/api/types';
+import {
+  PasswordFieldInput,
+  SearchInput,
+  SegmentedToggleButton,
+} from '@/components/opensource-ui';
 import { ToolGroupPicker } from '@/components/settings/ToolGroupPicker';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
@@ -138,59 +142,54 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
           </p>
         </div>
 
-        <div
-          role="tablist"
+        <SegmentedToggleButton
           aria-label="Capabilities sections"
-          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5 text-xs"
-        >
-          {(
-            [
-              { id: 'features', label: 'Features', count: `${activeFeatureCount}/${totalFeatureCount}`, icon: SlidersHorizontal },
-              { id: 'tools', label: 'Default tools', count: `${enabledToolCount}/${allToolNames.length}`, icon: Wrench },
-              { id: 'search', label: 'Web & plugins', count: null, icon: Globe },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSubTab(tab.id)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                  active
-                    ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
-                {tab.count && (
-                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{tab.count}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+          size="xs"
+          value={subTab}
+          onValueChange={(val) => setSubTab(val as CapSubTab)}
+          options={[
+            {
+              value: 'features',
+              label: 'Features',
+              icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
+              badge: (
+                <span className="font-mono text-[10px] tabular-nums text-neutral-400">
+                  {activeFeatureCount}/{totalFeatureCount}
+                </span>
+              ),
+            },
+            {
+              value: 'tools',
+              label: 'Default tools',
+              icon: <Wrench className="h-3.5 w-3.5" />,
+              badge: (
+                <span className="font-mono text-[10px] tabular-nums text-neutral-400">
+                  {enabledToolCount}/{allToolNames.length}
+                </span>
+              ),
+            },
+            {
+              value: 'search',
+              label: 'Web & plugins',
+              icon: <Globe className="h-3.5 w-3.5" />,
+            },
+          ]}
+        />
       </div>
 
       {/* Sub-tab 1: Compact 2-column Features matrix */}
       {subTab === 'features' && (
         <div className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative min-w-[200px] max-w-xs flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={featureFilter}
-                onChange={(e) => setFeatureFilter(e.target.value)}
-                placeholder="Filter features (e.g. terminals, mcp)…"
-                aria-label="Filter capability features"
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
+            <SearchInput
+              compact
+              containerClassName="min-w-[200px] max-w-xs flex-1"
+              value={featureFilter}
+              onChange={(val) => setFeatureFilter(val)}
+              onClear={() => setFeatureFilter('')}
+              placeholder="Filter features (e.g. terminals, mcp)…"
+              label="Filter capability features"
+            />
             <span className="text-[11px] text-muted-foreground">
               Feature switches apply after you save &amp; restart.
             </span>
@@ -311,10 +310,10 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
                         aria-checked={active}
                         onClick={() => onChange({ webSearchBackend: opt.id })}
                         className={cn(
-                          'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                          'flex cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
                           active
-                            ? 'border-primary bg-primary/10 text-foreground'
-                            : 'border-border bg-background/60 text-muted-foreground hover:border-border-strong hover:text-foreground',
+                            ? 'border-primary bg-neutral-50 text-neutral-900'
+                            : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                         )}
                       >
                         <span className="flex w-full items-center justify-between gap-2">
@@ -434,13 +433,14 @@ export function SecretKeyField({
           </label>
         )}
       </div>
-      <Input
+      <PasswordFieldInput
         id={id}
-        type="password"
         disabled={clearing}
         value={clearing ? '' : value ?? ''}
         onChange={(e) => onChange(e.target.value.length > 0 ? e.target.value : undefined)}
         placeholder={hasSavedKey ? `${keyHint} (leave blank to keep)` : placeholder}
+        showLabel={`Show ${label}`}
+        hideLabel={`Hide ${label}`}
         autoComplete="off"
       />
       {envName && (

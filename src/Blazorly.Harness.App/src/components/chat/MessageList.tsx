@@ -3,17 +3,21 @@ import {
   AlertCircle,
   ArrowDown,
   Brain,
-  Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   GitFork,
-  Loader2,
   StopCircle,
   Terminal,
 } from 'lucide-react';
 import type { ContentBlock, ConversationNode } from '@/api/types';
-import { Button } from '@/components/ui/button';
+import {
+  CopyButton,
+  DepthOutlineButton,
+  DotGridPattern,
+  SoftPillButton,
+  SpinLoader,
+  TextLoader,
+} from '@/components/opensource-ui';
 import { cn, formatDurationMs } from '@/lib/utils';
 import { MarkdownView } from './MarkdownView';
 import { ToolCard } from './ToolCard';
@@ -66,7 +70,7 @@ export function MessageList({
   };
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden">
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-white">
       <div
         ref={scrollRef}
         onScroll={handleScroll}
@@ -75,24 +79,29 @@ export function MessageList({
         <div className="mx-auto w-full max-w-[76ch] space-y-4">
           {hiddenCount > 0 && (
             <div className="flex justify-center pb-2">
-              <Button size="xs" variant="outline" onClick={onLoadEarlier}>
+              <DepthOutlineButton size="xs" onClick={onLoadEarlier}>
                 Load earlier ({hiddenCount} more)
-              </Button>
+              </DepthOutlineButton>
             </div>
           )}
 
           {nodes.length === 0 && !running && (
-            <div className="py-16 text-center">
-              <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            <DotGridPattern className="my-8 rounded-2xl border border-neutral-200 px-6 py-12 text-center">
+              <h2 className="font-serif text-3xl leading-tight font-normal text-neutral-900">
                 Ready in {workspaceName}
               </h2>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              <p className="mx-auto mt-2 max-w-md text-sm text-neutral-500">
                 Ask for a code change, bug investigation, or refactor. Reference workspace files with{' '}
-                <code className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs">@path</code> or type{' '}
-                <code className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs">/</code> for session
-                commands.
+                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                  @path
+                </kbd>{' '}
+                or type{' '}
+                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                  /
+                </kbd>{' '}
+                for session commands.
               </p>
-            </div>
+            </DotGridPattern>
           )}
 
           {nodes.map((node) => (
@@ -103,15 +112,15 @@ export function MessageList({
 
       {showJump && (
         <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
-          <Button
+          <SoftPillButton
             size="xs"
-            variant="secondary"
+            variant="light"
             onClick={jumpToBottom}
-            className="pointer-events-auto border border-border shadow-[var(--shadow-md)]"
+            className="pointer-events-auto"
           >
             <ArrowDown className="h-3.5 w-3.5" />
             Jump to latest
-          </Button>
+          </SoftPillButton>
         </div>
       )}
     </div>
@@ -136,7 +145,7 @@ function UserRow({ node }: { node: ConversationNode }) {
 
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-2xl border border-border bg-secondary/75 px-4 py-2.5 text-sm leading-relaxed text-foreground">
+      <div className="max-w-[85%] rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-sm leading-relaxed text-neutral-900">
         {images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {images.map((img) => (
@@ -145,7 +154,7 @@ function UserRow({ node }: { node: ConversationNode }) {
                 href={`/api/session.attachment?id=${encodeURIComponent(img.attachmentId)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block overflow-hidden rounded-lg border border-border"
+                className="block overflow-hidden rounded-lg border border-neutral-200 bg-white"
               >
                 <img
                   src={`/api/session.attachment?id=${encodeURIComponent(img.attachmentId)}`}
@@ -163,15 +172,13 @@ function UserRow({ node }: { node: ConversationNode }) {
 }
 
 function AssistantRow({ node }: { node: ConversationNode }) {
-  const [copied, setCopied] = useState(false);
   const blocks = node.blocks ?? [];
   const streaming = node.stepStatus === 'streaming' || node.stepStatus === 'thinking';
 
   if (blocks.length === 0 && streaming) {
     return (
-      <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-text" />
-        <span>Thinking…</span>
+      <div className="py-1.5">
+        <TextLoader text="Thinking" variant="ocean" />
       </div>
     );
   }
@@ -181,17 +188,6 @@ function AssistantRow({ node }: { node: ConversationNode }) {
     .map((b) => b.text)
     .join('\n');
 
-  const handleCopy = async () => {
-    if (!copyText) return;
-    try {
-      await navigator.clipboard.writeText(copyText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <div className="group relative space-y-2 py-1">
       {blocks.map((block, idx) => (
@@ -200,14 +196,7 @@ function AssistantRow({ node }: { node: ConversationNode }) {
 
       {!streaming && copyText.length > 0 && (
         <div className="flex items-center gap-1 pt-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-          >
-            {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
+          <CopyButton value={copyText} label="Copy" copiedLabel="Copied" size="xs" />
         </div>
       )}
     </div>
@@ -227,19 +216,19 @@ function BlockView({ block, streaming }: { block: ContentBlock; streaming: boole
 
   if (block.type === 'reasoning' && block.text.trim().length > 0) {
     return (
-      <div className="rounded-lg border border-border bg-muted/35">
+      <div className="rounded-xl border border-neutral-200 bg-neutral-50/70">
         <button
           type="button"
           onClick={() => setReasonOpen((v) => !v)}
           aria-expanded={reasonOpen}
-          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+          className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-xs text-neutral-500 transition-colors hover:text-neutral-900"
         >
           {reasonOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Brain className="h-3.5 w-3.5" />
           <span>{streaming ? 'Thinking…' : 'Thought process'}</span>
         </button>
         {reasonOpen && (
-          <div className="border-t border-border px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
+          <div className="border-t border-neutral-100 px-3 py-2 text-xs leading-relaxed text-neutral-600 whitespace-pre-wrap">
             {block.text}
           </div>
         )}
@@ -249,10 +238,10 @@ function BlockView({ block, streaming }: { block: ContentBlock; streaming: boole
 
   if (block.type === 'tool-call') {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground">
-        <Loader2 className="h-3 w-3 animate-spin text-primary-text" />
+      <div className="inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-600">
+        <SpinLoader size="xs" label={`Calling ${block.name}`} />
         <span>Calling</span>
-        <code className="font-mono text-foreground">{block.name}</code>
+        <code className="font-mono font-medium text-neutral-900">{block.name}</code>
       </div>
     );
   }
@@ -265,20 +254,22 @@ function CommandRow({ node }: { node: ConversationNode }) {
   return (
     <div
       className={cn(
-        'rounded-lg border px-3 py-2 text-xs',
-        isError ? 'border-destructive/35 bg-destructive/8' : 'border-border bg-muted/40',
+        'rounded-xl border px-3.5 py-2.5 text-xs',
+        isError
+          ? 'border-[var(--danger-border)] bg-[var(--danger-soft)]'
+          : 'border-neutral-200 bg-neutral-50',
       )}
     >
-      <div className="flex items-center gap-1.5 font-mono text-foreground">
-        <Terminal className="h-3.5 w-3.5 text-muted-foreground" />
+      <div className="flex items-center gap-1.5 font-mono text-neutral-900">
+        <Terminal className="h-3.5 w-3.5 text-neutral-400" />
         <span className="font-semibold">{node.commandName}</span>
-        {node.commandArgs && <span className="text-muted-foreground">{node.commandArgs}</span>}
+        {node.commandArgs && <span className="text-neutral-500">{node.commandArgs}</span>}
       </div>
       {node.commandText && (
         <pre
           className={cn(
             'mt-1.5 whitespace-pre-wrap font-mono text-xs leading-relaxed',
-            isError ? 'text-destructive-text' : 'text-muted-foreground',
+            isError ? 'text-[var(--danger-text)]' : 'text-neutral-600',
           )}
         >
           {node.commandText}
@@ -293,21 +284,21 @@ function TurnOkRow({ node, onForkAt }: { node: ConversationNode; onForkAt?: (seq
   const seq = seqMatch ? Number(seqMatch[1]) : null;
 
   return (
-    <div className="group flex items-center gap-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
-      <div className="h-px flex-1 bg-border/70" />
-      <span>{node.durationMs != null ? formatDurationMs(node.durationMs) : 'Done'}</span>
+    <div className="group flex items-center gap-2 py-0.5 text-[11px] tabular-nums text-neutral-400">
+      <div className="h-px flex-1 bg-neutral-100" />
+      <span className="font-mono">{node.durationMs != null ? formatDurationMs(node.durationMs) : 'Done'}</span>
       {seq !== null && onForkAt && (
         <button
           type="button"
           onClick={() => onForkAt(seq)}
           title="Fork chat from this turn"
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 opacity-0 transition-opacity hover:bg-neutral-100 hover:text-neutral-900 group-hover:opacity-100 focus:opacity-100"
         >
           <GitFork className="h-3 w-3" />
           <span>Fork</span>
         </button>
       )}
-      <div className="h-px flex-1 bg-border/70" />
+      <div className="h-px flex-1 bg-neutral-100" />
     </div>
   );
 }
@@ -334,16 +325,16 @@ function TurnEndRow({ node }: { node: ConversationNode }) {
   return (
     <div
       className={cn(
-        'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+        'flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs',
         isError
-          ? 'border-destructive/35 bg-destructive/8 text-destructive-text'
-          : 'border-border bg-muted/45 text-muted-foreground',
+          ? 'border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger-text)]'
+          : 'border-neutral-200 bg-neutral-50 text-neutral-600',
       )}
     >
       {isError ? (
-        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--danger-text)]" />
       ) : (
-        <StopCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <StopCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400" />
       )}
       <span className="leading-relaxed">{label}</span>
     </div>

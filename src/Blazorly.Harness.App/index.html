@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="antialiased">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,12 +11,16 @@
           var raw = localStorage.getItem('blazorly.app.appearance');
           var parsed = raw ? JSON.parse(raw) : null;
           var state = parsed && parsed.state ? parsed.state : {};
-          var theme = state.theme || 'system';
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
-          document.documentElement.classList.toggle('dark', resolved === 'dark');
-          document.documentElement.dataset.theme = resolved;
-          if (state.accent) document.documentElement.dataset.accent = state.accent;
+          var darkSurfaces = { obsidian: 1, midnight: 1, espresso: 1, forest: 1 };
+          var validSurfaces = { paper: 1, linen: 1, mist: 1, sage: 1, obsidian: 1, midnight: 1, espresso: 1, forest: 1 };
+          var validAccents = { ink: 1, cobalt: 1, cerulean: 1, teal: 1, emerald: 1, amber: 1, terracotta: 1, rose: 1, indigo: 1, plum: 1 };
+          var surface = validSurfaces[state.surface] ? state.surface : 'paper';
+          var accent = validAccents[state.accent] ? state.accent : 'ink';
+          var isDark = Boolean(darkSurfaces[surface]);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+          document.documentElement.dataset.surface = surface;
+          document.documentElement.dataset.accent = accent;
           if (state.textSize) document.documentElement.dataset.textSize = state.textSize;
           if (state.reducedMotion) document.documentElement.classList.add('reduce-motion');
         } catch (_) {}

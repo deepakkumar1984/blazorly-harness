@@ -4,34 +4,40 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArchiveRestore,
-  Check,
   ChevronDown,
   ChevronRight,
   Command as CommandIcon,
+  Folder,
   FolderCode,
-  FolderPlus,
   GitBranch,
+  Inbox,
   MessageSquare,
-  Monitor,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
   Pencil,
   Plus,
-  Search,
   Settings,
   SlidersHorizontal,
   Sun,
   Trash2,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { SessionSummary, Workspace } from '@/api/types';
 import type { ConnectionState } from '@/api/useEventStream';
+import { SourceControlPanel } from '@/components/editor/SourceControlPanel';
+import { WorkspaceExplorer } from '@/components/editor/WorkspaceExplorer';
+import {
+  HoldToDeleteButton,
+  SearchInput,
+  SegmentedToggleButton,
+  ThreeDButton,
+  WorkspaceSwitcherDropdown,
+  type WorkspaceSwitcherItem,
+} from '@/components/opensource-ui';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -40,7 +46,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -52,18 +58,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SourceControlPanel } from '@/components/editor/SourceControlPanel';
-import { WorkspaceExplorer } from '@/components/editor/WorkspaceExplorer';
 import { RemoveWorkspaceDialog } from '@/components/workspace/RemoveWorkspaceDialog';
 import { WorkspaceAgentDialog } from '@/components/workspace/WorkspaceAgentDialog';
 import { cn, formatRelativeTime } from '@/lib/utils';
-import { useAppearanceStore } from '@/stores/appearance';
+import { isDarkSurface, useAppearanceStore } from '@/stores/appearance';
 import { chatTabKey, useWorkspaceStore, type SidebarSection } from '@/stores/workspace';
 
 interface SidebarProps {
@@ -95,9 +98,9 @@ export function Sidebar({
   const setSidebarSection = useWorkspaceStore((s) => s.setSidebarSection);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
-
-  const theme = useAppearanceStore((s) => s.theme);
-  const setTheme = useAppearanceStore((s) => s.setTheme);
+  const surface = useAppearanceStore((s) => s.surface);
+  const toggleDarkLight = useAppearanceStore((s) => s.toggleDarkLight);
+  const darkSurface = isDarkSurface(surface);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -166,6 +169,32 @@ export function Sidebar({
   const archivedSessions = useMemo(() => scopedSessions.filter((s) => s.archived), [scopedSessions]);
   const unfiledCount = useMemo(() => allSessions.filter((s) => s.workspaceId === 'unfiled').length, [allSessions]);
 
+  const workspaceItems = useMemo<WorkspaceSwitcherItem[]>(() => {
+    const items: WorkspaceSwitcherItem[] = workspaces.map((ws) => ({
+      id: ws.id,
+      name: ws.name,
+      subtitle: ws.root,
+      icon: <Folder />,
+      active: ws.id === resolvedWorkspaceId,
+    }));
+
+    if (unfiledCount > 0) {
+      items.push({
+        id: 'unfiled',
+        name: 'Unfiled chats',
+        badge: String(unfiledCount),
+        icon: <Inbox />,
+        active: resolvedWorkspaceId === 'unfiled',
+      });
+    }
+
+    if (items.length > 0) {
+      items.push({ id: 'separator-create', separator: true });
+    }
+    items.push({ id: 'create', name: 'Add workspace…' });
+    return items;
+  }, [workspaces, resolvedWorkspaceId, unfiledCount]);
+
   const filteredHits = useMemo(() => {
     if (debouncedSearch.length === 0) return null;
     const q = debouncedSearch.toLowerCase();
@@ -220,25 +249,23 @@ export function Sidebar({
     }
   };
 
-  const cycleTheme = () => {
-    const order = ['system', 'light', 'dark'] as const;
-    const next = order[(order.indexOf(theme) + 1) % order.length];
-    setTheme(next);
-    toast.success(`Theme: ${next === 'system' ? 'Match system' : next === 'dark' ? 'Dark' : 'Light'}`);
-  };
-
-  const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
-  const hasUpdate = updateData?.state === 'available' || updateData?.state === 'ready_to_restart' || updateData?.state === 'readytorestart';
+  const hasUpdate =
+    updateData?.state === 'available' ||
+    updateData?.state === 'ready_to_restart' ||
+    updateData?.state === 'readytorestart';
   const isSettings = location.pathname.startsWith('/settings');
 
-  const sectionTabs: { id: SidebarSection; label: string; icon: typeof MessageSquare }[] = [
-    { id: 'chats', label: 'Chats', icon: MessageSquare },
-    { id: 'files', label: 'Files', icon: FolderCode },
-    { id: 'changes', label: 'Changes', icon: GitBranch },
-  ];
+  const sectionOptions = useMemo(
+    () => [
+      { value: 'chats', label: 'Chats', icon: <MessageSquare className="h-3 w-3" /> },
+      { value: 'files', label: 'Files', icon: <FolderCode className="h-3 w-3" /> },
+      { value: 'changes', label: 'Changes', icon: <GitBranch className="h-3 w-3" /> },
+    ],
+    [],
+  );
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-border bg-sidebar text-foreground select-none">
+    <aside className="flex h-full w-full flex-col border-r border-neutral-200 bg-neutral-50 text-neutral-900 select-none">
       {/* Top brand & collapse bar */}
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-3">
         <button
@@ -247,19 +274,19 @@ export function Sidebar({
             navigate('/');
             onNavigateMobile?.();
           }}
-          className="flex items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-accent cursor-pointer"
+          className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-neutral-100"
         >
           <BrandMark size={20} />
-          <span className="text-sm font-semibold tracking-tight text-foreground">Blazorly</span>
+          <span className="text-sm font-semibold tracking-tight text-neutral-900">Blazorly</span>
         </button>
 
         <div className="flex items-center gap-1">
           {connectionState === 'reconnecting' && (
             <span
-              className="flex items-center gap-1 rounded-md bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-warning"
+              className="flex items-center gap-1 rounded-md border border-[var(--warning-border)] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning-text)]"
               title="Reconnecting to local engine"
             >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
               Syncing
             </span>
           )}
@@ -270,69 +297,25 @@ export function Sidebar({
             aria-label="Hide sidebar"
             title="Hide sidebar"
           >
-            <PanelLeftClose className="h-4 w-4 text-muted-foreground" />
+            <PanelLeftClose className="h-4 w-4 text-neutral-500" />
           </Button>
         </div>
       </div>
 
-      {/* Workspace selector */}
-      <div className="px-2.5 pb-2">
-        <div className="flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                title={currentWorkspace?.root}
-                className="flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 text-left transition-colors hover:border-border-strong cursor-pointer"
-              >
-                <span className="truncate text-xs font-semibold text-foreground">
-                  {loadingWs
-                    ? 'Loading…'
-                    : currentWorkspace?.name ?? (unfiledCount > 0 ? 'Unfiled' : 'No workspace')}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-64">
-              <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-              {workspaces.length === 0 && (
-                <div className="px-2.5 py-2 text-xs text-muted-foreground">No workspaces added yet.</div>
-              )}
-              {workspaces.map((ws) => (
-                <DropdownMenuItem
-                  key={ws.id}
-                  onSelect={() => {
-                    onSwitchWorkspace(ws.id);
-                    onNavigateMobile?.();
-                  }}
-                  className="justify-between"
-                >
-                  <span className="min-w-0 truncate">
-                    <span className="block truncate font-medium">{ws.name}</span>
-                    <span className="block truncate font-mono text-[11px] text-muted-foreground">{ws.root}</span>
-                  </span>
-                  {ws.id === resolvedWorkspaceId && <Check className="h-3.5 w-3.5 shrink-0 text-primary-text" />}
-                </DropdownMenuItem>
-              ))}
-              {unfiledCount > 0 && (
-                <DropdownMenuItem
-                  onSelect={() => {
-                    onSwitchWorkspace('unfiled');
-                    onNavigateMobile?.();
-                  }}
-                  className="justify-between"
-                >
-                  <span>Unfiled chats ({unfiledCount})</span>
-                  {resolvedWorkspaceId === 'unfiled' && <Check className="h-3.5 w-3.5 text-primary-text" />}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onAddWorkspace}>
-                <FolderPlus className="h-4 w-4 text-muted-foreground" />
-                <span>Add workspace…</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {/* Opensource UI WorkspaceSwitcherDropdown + options menu */}
+      <div className="px-2.5 pb-2.5">
+        <div className="flex items-start gap-1">
+          <WorkspaceSwitcherDropdown
+            loading={loadingWs}
+            emptyLabel={unfiledCount > 0 ? 'Unfiled' : 'No workspace'}
+            createLabel="Add workspace…"
+            workspaces={workspaceItems}
+            onWorkspaceChange={(ws) => {
+              onSwitchWorkspace(ws.id);
+              onNavigateMobile?.();
+            }}
+            onCreateWorkspace={onAddWorkspace}
+          />
 
           {currentWorkspace && (
             <DropdownMenu>
@@ -340,11 +323,11 @@ export function Sidebar({
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="h-9 w-8 shrink-0 rounded-lg border border-transparent hover:border-border hover:bg-card"
+                  className="mt-0.5 h-9 w-8 shrink-0 rounded-lg border border-transparent hover:border-neutral-200 hover:bg-white"
                   aria-label="Workspace options"
                   title="Workspace options"
                 >
-                  <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
+                  <MoreHorizontal className="h-4 w-4 text-neutral-500" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -354,11 +337,11 @@ export function Sidebar({
                     setRenameValue(currentWorkspace.name);
                   }}
                 >
-                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                  <Pencil className="h-3.5 w-3.5 text-neutral-400" />
                   <span>Rename workspace</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setAgentTarget(currentWorkspace)}>
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-neutral-400" />
                   <span>Agent setup</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -372,82 +355,55 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Chats / Files / Changes switcher */}
-      <div className="px-2.5 pb-2">
-        <div
-          role="tablist"
+      {/* Opensource UI SegmentedToggleButton: Chats / Files / Changes */}
+      <div className="px-2.5 pb-2.5">
+        <SegmentedToggleButton
           aria-label="Workspace panels"
-          className="grid grid-cols-3 gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5"
-        >
-          {sectionTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = sidebarSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSidebarSection(tab.id)}
-                className={cn(
-                  'flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                  active
-                    ? 'bg-card text-foreground shadow-[var(--shadow-sm)]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          size="xs"
+          fullWidth
+          options={sectionOptions}
+          value={sidebarSection}
+          onValueChange={(val) => setSidebarSection(val as SidebarSection)}
+        />
       </div>
 
       {/* Section body */}
       {sidebarSection === 'chats' ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="space-y-2 px-2.5 pb-2">
-            <Button size="sm" className="w-full justify-start" onClick={onNewChat}>
-              <Plus className="h-4 w-4" />
+          <div className="space-y-2 px-2.5 pb-2.5">
+            <ThreeDButton
+              variant="solid"
+              size="sm"
+              className="w-full"
+              onClick={onNewChat}
+            >
+              <Plus className="h-3.5 w-3.5" />
               New chat
-            </Button>
+            </ThreeDButton>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search chats…"
-                aria-label="Search chats in workspace"
-                className="h-8 pl-8 pr-7 text-xs"
-              />
-              {search && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearch('')}
-                  className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+            <SearchInput
+              compact
+              value={search}
+              onChange={(val) => setSearch(val)}
+              onClear={() => setSearch('')}
+              placeholder="Search chats…"
+              label="Search chats in workspace"
+            />
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
             {loadingSessions && (
               <div className="space-y-1.5 px-1 py-1">
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-8 w-4/5" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-4/5" />
               </div>
             )}
 
             {!loadingSessions && filteredHits !== null ? (
               <div className="space-y-0.5">
                 {filteredHits.length === 0 ? (
-                  <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">
+                  <p className="px-2.5 py-6 text-center text-xs text-neutral-400">
                     No matches for “{debouncedSearch}”
                   </p>
                 ) : (
@@ -460,10 +416,10 @@ export function Sidebar({
                         navigate(`/session/${hit.sessionId}`);
                         onNavigateMobile?.();
                       }}
-                      className="block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent cursor-pointer"
+                      className="block w-full cursor-pointer rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-neutral-100"
                     >
-                      <span className="block truncate text-xs font-medium text-foreground">{hit.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{hit.snippet}</span>
+                      <span className="block truncate text-xs font-medium text-neutral-900">{hit.title}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-neutral-500">{hit.snippet}</span>
                     </button>
                   ))
                 )}
@@ -473,7 +429,7 @@ export function Sidebar({
                 <>
                   {liveSessions.length === 0 ? (
                     <div className="px-3 py-8 text-center">
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-neutral-400">
                         {currentWorkspace
                           ? 'No chats in this workspace yet.'
                           : 'Add a workspace folder to start chatting.'}
@@ -487,10 +443,10 @@ export function Sidebar({
                           <div
                             key={session.id}
                             className={cn(
-                              'group flex items-center gap-1 rounded-lg px-2 py-1.5 transition-colors',
+                              'group flex items-center gap-1 rounded-lg border px-2 py-1.5 transition-colors',
                               isActive
-                                ? 'bg-card text-foreground shadow-[var(--shadow-sm)] ring-1 ring-border'
-                                : 'text-foreground/85 hover:bg-accent/70 hover:text-foreground',
+                                ? 'border-neutral-200 bg-white text-neutral-900'
+                                : 'border-transparent text-neutral-700 hover:bg-neutral-100/80 hover:text-neutral-900',
                             )}
                           >
                             <button
@@ -499,7 +455,7 @@ export function Sidebar({
                                 navigate(`/session/${session.id}`);
                                 onNavigateMobile?.();
                               }}
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                             >
                               {session.running ? (
                                 <span
@@ -507,11 +463,16 @@ export function Sidebar({
                                   title="Running"
                                 />
                               ) : (
-                                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                <MessageSquare
+                                  className={cn(
+                                    'h-3.5 w-3.5 shrink-0',
+                                    isActive ? 'text-neutral-900' : 'text-neutral-400',
+                                  )}
+                                />
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-xs font-medium">{session.title}</span>
-                                <span className="block text-[11px] text-muted-foreground tabular-nums">
+                                <span className="block text-[11px] tabular-nums text-neutral-400">
                                   {formatRelativeTime(session.updatedAt)}
                                 </span>
                               </span>
@@ -523,7 +484,7 @@ export function Sidebar({
                                 aria-label={`Archive ${session.title}`}
                                 title="Archive chat"
                                 onClick={() => handleArchive(session, true)}
-                                className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900"
                               >
                                 <Archive className="h-3.5 w-3.5" />
                               </button>
@@ -532,7 +493,7 @@ export function Sidebar({
                                 aria-label={`Delete ${session.title}`}
                                 title="Delete chat"
                                 onClick={() => setDeleteSessionTarget(session)}
-                                className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text cursor-pointer"
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-neutral-400 hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -548,11 +509,13 @@ export function Sidebar({
                       <button
                         type="button"
                         onClick={() => setArchivedOpen((v) => !v)}
-                        className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-neutral-500 hover:text-neutral-900"
                       >
                         {archivedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                         <span>Archived</span>
-                        <span className="ml-auto tabular-nums">{archivedSessions.length}</span>
+                        <span className="ml-auto font-mono text-[11px] tabular-nums text-neutral-400">
+                          {archivedSessions.length}
+                        </span>
                       </button>
 
                       {archivedOpen && (
@@ -560,7 +523,7 @@ export function Sidebar({
                           {archivedSessions.map((session) => (
                             <div
                               key={session.id}
-                              className="group flex items-center gap-1 rounded-lg px-2 py-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                              className="group flex items-center gap-1 rounded-lg px-2 py-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
                             >
                               <button
                                 type="button"
@@ -568,7 +531,7 @@ export function Sidebar({
                                   navigate(`/session/${session.id}`);
                                   onNavigateMobile?.();
                                 }}
-                                className="min-w-0 flex-1 truncate text-left text-xs cursor-pointer"
+                                className="min-w-0 flex-1 cursor-pointer truncate text-left text-xs"
                               >
                                 {session.title}
                               </button>
@@ -577,7 +540,7 @@ export function Sidebar({
                                 aria-label={`Restore ${session.title}`}
                                 title="Restore chat"
                                 onClick={() => handleArchive(session, false)}
-                                className="flex h-6 w-6 items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground cursor-pointer"
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-neutral-200/70 hover:text-neutral-900"
                               >
                                 <ArchiveRestore className="h-3.5 w-3.5" />
                               </button>
@@ -586,7 +549,7 @@ export function Sidebar({
                                 aria-label={`Delete ${session.title}`}
                                 title="Delete chat"
                                 onClick={() => setDeleteSessionTarget(session)}
-                                className="flex h-6 w-6 items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive-text cursor-pointer"
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -623,8 +586,8 @@ export function Sidebar({
         />
       )}
 
-      {/* Compact bottom footer */}
-      <div className="flex shrink-0 items-center justify-between gap-1 border-t border-border px-2.5 py-2">
+      {/* Quiet footer */}
+      <div className="flex shrink-0 items-center justify-between gap-1 border-t border-neutral-200 px-2.5 py-2">
         <button
           type="button"
           onClick={() => {
@@ -632,35 +595,36 @@ export function Sidebar({
             onNavigateMobile?.();
           }}
           className={cn(
-            'relative flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
-            isSettings ? 'bg-card text-foreground ring-1 ring-border' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+            'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+            isSettings
+              ? 'border-neutral-200 bg-white text-neutral-900'
+              : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
           )}
         >
           <Settings className="h-3.5 w-3.5" />
           <span>Settings</span>
-          {hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-primary" title="Update available" />}
+          {hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" title="Update available" />}
         </button>
 
-        <div className="flex items-center gap-0.5">
-          <Button
-            size="xs"
-            variant="ghost"
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleDarkLight}
+            title={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+            aria-label={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+          >
+            {darkSurface ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
             onClick={onOpenCommandPalette}
             title="Command palette (⌘K)"
-            className="gap-1 text-muted-foreground"
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
           >
             <CommandIcon className="h-3 w-3" />
-            <span className="text-[11px]">K</span>
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            onClick={cycleTheme}
-            aria-label={`Theme: ${theme}`}
-            title={`Theme: ${theme} (click to switch)`}
-          >
-            <ThemeIcon className="h-3.5 w-3.5 text-muted-foreground" />
-          </Button>
+            <span>K</span>
+          </button>
         </div>
       </div>
 
@@ -681,9 +645,9 @@ export function Sidebar({
               <Button variant="outline" onClick={() => setRenameTarget(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!renameValue.trim()}>
+              <ThreeDButton type="submit" size="sm" disabled={!renameValue.trim()}>
                 Save name
-              </Button>
+              </ThreeDButton>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -699,7 +663,7 @@ export function Sidebar({
       {/* Per-workspace agent setup */}
       <WorkspaceAgentDialog workspace={agentTarget} onOpenChange={(o) => !o && setAgentTarget(null)} />
 
-      {/* Delete session confirm */}
+      {/* Delete session confirm with Opensource UI HoldToDeleteButton */}
       <AlertDialog open={Boolean(deleteSessionTarget)} onOpenChange={(o) => !o && setDeleteSessionTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -711,16 +675,15 @@ export function Sidebar({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingSession}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deletingSession || deleteSessionTarget?.running}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleDeleteSession();
-              }}
-              className={buttonVariants({ variant: 'destructive' })}
-            >
-              {deletingSession ? 'Deleting…' : 'Delete chat'}
-            </AlertDialogAction>
+            <HoldToDeleteButton
+              key={deleteSessionTarget?.id ?? 'none'}
+              size="sm"
+              holdMs={700}
+              label={deletingSession ? 'Deleting…' : 'Hold to delete'}
+              doneLabel="Deleting…"
+              disabled={deletingSession || Boolean(deleteSessionTarget?.running)}
+              onHoldComplete={() => void handleDeleteSession()}
+            />
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { ToolGroupDto } from '@/api/types';
+import { SearchInput } from '@/components/opensource-ui';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 interface ToolGroupPickerProps {
@@ -76,16 +76,15 @@ export function ToolGroupPicker({
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative min-w-[200px] max-w-xs flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter tools…"
-            aria-label="Filter tools"
-            className="h-8 pl-8 text-xs"
-          />
-        </div>
+        <SearchInput
+          compact
+          containerClassName="min-w-[200px] max-w-xs flex-1"
+          value={filter}
+          onChange={(val) => setFilter(val)}
+          onClear={() => setFilter('')}
+          placeholder="Filter tools…"
+          label="Filter tools"
+        />
 
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -151,10 +150,10 @@ export function ToolGroupPicker({
                         title={tool.description}
                         aria-pressed={on}
                         className={cn(
-                          'rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer',
+                          'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
                           on
-                            ? 'border-primary/40 bg-primary/10 text-primary-text'
-                            : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground',
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-neutral-200 bg-neutral-50 text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
                         )}
                       >
                         {tool.name}

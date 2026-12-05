@@ -68,21 +68,21 @@ export function SandboxSection({ settings, draft, onChange }: SandboxSectionProp
               aria-checked={active}
               onClick={() => onChange({ mode: preset.id })}
               className={cn(
-                'flex flex-col items-start gap-1.5 rounded-xl border bg-card p-3.5 text-left transition-colors cursor-pointer',
+                'flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition-colors',
                 active
-                  ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/25'
-                  : 'border-border hover:border-border-strong',
+                  ? 'border-primary bg-neutral-50'
+                  : 'border-neutral-200 bg-white hover:border-neutral-300',
               )}
             >
               <span className="flex w-full items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
-                  <Icon className={cn('h-3.5 w-3.5', active ? 'text-primary-text' : 'text-muted-foreground')} />
-                  <span className="text-sm font-medium text-foreground">{preset.label}</span>
+                  <Icon className={cn('h-3.5 w-3.5', active ? 'text-primary-text' : 'text-neutral-400')} />
+                  <span className="text-sm font-medium text-neutral-900">{preset.label}</span>
                 </span>
                 <span
                   className={cn(
                     'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                    active ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong',
+                    active ? 'border-primary bg-primary text-primary-foreground' : 'border-neutral-300',
                   )}
                 >
                   {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
@@ -129,7 +129,7 @@ export function SandboxSection({ settings, draft, onChange }: SandboxSectionProp
       <section
         className={cn(
           'overflow-hidden rounded-xl border bg-card transition-colors',
-          draft.enableE2b ? 'border-primary/60' : 'border-border',
+          draft.enableE2b ? 'border-primary' : 'border-neutral-200',
         )}
       >
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">

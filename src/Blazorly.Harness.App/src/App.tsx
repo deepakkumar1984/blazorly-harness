@@ -20,19 +20,14 @@ const queryClient = new QueryClient({
 });
 
 function AppearanceSync() {
-  const theme = useAppearanceStore((s) => s.theme);
+  const surface = useAppearanceStore((s) => s.surface);
   const accent = useAppearanceStore((s) => s.accent);
   const textSize = useAppearanceStore((s) => s.textSize);
   const reducedMotion = useAppearanceStore((s) => s.reducedMotion);
 
   useEffect(() => {
-    applyAppearanceToDocument({ theme, accent, textSize, reducedMotion });
-    if (theme !== 'system' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => applyAppearanceToDocument({ theme, accent, textSize, reducedMotion });
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [theme, accent, textSize, reducedMotion]);
+    applyAppearanceToDocument({ surface, accent, textSize, reducedMotion });
+  }, [surface, accent, textSize, reducedMotion]);
 
   return null;
 }

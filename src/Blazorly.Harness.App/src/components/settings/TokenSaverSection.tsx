@@ -1,17 +1,15 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
   Loader2,
   XCircle,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { HeadroomCheckResponse } from '@/api/types';
+import { CopyButton, DepthOutlineButton } from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
@@ -34,7 +32,6 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
   const [checkingHeadroom, setCheckingHeadroom] = useState(false);
   const [headroomResult, setHeadroomResult] = useState<HeadroomCheckResponse | null>(null);
   const [headroomErr, setHeadroomErr] = useState<string | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState(false);
 
   const handleCheckHeadroom = async () => {
     setCheckingHeadroom(true);
@@ -48,12 +45,6 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
     } finally {
       setCheckingHeadroom(false);
     }
-  };
-
-  const copyHeadroomCmd = () => {
-    void navigator.clipboard.writeText('uv tool install "headroom-ai[proxy]" && headroom proxy --port 8787');
-    setCopiedCmd(true);
-    window.setTimeout(() => setCopiedCmd(false), 1400);
   };
 
   return (
@@ -71,7 +62,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
         <section
           className={cn(
             'flex flex-col justify-between gap-3 rounded-xl border bg-card p-4 transition-colors',
-            draft.toolOutput ? 'border-primary/60' : 'border-border',
+            draft.toolOutput ? 'border-primary' : 'border-neutral-200',
           )}
         >
           <div className="flex items-start justify-between gap-3">
@@ -106,7 +97,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
         <section
           className={cn(
             'flex flex-col justify-between gap-3 rounded-xl border bg-card p-4 transition-colors',
-            draft.terseOutput ? 'border-primary/60' : 'border-border',
+            draft.terseOutput ? 'border-primary' : 'border-neutral-200',
           )}
         >
           <div className="flex items-start justify-between gap-3">
@@ -140,7 +131,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
         <section
           className={cn(
             'flex flex-col justify-between gap-3 rounded-xl border bg-card p-4 transition-colors',
-            draft.minimalCode ? 'border-primary/60' : 'border-border',
+            draft.minimalCode ? 'border-primary' : 'border-neutral-200',
           )}
         >
           <div className="flex items-start justify-between gap-3">
@@ -168,7 +159,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
         <section
           className={cn(
             'flex flex-col justify-between gap-3 rounded-xl border bg-card p-4 transition-colors',
-            draft.headroom ? 'border-primary/60' : 'border-border',
+            draft.headroom ? 'border-primary' : 'border-neutral-200',
           )}
         >
           <div className="flex items-start justify-between gap-3">
@@ -204,7 +195,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
 
       {/* Headroom proxy configuration panel (shown cleanly only when enabled) */}
       {draft.headroom && (
-        <section className="space-y-3 rounded-xl border border-primary/40 bg-card p-4">
+        <section className="space-y-3 rounded-2xl border border-primary bg-white p-4">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-[220px] flex-1 flex-col gap-1.5">
               <span className="text-xs font-medium text-foreground">Headroom proxy URL</span>
@@ -219,16 +210,15 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
                 className="h-8 font-mono text-xs"
               />
             </label>
-            <Button
+            <DepthOutlineButton
               size="sm"
-              variant="outline"
               type="button"
               disabled={checkingHeadroom}
               onClick={() => void handleCheckHeadroom()}
             >
               {checkingHeadroom && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {checkingHeadroom ? 'Checking…' : 'Check proxy'}
-            </Button>
+            </DepthOutlineButton>
           </div>
 
           {headroomResult && (
@@ -260,19 +250,16 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--code-bg)] px-3 py-2 font-mono text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-[11px] text-neutral-600">
             <span className="truncate">
               uv tool install &quot;headroom-ai[proxy]&quot; &amp;&amp; headroom proxy --port 8787
             </span>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              type="button"
-              onClick={copyHeadroomCmd}
-              aria-label="Copy Headroom command"
-            >
-              {copiedCmd ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-            </Button>
+            <CopyButton
+              value='uv tool install "headroom-ai[proxy]" && headroom proxy --port 8787'
+              label="Copy"
+              copiedLabel="Copied"
+              size="xs"
+            />
           </div>
         </section>
       )}

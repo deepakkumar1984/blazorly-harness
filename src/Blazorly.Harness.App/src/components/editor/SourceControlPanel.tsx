@@ -330,7 +330,7 @@ function ChangeGroup({
               className={cn(
                 'group flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors',
                 isActive
-                  ? 'bg-card font-medium text-foreground shadow-[var(--shadow-sm)] ring-1 ring-border'
+                  ? 'border border-neutral-200 bg-white font-medium text-neutral-900'
                   : 'text-foreground/85 hover:bg-accent/70 hover:text-foreground',
               )}
             >

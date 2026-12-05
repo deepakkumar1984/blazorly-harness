@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Download, Loader2, RefreshCw, RotateCw } from 'lucide-react';
+import { Download, Loader2, RefreshCw, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { CopyButton, DepthOutlineButton, ThreeDButton } from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { getDesktopBridge } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +14,6 @@ export function UpdatesSection() {
   const [installing, setInstalling] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartNote, setRestartNote] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const { data: systemInfo } = useQuery({
     queryKey: ['system-info'],
@@ -108,29 +107,23 @@ export function UpdatesSection() {
     }
   };
 
-  const copyPath = (key: string, value: string) => {
-    void navigator.clipboard.writeText(value);
-    setCopiedKey(key);
-    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1400);
-  };
-
   const checkedAtText = updateStatus?.checkedAt ? new Date(updateStatus.checkedAt).toLocaleString() : null;
 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-base font-semibold tracking-tight text-foreground">Updates &amp; engine</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-semibold tracking-tight text-neutral-900">Updates &amp; engine</h2>
+        <p className="mt-0.5 text-xs text-neutral-500">
           Release checks, local engine restart, and host environment diagnostics.
         </p>
       </div>
 
       {/* Updates + Restart unified card */}
-      <section className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
+      <section className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-foreground">Blazorly Harness</h3>
+              <h3 className="text-sm font-semibold text-neutral-900">Blazorly Harness</h3>
               <Badge variant="outline" className="font-mono">
                 {updateStatus?.displayVersion ?? systemInfo?.displayVersion ?? '…'}
               </Badge>
@@ -139,21 +132,21 @@ export function UpdatesSection() {
               {isReadyToRestart && <Badge variant="success">Ready to restart</Badge>}
             </div>
 
-            <p role="status" className="text-xs text-muted-foreground">
+            <p role="status" className="text-xs text-neutral-500">
               {updateStatus?.message ??
                 'Not checked this session. Checks the latest GitHub tag without downloading.'}
             </p>
-            {checkedAtText && <p className="text-[11px] text-muted-foreground">Last checked {checkedAtText}</p>}
+            {checkedAtText && <p className="text-[11px] text-neutral-400">Last checked {checkedAtText}</p>}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void handleCheck()}>
+            <DepthOutlineButton size="sm" disabled={isBusy} onClick={() => void handleCheck()}>
               <RefreshCw className={cn('h-3.5 w-3.5', (checking || state === 'checking') && 'animate-spin')} />
               {checking || state === 'checking' ? 'Checking…' : 'Check for updates'}
-            </Button>
+            </DepthOutlineButton>
 
             {(isAvailable || state === 'updating') && !updateStatus?.updateBlockedReason && (
-              <Button size="sm" disabled={isBusy} onClick={() => void handleInstall()}>
+              <ThreeDButton size="sm" disabled={isBusy} onClick={() => void handleInstall()}>
                 {installing || state === 'updating' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
@@ -162,21 +155,21 @@ export function UpdatesSection() {
                 {installing || state === 'updating'
                   ? 'Updating…'
                   : `Update to ${updateStatus?.latestVersion ?? 'latest'}`}
-              </Button>
+              </ThreeDButton>
             )}
           </div>
         </div>
 
         {isAvailable && updateStatus?.updateBlockedReason && (
-          <div className="bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="bg-neutral-50 px-4 py-2.5 text-xs text-neutral-500">
             {updateStatus.updateBlockedReason}
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-xs font-medium text-foreground">Restart local engine</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs font-medium text-neutral-900">Restart local engine</p>
+            <p className="text-[11px] text-neutral-500">
               {restartNote ??
                 updateStatus?.restartBlockedReason ??
                 (isReadyToRestart
@@ -184,83 +177,79 @@ export function UpdatesSection() {
                   : 'Required after changing feature switches, search backend, or E2B sandbox.')}
             </p>
           </div>
-          <Button
-            size="sm"
-            variant={isReadyToRestart ? 'default' : 'outline'}
-            disabled={restarting || Boolean(updateStatus?.restartBlockedReason && !getDesktopBridge())}
-            onClick={() => void handleRestart()}
-          >
-            <RotateCw className={cn('h-3.5 w-3.5', restarting && 'animate-spin')} />
-            {restarting ? 'Restarting…' : 'Restart now'}
-          </Button>
+          {isReadyToRestart ? (
+            <ThreeDButton
+              size="sm"
+              disabled={restarting || Boolean(updateStatus?.restartBlockedReason && !getDesktopBridge())}
+              onClick={() => void handleRestart()}
+            >
+              <RotateCw className={cn('h-3.5 w-3.5', restarting && 'animate-spin')} />
+              {restarting ? 'Restarting…' : 'Restart now'}
+            </ThreeDButton>
+          ) : (
+            <DepthOutlineButton
+              size="sm"
+              disabled={restarting || Boolean(updateStatus?.restartBlockedReason && !getDesktopBridge())}
+              onClick={() => void handleRestart()}
+            >
+              <RotateCw className={cn('h-3.5 w-3.5', restarting && 'animate-spin')} />
+              {restarting ? 'Restarting…' : 'Restart now'}
+            </DepthOutlineButton>
+          )}
         </div>
 
         {updateStatus?.updateLog && updateStatus.updateLog.trim().length > 0 && (
-          <div className="space-y-1.5 p-4">
-            <p className="text-xs font-medium text-muted-foreground">Update log</p>
-            <pre className="max-h-44 overflow-auto rounded-lg border border-border bg-[var(--code-bg)] p-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
-              {updateStatus.updateLog}
-            </pre>
+          <div className="space-y-2 p-4">
+            <p className="font-mono text-[10px] tracking-wider text-neutral-400 uppercase">Update log</p>
+            <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
+              <div className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+                <span className="ml-2 font-mono text-[10px] text-[#8a8a8a]">updater.log</span>
+              </div>
+              <pre className="max-h-44 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
+                {updateStatus.updateLog}
+              </pre>
+            </div>
           </div>
         )}
       </section>
 
-      {/* Clean environment table with copyable truncated paths */}
+      {/* Host environment table with Opensource UI CopyButton */}
       {systemInfo && (
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="border-b border-border bg-muted/35 px-4 py-2 text-xs font-medium text-muted-foreground">
+        <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+          <div className="border-b border-neutral-100 bg-neutral-50 px-4 py-2 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
             Host environment
           </div>
-          <dl className="divide-y divide-border/60 text-xs">
+          <dl className="divide-y divide-neutral-100 text-xs">
             <div className="grid grid-cols-[130px_1fr] items-center gap-3 px-4 py-2.5">
-              <dt className="text-muted-foreground">Platform</dt>
-              <dd className="font-mono text-foreground">{systemInfo.platform}</dd>
+              <dt className="text-neutral-500">Platform</dt>
+              <dd className="font-mono text-neutral-900">{systemInfo.platform}</dd>
             </div>
             <div className="grid grid-cols-[130px_1fr] items-center gap-3 px-4 py-2.5">
-              <dt className="text-muted-foreground">OS confinement</dt>
-              <dd className="text-foreground">
+              <dt className="text-neutral-500">OS confinement</dt>
+              <dd className="text-neutral-900">
                 {systemInfo.confinementSupported ? 'Linux Landlock' : 'Not supported on this OS'}
               </dd>
             </div>
             <div className="grid grid-cols-[130px_1fr] items-center gap-3 px-4 py-2.5">
-              <dt className="text-muted-foreground">Terminals</dt>
-              <dd className="text-foreground">{systemInfo.terminalSupported ? 'PTY supported' : 'Unavailable on Windows'}</dd>
+              <dt className="text-neutral-500">Terminals</dt>
+              <dd className="text-neutral-900">{systemInfo.terminalSupported ? 'PTY supported' : 'Unavailable on Windows'}</dd>
             </div>
             <div className="grid grid-cols-[130px_1fr_auto] items-center gap-3 px-4 py-2">
-              <dt className="text-muted-foreground">Settings file</dt>
-              <dd className="min-w-0 truncate font-mono text-foreground" title={systemInfo.settingsFilePath}>
+              <dt className="text-neutral-500">Settings file</dt>
+              <dd className="min-w-0 truncate font-mono text-neutral-900" title={systemInfo.settingsFilePath}>
                 {systemInfo.settingsFilePath}
               </dd>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Copy settings path"
-                onClick={() => copyPath('settings', systemInfo.settingsFilePath)}
-              >
-                {copiedKey === 'settings' ? (
-                  <Check className="h-3.5 w-3.5 text-success" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                )}
-              </Button>
+              <CopyButton value={systemInfo.settingsFilePath} label="Copy" copiedLabel="Copied" size="xs" />
             </div>
             <div className="grid grid-cols-[130px_1fr_auto] items-center gap-3 px-4 py-2">
-              <dt className="text-muted-foreground">Data directory</dt>
-              <dd className="min-w-0 truncate font-mono text-foreground" title={systemInfo.dataDirectory}>
+              <dt className="text-neutral-500">Data directory</dt>
+              <dd className="min-w-0 truncate font-mono text-neutral-900" title={systemInfo.dataDirectory}>
                 {systemInfo.dataDirectory}
               </dd>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Copy data directory path"
-                onClick={() => copyPath('data', systemInfo.dataDirectory)}
-              >
-                {copiedKey === 'data' ? (
-                  <Check className="h-3.5 w-3.5 text-success" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                )}
-              </Button>
+              <CopyButton value={systemInfo.dataDirectory} label="Copy" copiedLabel="Copied" size="xs" />
             </div>
           </dl>
         </section>

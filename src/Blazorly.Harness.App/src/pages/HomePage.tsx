@@ -1,12 +1,19 @@
 import { useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, FolderPlus, MessageSquarePlus, Settings } from 'lucide-react';
+import { ArrowRight, Check, FolderPlus, MessageSquarePlus, Settings } from 'lucide-react';
 import { api } from '@/api/client';
 import type { AppShellContext } from '@/components/layout/AppShell';
+import {
+  DepthOutlineButton,
+  DotGridPattern,
+  KeyboardShortcutsCard,
+  SpinLoader,
+  SystemAlertBanner,
+  ThreeDButton,
+} from '@/components/opensource-ui';
+import { Badge } from '@/components/ui/badge';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -48,113 +55,147 @@ export function HomePage() {
 
   if (loadingInfo || loadingWs || loadingSessions) {
     return (
-      <div className="flex flex-1 items-center justify-center p-8">
-        <div className="w-full max-w-md space-y-3">
-          <Skeleton className="h-7 w-48" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-10 w-40" />
+      <DotGridPattern className="flex flex-1 items-center justify-center p-8">
+        <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white px-5 py-3.5">
+          <SpinLoader size="sm" label="Loading workbench" />
+          <span className="text-sm text-neutral-600">Loading workbench…</span>
         </div>
-      </div>
+      </DotGridPattern>
     );
   }
 
   const hasProviders = sysInfo?.hasConfiguredProviders ?? false;
   const hasWorkspaces = workspaces.length > 0;
+  const preferredWorkspace = workspaces.find((w) => w.id === preferredWsId) ?? workspaces[0];
 
   return (
-    <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-      <div className="w-full max-w-lg space-y-6">
-        <div className="flex items-center gap-3">
-          <BrandMark size={32} />
+    <DotGridPattern className="flex flex-1 items-center justify-center overflow-y-auto p-6">
+      <div className="w-full max-w-3xl space-y-6">
+        {/* Editorial header — Instrument Serif display + Geist subtitle */}
+        <div className="flex items-center gap-3.5">
+          <BrandMark size={34} />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">Blazorly Harness</h1>
-            <p className="text-sm text-muted-foreground">Local agentic coding workbench</p>
+            <h1 className="font-serif text-3xl leading-tight font-normal text-neutral-900">
+              Blazorly Harness
+            </h1>
+            <p className="text-sm text-neutral-500">
+              Local agentic coding workbench — clean, quiet, copy-ready craft.
+            </p>
           </div>
         </div>
 
         {sysInfo?.settingsLoadError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-destructive/35 bg-destructive/8 p-4 text-sm text-destructive-text"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div className="space-y-1">
-              <p className="font-medium">Settings file could not be loaded</p>
-              <p className="text-xs opacity-90">{sysInfo.settingsLoadError}</p>
-              <p className="font-mono text-xs opacity-80">{sysInfo.settingsFilePath}</p>
-            </div>
-          </div>
+          <SystemAlertBanner
+            tone="danger"
+            appName="Settings"
+            title="Settings file could not be loaded"
+            description={
+              <div className="space-y-0.5">
+                <p>{sysInfo.settingsLoadError}</p>
+                <p className="font-mono text-[11px] text-neutral-500">{sysInfo.settingsFilePath}</p>
+              </div>
+            }
+          />
         )}
 
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {/* Step 1: Provider */}
-          <div className="flex items-center justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                1. Model provider {hasProviders && <span className="ml-1.5 text-xs font-normal text-success">Configured</span>}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Connect OpenAI, Anthropic, DeepSeek, Ollama, LM Studio, or any custom gateway.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant={hasProviders ? 'outline' : 'default'}
-              onClick={() => navigate('/settings')}
-              className="shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              {hasProviders ? 'Manage' : 'Configure'}
-            </Button>
-          </div>
-
-          {/* Step 2: Workspace */}
-          <div className="flex items-center justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                2. Project workspace{' '}
-                {hasWorkspaces && (
-                  <span className="ml-1.5 text-xs font-normal text-success">
-                    {workspaces.length} registered
-                  </span>
-                )}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Pick a local folder the agent can read, edit, and run commands inside.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant={hasWorkspaces ? 'outline' : 'default'}
-              onClick={openAddWorkspace}
-              className="shrink-0"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              Add workspace
-            </Button>
-          </div>
-
-          {/* Step 3: Start chatting */}
-          {hasWorkspaces && (
-            <div className="flex items-center justify-between gap-4 bg-muted/25 p-4">
+        <div className="grid items-start gap-5 md:grid-cols-[1fr_268px]">
+          {/* Setup checklist card */}
+          <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+            {/* Step 1: Provider */}
+            <div className="flex items-center justify-between gap-4 p-4">
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">Ready to work</p>
-                <p
-                  className="mt-0.5 truncate text-xs text-muted-foreground"
-                  title={workspaces.find((w) => w.id === preferredWsId)?.root ?? workspaces[0].root}
-                >
-                  {workspaces.find((w) => w.id === preferredWsId)?.name ?? workspaces[0].name}
+                <div className="flex items-center gap-2">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                    {hasProviders ? <Check className="h-3 w-3 text-emerald-600" strokeWidth={2.5} /> : '1'}
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">Model provider</p>
+                  {hasProviders && <Badge variant="success">Configured</Badge>}
+                </div>
+                <p className="mt-1 pl-7 text-xs text-neutral-500">
+                  Connect OpenAI, Anthropic, DeepSeek, Ollama, LM Studio, or any custom gateway.
                 </p>
               </div>
-              <Button size="sm" onClick={() => void createNewChat(preferredWsId ?? undefined)} className="shrink-0">
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                New chat
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
+              {hasProviders ? (
+                <DepthOutlineButton size="sm" onClick={() => navigate('/settings')} className="shrink-0">
+                  <Settings className="h-3.5 w-3.5" />
+                  Manage
+                </DepthOutlineButton>
+              ) : (
+                <ThreeDButton size="sm" onClick={() => navigate('/settings')} className="shrink-0">
+                  <Settings className="h-3.5 w-3.5" />
+                  Configure
+                </ThreeDButton>
+              )}
             </div>
-          )}
+
+            {/* Step 2: Workspace */}
+            <div className="flex items-center justify-between gap-4 p-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                    {hasWorkspaces ? <Check className="h-3 w-3 text-emerald-600" strokeWidth={2.5} /> : '2'}
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">Project workspace</p>
+                  {hasWorkspaces && (
+                    <Badge variant="success">{workspaces.length} registered</Badge>
+                  )}
+                </div>
+                <p className="mt-1 pl-7 text-xs text-neutral-500">
+                  Pick a local folder the agent can read, edit, and run commands inside.
+                </p>
+              </div>
+              {hasWorkspaces ? (
+                <DepthOutlineButton size="sm" onClick={openAddWorkspace} className="shrink-0">
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  Add workspace
+                </DepthOutlineButton>
+              ) : (
+                <ThreeDButton size="sm" onClick={openAddWorkspace} className="shrink-0">
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  Add workspace
+                </ThreeDButton>
+              )}
+            </div>
+
+            {/* Step 3: Start chatting */}
+            {hasWorkspaces && preferredWorkspace && (
+              <div className="flex items-center justify-between gap-4 bg-neutral-50/80 p-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-neutral-900">Ready to work</p>
+                  <p
+                    className="mt-0.5 truncate font-mono text-[11px] text-neutral-500"
+                    title={preferredWorkspace.root}
+                  >
+                    {preferredWorkspace.name} · {preferredWorkspace.root}
+                  </p>
+                </div>
+                <ThreeDButton
+                  size="sm"
+                  onClick={() => void createNewChat(preferredWsId ?? undefined)}
+                  className="shrink-0"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  New chat
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </ThreeDButton>
+              </div>
+            )}
+          </div>
+
+          {/* Opensource UI KeyboardShortcutsCard */}
+          <KeyboardShortcutsCard
+            title="Workbench keys"
+            hint="Press ⌘K anywhere"
+            shortcuts={[
+              { keys: ['⌘', 'K'], label: 'Command palette' },
+              { keys: ['Ctrl', '`'], label: 'Terminal dock' },
+              { keys: ['@'], label: 'Mention file' },
+              { keys: ['/'], label: 'Slash commands' },
+              { keys: ['⌘', 'S'], label: 'Save changes' },
+            ]}
+          />
         </div>
       </div>
-    </div>
+    </DotGridPattern>
   );
 }
