@@ -42,7 +42,7 @@ public sealed class ScriptGlobals(CodeModeToolHost tools, string workspace)
     public string Workspace { get; } = workspace;
 }
 
-public sealed record RunCodeArgs(string Code, string Description);
+public sealed record RunCodeArgs(string Code, string? Description = null);
 
 public sealed record RunCodeOutput(string Console, System.Text.Json.JsonElement Result);
 
@@ -98,7 +98,7 @@ public sealed class RunCodeTool(ToolRuntime tools) : ToolDefinition<RunCodeArgs,
             ["code"] = JsonSchema.String("The body of an async C# method. Top-level await and return work; call tools with Tools.CallAsync(name, args)."),
             ["description"] = JsonSchema.String("Clear, concise description of what this code does, 5-10 words (shown in the UI)."),
         },
-        required: ["code", "description"]);
+        required: ["code"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>

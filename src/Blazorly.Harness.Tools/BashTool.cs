@@ -20,10 +20,18 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
 {
     public sealed record Args(
         string Command,
-        string Description,
+        string? Description = null,
         int? TimeoutMs = null,
         string? Workdir = null,
-        [property: JsonPropertyName("run_in_background")] bool? RunInBackground = false);
+        [property: JsonPropertyName("run_in_background")] bool? RunInBackground = false)
+    {
+        /// <summary>The UI label: the model's description, or the command itself when it gave none.</summary>
+        public string Label => !string.IsNullOrWhiteSpace(Description)
+            ? Description.Trim()
+            : Truncate(Command.Split('\n', 2)[0].Trim(), 80);
+
+        private static string Truncate(string text, int max) => text.Length > max ? text[..max] + "…" : text;
+    }
 
     public sealed record BashOutput(
         string Kind, // "foreground" | "background"
@@ -53,7 +61,7 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
             ["workdir"] = JsonSchema.String("Working directory (defaults to session workspace)."),
             ["run_in_background"] = JsonSchema.Boolean("Start in background and return a job id immediately (manage via job tool; no timeout)."),
         },
-        required: ["command", "description"]);
+        required: ["command"]);
 
     public override JsonSchema.Schema Output { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -106,7 +114,7 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
             }
             // Reuse the sandbox-resolved startInfo above so background jobs run under the same
             // confinement (and approval outcome) as a foreground call — never silently unconfined.
-            var jobId = jobs.StartProcess("bash", args.Description, startInfo, owner: exec.Agent);
+            var jobId = jobs.StartProcess("bash", args.Label, startInfo, owner: exec.Agent);
             return new BashOutput("background", null, null, false, false, "", "", -1, jobId);
         }
 
@@ -281,7 +289,7 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
     {
         if (output.Kind == "background")
         {
-            return [new TextBlock($"Started background job {output.JobId}: {args.Description}. Read its output with job (action: \"output\"); stop it with job (action: \"kill\").")];
+            return [new TextBlock($"Started background job {output.JobId}: {args.Label}. Read its output with job (action: \"output\"); stop it with job (action: \"kill\").")];
         }
         var builder = new StringBuilder();
         if (output.Stdout.Length > 0)
@@ -319,12 +327,12 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
         Card = "terminal",
         Kind = "execute",
         Title = args.Command,
-        Description = args.Description,
+        Description = args.Label,
     };
 
     protected override ToolResultView? PresentResultTyped(Args args, ToolExecutionResult result)
     {
         var text = result.Content.OfType<TextBlock>().FirstOrDefault()?.Text;
-        return new ToolResultView { Card = "terminal", Title = args.Description, Text = text };
+        return new ToolResultView { Card = "terminal", Title = args.Label, Text = text };
     }
 }

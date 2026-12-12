@@ -161,44 +161,90 @@ public static class SourceScan
         => includes.Count == 0 || includes.Any(m => m.Matches(fileName));
 }
 
-/// <summary>Minimal glob matcher: **, *, ?, and {a,b} alternation.</summary>
-public sealed partial class GlobMatcher(string pattern)
+/// <summary>
+/// Glob matcher over '/'-separated relative paths: <c>**</c> (any number of directories, including
+/// none), <c>*</c> and <c>?</c> (within one path segment), <c>[abc]</c> classes, and <c>{a,b}</c>
+/// alternation. A pattern with no '/' matches the file name at any depth (e.g. <c>*.cs</c>).
+/// </summary>
+public sealed class GlobMatcher(string pattern)
 {
-    private readonly Regex _regex = GlobRegex(BuildRegex(pattern));
+    private readonly Regex _regex = new(BuildRegex(pattern), RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    [GeneratedRegex("^(.*)$", RegexOptions.Compiled)]
-    private static partial Regex EmptyRegex();
-
-    private static Regex GlobRegex(string expression) => new(expression, RegexOptions.Compiled);
-
-    private static string BuildRegex(string glob)
+    internal static string BuildRegex(string glob)
     {
+        glob = glob.Replace('\\', '/');
+        while (glob.StartsWith("./", StringComparison.Ordinal)) glob = glob[2..];
+
         var builder = new StringBuilder("^");
-        foreach (var ch in glob)
+        // No directory component: match the basename anywhere in the tree.
+        if (!glob.Contains('/')) builder.Append("(?:.*/)?");
+
+        var braceDepth = 0;
+        for (var i = 0; i < glob.Length; i++)
         {
+            var ch = glob[i];
             switch (ch)
             {
+                case '*' when i + 1 < glob.Length && glob[i + 1] == '*':
+                {
+                    var atSegmentStart = i == 0 || glob[i - 1] == '/';
+                    var end = i + 2;
+                    while (end < glob.Length && glob[end] == '*') end++;
+                    if (atSegmentStart && end < glob.Length && glob[end] == '/')
+                    {
+                        builder.Append("(?:.*/)?"); // "**/" — zero or more directories
+                        i = end; // also consume the '/'
+                    }
+                    else
+                    {
+                        builder.Append(".*"); // trailing "/**" or "**" embedded in a segment
+                        i = end - 1;
+                    }
+                    break;
+                }
                 case '*':
-                    builder.Append(".*");
+                    builder.Append("[^/]*");
                     break;
                 case '?':
-                    builder.Append('.');
+                    builder.Append("[^/]");
                     break;
+                case '[':
+                {
+                    var close = glob.IndexOf(']', i + 2);
+                    if (close < 0)
+                    {
+                        builder.Append(@"\[");
+                        break;
+                    }
+                    var body = glob[(i + 1)..close];
+                    var negate = body.StartsWith('!') || body.StartsWith('^');
+                    if (negate) body = body[1..];
+                    builder.Append(negate ? "[^/" : "[").Append(body.Replace(@"\", @"\\")).Append(']');
+                    i = close;
+                    break;
+                }
                 case '{':
-                case '}':
-                case ',':
-                    builder.Append(ch is '{' ? "(" : ch is '}' ? ")" : "|");
+                    braceDepth++;
+                    builder.Append("(?:");
+                    break;
+                case '}' when braceDepth > 0:
+                    braceDepth--;
+                    builder.Append(')');
+                    break;
+                case ',' when braceDepth > 0:
+                    builder.Append('|');
                     break;
                 default:
                     builder.Append(Regex.Escape(ch.ToString()));
                     break;
             }
         }
+        while (braceDepth-- > 0) builder.Append(')'); // tolerate an unclosed brace
         builder.Append('$');
         return builder.ToString();
     }
 
-    public bool Matches(string path) => _regex.IsMatch(path);
+    public bool Matches(string path) => _regex.IsMatch(path.Replace('\\', '/'));
 }
 
 public sealed record GrepArgs(string Pattern, string? Path = null, string? Include = null);
