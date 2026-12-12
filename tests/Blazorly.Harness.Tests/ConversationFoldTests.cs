@@ -413,4 +413,41 @@ public class ConversationFoldTests
         session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(3, new TurnEndReason.Error("again", "INVALID_REQUEST")));
         Assert.Equal(3, ConversationAssembler.LatestFailedTurn(session));
     }
+
+    [Fact]
+    public void AssistantBlocks_OrderReasoningBeforeText_AndDropWhitespaceOnlyBlocks()
+    {
+        var (harness, session) = Create();
+        var append = new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append());
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+
+        void AppendStep(int step, ContentBlock[] blocks)
+        {
+            session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, step));
+            session.Append(SessionEventTypes.AssistantMessage,
+                new SessionPayloads.AssistantMessage(1, step, Message.CreateAssistant("openai", "gpt-5", blocks)),
+                append);
+            session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, step));
+        }
+
+        // Legacy persisted order had TextBlock before ReasoningBlock; folding must normalize it
+        // so thinking always appears above the AI response.
+        AppendStep(1, [new TextBlock("Final answer"), new ReasoningBlock("Step-by-step thought")]);
+        // A thinking-only step accompanied by a stray whitespace text block must drop the blank
+        // text so the UI doesn't render empty spacing or a Copy button beneath thinking.
+        AppendStep(2, [new TextBlock("\n\n"), new ReasoningBlock("Inspecting files"), new ToolCallBlock("c1", "read", "{}")]);
+        // A step with only whitespace text + tool calls should not emit an empty assistant node.
+        AppendStep(3, [new TextBlock("   "), new ToolCallBlock("c2", "read", "{}")]);
+
+        var snapshot = new ConversationAssembler(harness.Tools).Fold(session, agent: null);
+        var assistantNodes = snapshot.Nodes.Where(n => n.Kind == "assistant").ToList();
+
+        Assert.Equal(2, assistantNodes.Count);
+        Assert.Equal(2, assistantNodes[0].Blocks!.Count);
+        Assert.Equal("Step-by-step thought", Assert.IsType<ReasoningBlock>(assistantNodes[0].Blocks![0]).Text);
+        Assert.Equal("Final answer", Assert.IsType<TextBlock>(assistantNodes[0].Blocks![1]).Text);
+
+        var thinkingOnly = Assert.Single(assistantNodes[1].Blocks!);
+        Assert.Equal("Inspecting files", Assert.IsType<ReasoningBlock>(thinkingOnly).Text);
+    }
 }

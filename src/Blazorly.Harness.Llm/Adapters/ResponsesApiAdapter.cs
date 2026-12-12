@@ -241,8 +241,8 @@ public sealed class ResponsesApiAdapter : LlmAdapter
     /// <summary>Accumulates Responses SSE events into the harness chunk protocol.</summary>
     private sealed class ResponsesFold
     {
-        private const int TextIndex = 0;
-        private const int ReasoningIndex = 1;
+        private const int ReasoningIndex = 0;
+        private const int TextIndex = 1;
         private int _nextToolIndex = 2;
         private readonly Dictionary<int, int> _toolWireToHarness = new();
         private readonly Dictionary<string, int> _itemIdToWire = new(StringComparer.Ordinal);

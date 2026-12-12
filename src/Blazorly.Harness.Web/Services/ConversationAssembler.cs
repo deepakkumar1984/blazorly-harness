@@ -311,8 +311,7 @@ public sealed class ConversationFolder
             var blocks = assembler.Blocks();
             var interruptedBlocks = assembler.InterruptedBlocks();
             if (blocks.Count == 0 && interruptedBlocks.Count == 0) continue;
-            var visible = (blocks.Count > 0 ? blocks : interruptedBlocks)
-                .Where(b => b is not ToolCallBlock).ToList();
+            var visible = VisibleAssistantBlocks(blocks.Count > 0 ? blocks : interruptedBlocks);
             if (visible.Count == 0) continue;
             var key = (turn, step);
             if (dead)
@@ -425,6 +424,36 @@ public sealed class ConversationFolder
         foreach (var entry in shifted) _toolNodeIndex[entry.Key] = entry.Value;
     }
 
+    /// <summary>Filters out tool-call and whitespace-only blocks and orders reasoning before
+    /// visible response text (preserving relative order within each group).</summary>
+    private static List<ContentBlock> VisibleAssistantBlocks(IEnumerable<ContentBlock> blocks)
+    {
+        List<ContentBlock>? reasoning = null;
+        List<ContentBlock>? other = null;
+        foreach (var block in blocks)
+        {
+            switch (block)
+            {
+                case ToolCallBlock:
+                    continue;
+                case ReasoningBlock r when string.IsNullOrWhiteSpace(r.Text):
+                    continue;
+                case TextBlock t when string.IsNullOrWhiteSpace(t.Text):
+                    continue;
+                case ReasoningBlock:
+                    (reasoning ??= []).Add(block);
+                    break;
+                default:
+                    (other ??= []).Add(block);
+                    break;
+            }
+        }
+        if (reasoning is null) return other ?? [];
+        if (other is null) return reasoning;
+        reasoning.AddRange(other);
+        return reasoning;
+    }
+
     private void ProcessEvent(SessionEvent e, Agent? agent)
     {
         if (e.Time > _lastEventTime) _lastEventTime = e.Time;
@@ -493,7 +522,9 @@ public sealed class ConversationFolder
                 // of retaining its streamed blocks for the life of the page.
                 _assemblers.Remove(key);
                 // Tool calls render as their own tool cards; repeating them here is noise.
-                var content = payload.Message.Content.Where(b => b is not ToolCallBlock).ToList();
+                // Also drop whitespace-only blocks and keep reasoning before response text (older
+                // persisted sessions stored TextBlock before ReasoningBlock).
+                var content = VisibleAssistantBlocks(payload.Message.Content);
                 if (payload.Usage is { } usage)
                 {
                     _latestUsage = usage;

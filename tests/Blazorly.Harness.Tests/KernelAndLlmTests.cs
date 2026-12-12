@@ -495,6 +495,8 @@ public class OpenAiAdapterWireTests
         foreach (var chunk in chunks) assembled.Push(chunk);
         var blocks = assembled.Blocks();
         Assert.Equal(3, blocks.Count);
+        Assert.Equal("let me think", Assert.IsType<ReasoningBlock>(blocks[0]).Text);
+        Assert.Equal("Hello", Assert.IsType<TextBlock>(blocks[1]).Text);
         Assert.Equal("{\"command\":\"ls\"}", Assert.IsType<ToolCallBlock>(blocks[2]).Arguments);
         Assert.Equal(FinishReason.ToolCalls, assembled.Finish!.Reason);
         Assert.Equal(80, assembled.Usage!.InputTokens); // 100 prompt - 20 cached

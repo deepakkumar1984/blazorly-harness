@@ -76,7 +76,7 @@ export function ToolCard({ node }: ToolCardProps) {
   return (
     <div
       className={cn(
-        'my-1.5 overflow-hidden rounded-xl border transition-colors',
+        'overflow-hidden rounded-xl border transition-colors',
         isRunning
           ? 'border-primary bg-neutral-50/50'
           : isError

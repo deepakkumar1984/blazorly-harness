@@ -1077,7 +1077,12 @@ public class AnthropicAdapterTests
         var chunks = await Collect(adapter.Stream(Options([Llm.Message.CreateUserText("hi")])));
 
         Assert.Equal("Let me check.", string.Concat(chunks.OfType<ReasoningDeltaChunk>().Select(d => d.Text)));
-        var reasoning = Assert.IsType<ReasoningBlock>(chunks.OfType<BlockEndChunk>().First(c => c.Block is ReasoningBlock).Block);
+        var assembled = new BlockAssembler();
+        foreach (var chunk in chunks) assembled.Push(chunk);
+        var assembledBlocks = assembled.Blocks();
+        Assert.Equal(2, assembledBlocks.Count);
+        var reasoning = Assert.IsType<ReasoningBlock>(assembledBlocks[0]);
+        Assert.Equal("Answer", Assert.IsType<TextBlock>(assembledBlocks[1]).Text);
         Assert.Equal("Let me check.", reasoning.Text);
         Assert.Equal("sig-abc", reasoning.Signature);
 

@@ -549,8 +549,8 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
     /// <summary>Accumulates wire deltas and emits harness chunks: deltas live, block-ends at the end.</summary>
     private sealed class AdapterFold
     {
-        private const int TextIndex = 0;
-        private const int ReasoningIndex = 1;
+        private const int ReasoningIndex = 0;
+        private const int TextIndex = 1;
         private int _nextToolIndex = 2;
         private readonly Dictionary<int, int> _toolWireToHarness = new();
         private readonly Dictionary<int, string> _toolIds = new();

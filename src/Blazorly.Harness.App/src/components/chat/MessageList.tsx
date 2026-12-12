@@ -43,14 +43,19 @@ export function MessageList({
   const pinnedRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
 
-  const lastKey = nodes[nodes.length - 1]?.key;
-  const lastBlocksLen = nodes[nodes.length - 1]?.blocks?.length ?? 0;
+  const lastNode = nodes[nodes.length - 1];
+  const lastKey = lastNode?.key;
+  const lastBlocksLen = lastNode?.blocks?.length ?? 0;
+  const lastBlocksTextLen = (lastNode?.blocks ?? []).reduce(
+    (sum, b) => sum + ('text' in b ? b.text.length : 0),
+    0,
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !pinnedRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [nodes.length, lastKey, lastBlocksLen, running]);
+  }, [nodes.length, lastKey, lastBlocksLen, lastBlocksTextLen, running]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -74,9 +79,9 @@ export function MessageList({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="h-full overflow-y-auto px-4 py-6"
+        className="h-full overflow-y-auto px-4 pt-6 pb-10"
       >
-        <div className="mx-auto w-full max-w-[76ch] space-y-4">
+        <div className="mx-auto w-full max-w-[76ch] space-y-2.5">
           {hiddenCount > 0 && (
             <div className="flex justify-center pb-2">
               <DepthOutlineButton size="xs" onClick={onLoadEarlier}>
@@ -144,7 +149,7 @@ function UserRow({ node }: { node: ConversationNode }) {
   const text = textParts.map((b) => b.text).join('\n');
 
   return (
-    <div className="flex justify-end">
+    <div className="flex justify-end pt-2 first:pt-0">
       <div className="max-w-[85%] rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-sm leading-relaxed text-neutral-900">
         {images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -175,65 +180,93 @@ function AssistantRow({ node }: { node: ConversationNode }) {
   const blocks = node.blocks ?? [];
   const streaming = node.stepStatus === 'streaming' || node.stepStatus === 'thinking';
 
-  if (blocks.length === 0 && streaming) {
+  // Always show reasoning before visible response text, and drop whitespace-only blocks so
+  // thinking-only steps never render phantom spacing or an empty Copy button.
+  const reasoningBlocks = blocks.filter(
+    (b): b is Extract<ContentBlock, { type: 'reasoning' }> =>
+      b.type === 'reasoning' && b.text.trim().length > 0,
+  );
+  const bodyBlocks = blocks.filter((b) => {
+    if (b.type === 'reasoning') return false;
+    if (b.type === 'text') return b.text.trim().length > 0;
+    return b.type === 'tool-call';
+  });
+
+  if (reasoningBlocks.length === 0 && bodyBlocks.length === 0) {
+    if (!streaming) return null;
     return (
-      <div className="py-1.5">
+      <div className="py-1">
         <TextLoader text="Thinking" variant="ocean" />
       </div>
     );
   }
 
-  const copyText = blocks
+  const copyText = bodyBlocks
     .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
     .map((b) => b.text)
-    .join('\n');
+    .join('\n')
+    .trim();
+
+  const activeThinking = streaming && bodyBlocks.length === 0;
 
   return (
-    <div className="group relative space-y-2 py-1">
-      {blocks.map((block, idx) => (
-        <BlockView key={idx} block={block} streaming={streaming} />
+    <div className="space-y-2">
+      {reasoningBlocks.map((block, idx) => (
+        <ReasoningBlockView key={`r-${idx}`} text={block.text} active={activeThinking} />
       ))}
 
-      {!streaming && copyText.length > 0 && (
-        <div className="flex items-center gap-1 pt-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <CopyButton value={copyText} label="Copy" copiedLabel="Copied" size="xs" />
+      {bodyBlocks.length > 0 && (
+        <div className="group/response relative">
+          <div className="space-y-2">
+            {bodyBlocks.map((block, idx) => (
+              <BodyBlockView key={`${block.type}-${idx}`} block={block} streaming={streaming} />
+            ))}
+          </div>
+
+          {!streaming && copyText.length > 0 && (
+            <div className="pointer-events-none absolute right-0 top-full z-10 pt-1 opacity-0 transition-opacity group-hover/response:pointer-events-auto group-hover/response:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+              <CopyButton value={copyText} label="Copy" copiedLabel="Copied" size="xs" />
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function BlockView({ block, streaming }: { block: ContentBlock; streaming: boolean }) {
-  const [reasonOpen, setReasonOpen] = useState(streaming);
+function ReasoningBlockView({ text, active }: { text: string; active: boolean }) {
+  const [open, setOpen] = useState(active);
 
   useEffect(() => {
-    setReasonOpen(streaming);
-  }, [streaming]);
+    setOpen(active);
+  }, [active]);
 
+  const trimmed = text.trim();
+
+  return (
+    <div className="rounded-xl border border-neutral-200 bg-neutral-50/70">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-xs text-neutral-500 transition-colors hover:text-neutral-900"
+      >
+        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        <Brain className="h-3.5 w-3.5" />
+        <span>{active ? 'Thinking…' : 'Thought process'}</span>
+      </button>
+      {open && (
+        <div className="border-t border-neutral-100 px-3 py-2 text-xs leading-relaxed text-neutral-600 whitespace-pre-wrap">
+          {trimmed}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BodyBlockView({ block, streaming }: { block: ContentBlock; streaming: boolean }) {
   if (block.type === 'text') {
     return <MarkdownView markdown={block.text} settled={!streaming} />;
-  }
-
-  if (block.type === 'reasoning' && block.text.trim().length > 0) {
-    return (
-      <div className="rounded-xl border border-neutral-200 bg-neutral-50/70">
-        <button
-          type="button"
-          onClick={() => setReasonOpen((v) => !v)}
-          aria-expanded={reasonOpen}
-          className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-xs text-neutral-500 transition-colors hover:text-neutral-900"
-        >
-          {reasonOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-          <Brain className="h-3.5 w-3.5" />
-          <span>{streaming ? 'Thinking…' : 'Thought process'}</span>
-        </button>
-        {reasonOpen && (
-          <div className="border-t border-neutral-100 px-3 py-2 text-xs leading-relaxed text-neutral-600 whitespace-pre-wrap">
-            {block.text}
-          </div>
-        )}
-      </div>
-    );
   }
 
   if (block.type === 'tool-call') {

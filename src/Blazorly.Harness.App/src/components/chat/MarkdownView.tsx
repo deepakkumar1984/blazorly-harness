@@ -1,5 +1,5 @@
-import { memo, useMemo } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { createContext, memo, useContext, useMemo } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { CopyButton } from '@/components/opensource-ui';
@@ -12,24 +12,43 @@ interface MarkdownViewProps {
   className?: string;
 }
 
-function CodeBlock({ language, code, settled }: { language: string; code: string; settled: boolean }) {
+const InsidePreContext = createContext(false);
+const SettledContext = createContext(true);
+
+const PLAIN_TEXT_LANGUAGES = new Set([
+  'text',
+  'txt',
+  'plaintext',
+  'plain',
+  'tree',
+  'ascii',
+  'output',
+  'log',
+  'console',
+]);
+
+function looksLikeAsciiTree(code: string): boolean {
+  return /^[│├└─\s]*[├└]──/m.test(code);
+}
+
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const normalizedLang = language.toLowerCase();
+
   const highlighted = useMemo(() => {
+    if (PLAIN_TEXT_LANGUAGES.has(normalizedLang)) return null;
+    if (!normalizedLang && looksLikeAsciiTree(code)) return null;
     try {
-      if (language && hljs.getLanguage(language)) {
-        return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+      if (normalizedLang && hljs.getLanguage(normalizedLang)) {
+        return hljs.highlight(code, { language: normalizedLang, ignoreIllegals: true }).value;
       }
-      if (code.length <= 16_000) {
+      if (!normalizedLang && code.length <= 16_000) {
         return hljs.highlightAuto(code).value;
       }
     } catch {
       // fall back to plain text
     }
     return null;
-  }, [code, language]);
-
-  if (language.toLowerCase() === 'mermaid') {
-    return <MermaidDiagram code={code} settled={settled} />;
-  }
+  }, [code, normalizedLang]);
 
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
@@ -48,49 +67,65 @@ function CodeBlock({ language, code, settled }: { language: string; code: string
   );
 }
 
+function PreNode({ children }: React.ComponentPropsWithoutRef<'pre'>) {
+  return <InsidePreContext.Provider value={true}>{children}</InsidePreContext.Provider>;
+}
+
+function CodeNode({ className: codeClass, children, ...props }: React.ComponentPropsWithoutRef<'code'>) {
+  const insidePre = useContext(InsidePreContext);
+  const settled = useContext(SettledContext);
+  const match = /language-([^\s]+)/.exec(codeClass ?? '');
+  const raw = String(children);
+  const isBlock = insidePre || Boolean(match);
+
+  if (isBlock) {
+    const language = match?.[1] ?? '';
+    const text = raw.replace(/\n$/, '');
+    if (language.toLowerCase() === 'mermaid') {
+      return <MermaidDiagram code={text} settled={settled} />;
+    }
+    return <CodeBlock language={language} code={text} />;
+  }
+
+  return (
+    <code className={codeClass} {...props}>
+      {children}
+    </code>
+  );
+}
+
+function LinkNode({ href, children, ...props }: React.ComponentPropsWithoutRef<'a'>) {
+  const external = href && /^https?:\/\//i.test(href);
+  return (
+    <a
+      href={href}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
+      {...props}
+    >
+      {children}
+    </a>
+  );
+}
+
+const MARKDOWN_COMPONENTS: Components = {
+  pre: PreNode,
+  code: CodeNode,
+  a: LinkNode,
+};
+
 export const MarkdownView = memo(function MarkdownView({
   markdown,
   settled = true,
   className,
 }: MarkdownViewProps) {
   return (
-    <div className={cn('harness-prose', className)}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          code({ className: codeClass, children, ...props }) {
-            const match = /language-([^\s]+)/.exec(codeClass ?? '');
-            const text = String(children).replace(/\n$/, '');
-            const isBlock = Boolean(match) || text.includes('\n');
-            if (isBlock) {
-              return <CodeBlock language={match?.[1] ?? ''} code={text} settled={settled} />;
-            }
-            return (
-              <code className={codeClass} {...props}>
-                {children}
-              </code>
-            );
-          },
-          a({ href, children, ...props }) {
-            const external = href && /^https?:\/\//i.test(href);
-            return (
-              <a
-                href={href}
-                target={external ? '_blank' : undefined}
-                rel={external ? 'noopener noreferrer' : undefined}
-                {...props}
-              >
-                {children}
-              </a>
-            );
-          },
-        }}
-      >
-        {markdown}
-      </ReactMarkdown>
-    </div>
+    <SettledContext.Provider value={settled}>
+      <div className={cn('harness-prose', className)}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+          {markdown}
+        </ReactMarkdown>
+      </div>
+    </SettledContext.Provider>
   );
 });

@@ -401,8 +401,8 @@ public sealed class AnthropicAdapter : LlmAdapter
     /// <summary>Accumulates Anthropic SSE events into the harness chunk protocol.</summary>
     private sealed class AnthropicFold
     {
-        private const int TextIndex = 0;
-        private const int ReasoningIndex = 1;
+        private const int ReasoningIndex = 0;
+        private const int TextIndex = 1;
         private int _nextToolIndex = 2;
         private readonly Dictionary<int, int> _wireToHarness = new();
         private readonly Dictionary<int, (string Id, string? Name)> _tools = new();
