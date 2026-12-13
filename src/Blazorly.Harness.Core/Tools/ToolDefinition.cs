@@ -99,6 +99,9 @@ public abstract class ToolDefinition<TArgs, TValue> : ToolDefinition
 {
     public override async Task<JsonElement> Execute(JsonElement args, ToolRunContext exec)
     {
+        // Tolerate extra, undeclared arguments (models add plausible ones like `description`);
+        // required properties and the types of declared ones are still validated strictly.
+        args = JsonSchema.StripUndeclared(args, Parameters);
         var violation = JsonSchema.Validate(args, Parameters);
         if (violation is not null)
             throw new ToolException("INVALID_ARGS", violation);

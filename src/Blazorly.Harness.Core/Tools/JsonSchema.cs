@@ -80,6 +80,53 @@ public static class JsonSchema
             || schema.Type is null or "null"
             || (schema.OneOf?.Any(branch => branch.Type is null or "null") ?? false);
 
+    /// <summary>
+    /// Returns <paramref name="value"/> with properties the schema does not declare removed from
+    /// every object node that sets <c>additionalProperties: false</c> (recursing into declared
+    /// properties and array items; <c>oneOf</c> and raw schemas are left untouched). Models often add
+    /// a plausible but undeclared argument — a <c>description</c> on <c>write</c>, <c>timeout</c>
+    /// instead of <c>timeoutMs</c> — and failing the whole call over it wastes a step, while the
+    /// typed deserializer ignores unknown members anyway. Required properties are still enforced
+    /// by <see cref="Validate"/>. Dropped paths are appended to <paramref name="dropped"/>.
+    /// </summary>
+    public static JsonElement StripUndeclared(JsonElement value, Schema schema, List<string>? dropped = null, string path = "$")
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText());
+        var changed = StripNode(node, schema, dropped, path);
+        return changed && node is not null
+            ? JsonSerializer.SerializeToElement(node)
+            : value;
+    }
+
+    private static bool StripNode(System.Text.Json.Nodes.JsonNode? node, Schema schema, List<string>? dropped, string path)
+    {
+        if (node is null || schema.Raw is not null || schema.OneOf is not null) return false;
+        var changed = false;
+        if (node is System.Text.Json.Nodes.JsonObject obj && schema.Properties is { } properties)
+        {
+            if (schema.AdditionalProperties == false)
+            {
+                foreach (var name in obj.Select(p => p.Key).Where(k => !properties.ContainsKey(k)).ToList())
+                {
+                    obj.Remove(name);
+                    dropped?.Add($"{path}.{name}");
+                    changed = true;
+                }
+            }
+            foreach (var (name, child) in obj.ToList())
+            {
+                if (properties.TryGetValue(name, out var childSchema))
+                    changed |= StripNode(child, childSchema, dropped, $"{path}.{name}");
+            }
+        }
+        else if (node is System.Text.Json.Nodes.JsonArray array && schema.Items is { } items)
+        {
+            for (var i = 0; i < array.Count; i++)
+                changed |= StripNode(array[i], items, dropped, $"{path}[{i}]");
+        }
+        return changed;
+    }
+
     /// <summary>Validates a value against a schema node; returns the first violation or null.</summary>
     public static string? Validate(JsonElement value, Schema schema, string path = "$")
     {

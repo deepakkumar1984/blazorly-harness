@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Database, FileText, SlidersHorizontal } from 'lucide-react';
 import { api } from '@/api/client';
@@ -27,6 +27,7 @@ const WINDOW_PRESETS = [
   { label: '128K', value: 131_072 },
   { label: '200K', value: 200_000 },
   { label: '256K', value: 262_144 },
+  { label: '500K', value: 500_000 },
   { label: '1M', value: 1_000_000 },
 ];
 
@@ -35,7 +36,92 @@ const OUTPUT_PRESETS = [
   { label: '8K', value: 8_192 },
   { label: '16K', value: 16_384 },
   { label: '64K', value: 65_536 },
+  { label: '128K', value: 131_072 },
 ];
+
+// Server-side bounds (SettingsEndpoints): window ≤ 100M, output ≤ 10M.
+const WINDOW_MIN = 1_024;
+const WINDOW_MAX = 100_000_000;
+const OUTPUT_MIN = 256;
+const OUTPUT_MAX = 10_000_000;
+
+/** Parses a token count typed as `500000`, `500,000`, `500k`, `1.5M`; null when not a number. */
+function parseTokenCount(raw: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/.exec(raw.replace(/[,_\s]/g, ''));
+  if (!match) return null;
+  const base = Number.parseFloat(match[1]);
+  const unit = match[2].toLowerCase();
+  const value = unit === 'm' ? base * 1_000_000 : unit === 'k' ? base * 1_000 : base;
+  return Number.isFinite(value) ? Math.round(value) : null;
+}
+
+interface TokenInputProps {
+  id: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+}
+
+/**
+ * Free-typing token field. The text is kept as typed while editing and only parsed and clamped
+ * on blur or Enter. Clamping on every keystroke made the field unusable: clearing it reset the
+ * value and the first digit snapped up to the minimum, so only the preset buttons worked.
+ */
+function TokenInput({ id, value, min, max, onCommit }: TokenInputProps) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+
+  // Follow outside changes (preset buttons, loaded settings) while the user is not typing.
+  useEffect(() => {
+    if (!editing) setText(String(value));
+  }, [value, editing]);
+
+  const parsed = parseTokenCount(text);
+  const invalid = text.trim() !== '' && parsed === null;
+
+  const commit = () => {
+    setEditing(false);
+    if (parsed === null) {
+      setText(String(value));
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, parsed));
+    setText(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      spellCheck={false}
+      value={text}
+      aria-invalid={invalid || undefined}
+      title="Type a number, or use K / M (e.g. 500K, 1M)"
+      onFocus={() => setEditing(true)}
+      onChange={(e) => {
+        setEditing(true);
+        setText(e.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          (e.target as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          setEditing(false);
+          setText(String(value));
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      className={cn('h-8 font-mono text-xs tabular-nums', invalid && 'border-destructive')}
+    />
+  );
+}
 
 function toInt(raw: string, fallback: number): number {
   const n = Number.parseInt(raw, 10);
@@ -250,14 +336,12 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                 {formatTokens(draft.contextWindowTokens)}
               </span>
             </div>
-            <Input
+            <TokenInput
               id="ctx-window-input"
-              type="number"
-              min={1024}
-              step={1024}
               value={draft.contextWindowTokens}
-              onChange={(e) => onChange({ contextWindowTokens: Math.max(1024, toInt(e.target.value, 128000)) })}
-              className="h-8 font-mono text-xs tabular-nums"
+              min={WINDOW_MIN}
+              max={WINDOW_MAX}
+              onCommit={(v) => onChange({ contextWindowTokens: v })}
             />
             <div className="flex flex-wrap gap-1">
               {WINDOW_PRESETS.map((p) => (
@@ -288,14 +372,12 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                 {formatTokens(draft.maxOutputTokens)}
               </span>
             </div>
-            <Input
+            <TokenInput
               id="max-output-input"
-              type="number"
-              min={256}
-              step={256}
               value={draft.maxOutputTokens}
-              onChange={(e) => onChange({ maxOutputTokens: Math.max(256, toInt(e.target.value, 8192)) })}
-              className="h-8 font-mono text-xs tabular-nums"
+              min={OUTPUT_MIN}
+              max={OUTPUT_MAX}
+              onCommit={(v) => onChange({ maxOutputTokens: v })}
             />
             <div className="flex flex-wrap gap-1">
               {OUTPUT_PRESETS.map((p) => (
@@ -337,13 +419,12 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <label className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-foreground">Tool-output spill threshold (chars)</span>
-                <Input
-                  type="number"
-                  min={1000}
-                  step={1000}
+                <TokenInput
+                  id="spill-threshold-input"
                   value={draft.spillThresholdChars}
-                  onChange={(e) => onChange({ spillThresholdChars: Math.max(1000, toInt(e.target.value, 16000)) })}
-                  className="h-8 font-mono text-xs tabular-nums"
+                  min={1000}
+                  max={10_000_000}
+                  onCommit={(v) => onChange({ spillThresholdChars: v })}
                 />
                 <span className="text-[11px] text-muted-foreground">
                   Longer tool outputs spill to disk with a preview.
@@ -352,13 +433,12 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-foreground">Compaction pruner limit (chars)</span>
-                <Input
-                  type="number"
-                  min={256}
-                  step={256}
+                <TokenInput
+                  id="pruner-limit-input"
                   value={draft.compactionPrunerChars}
-                  onChange={(e) => onChange({ compactionPrunerChars: Math.max(256, toInt(e.target.value, 2000)) })}
-                  className="h-8 font-mono text-xs tabular-nums"
+                  min={256}
+                  max={10_000_000}
+                  onCommit={(v) => onChange({ compactionPrunerChars: v })}
                 />
                 <span className="text-[11px] text-muted-foreground">
                   Older tool outputs trim past this length on compact.
