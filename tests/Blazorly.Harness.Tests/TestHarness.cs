@@ -53,6 +53,8 @@ public sealed class TestHarness : IAsyncDisposable
         // The answer-style section is part of the prompt header too; omit it so the header
         // stays at the few tokens these calibrations were written against.
         Loop.AnswerStyleProvider = _ => "";
+        // The environment section lists the test's working directory, which varies by machine.
+        Loop.IncludeEnvironment = false;
     }
 
     public async ValueTask DisposeAsync() => await Ctx.DisposeAsync().ConfigureAwait(false);

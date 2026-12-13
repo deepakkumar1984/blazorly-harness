@@ -179,6 +179,13 @@ public sealed class AgentLoopService
     private TokenSaverPromptOptions TokenSaverFor(SystemPrompt.SystemPromptContext ctx)
         => TokenSaverProvider?.Invoke(ctx) ?? TokenSaverPromptOptions.Off;
 
+    /// <summary>
+    /// Renders the <c>harness:environment</c> section (working directory, git status, platform,
+    /// top-level entries) right after the identity, so it applies even when a workspace's custom
+    /// instructions replace the body. Tests that pin a minimal prompt header switch it off.
+    /// </summary>
+    public bool IncludeEnvironment { get; set; } = true;
+
     /// <summary>Registers the harness identity section and the prompt variables it interpolates
     /// (provider, model, cwd, and today's date as seen by the server).</summary>
     public IDisposable RegisterDefaultPrompt()
@@ -194,6 +201,10 @@ public sealed class AgentLoopService
                         : DefaultIdentityBody;
                 return IdentityHeader + "\n\n" + body;
             },
+            lenient: true);
+        // Lenient: file names are user data and may contain a literal "{{...}}".
+        var environment = _systemPrompt.RegisterSection("harness:environment", -90,
+            ctx => IncludeEnvironment ? EnvironmentPrompt.For(ctx.Agent?.Session, ctx.Cwd) : "",
             lenient: true);
         var answerStyle = _systemPrompt.RegisterSection("harness:answer-style", 50, ctx =>
         {
@@ -219,6 +230,7 @@ public sealed class AgentLoopService
         return Disposable.Of(() =>
         {
             identity.Dispose();
+            environment.Dispose();
             answerStyle.Dispose();
             terseOutput.Dispose();
             minimalCode.Dispose();
