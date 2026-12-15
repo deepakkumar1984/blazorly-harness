@@ -115,7 +115,7 @@ export function AppShell() {
     >
       {/* Desktop sidebar */}
       {sidebarOpen && (
-        <div className="hidden h-full w-[264px] shrink-0 md:block">
+        <div className="hidden h-full w-[17rem] shrink-0 md:block">
           <Sidebar
             activeSessionId={sessionId}
             connectionState={connectionState}
@@ -136,7 +136,7 @@ export function AppShell() {
             className="fixed inset-0 bg-black/35 backdrop-blur-[2px] dark:bg-black/60"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 h-full w-[280px] max-w-[85vw] shadow-[var(--shadow-lg)]">
+          <div className="relative z-10 h-full w-[18rem] max-w-[85vw] shadow-[var(--shadow-lg)]">
             <Sidebar
               activeSessionId={sessionId}
               connectionState={connectionState}

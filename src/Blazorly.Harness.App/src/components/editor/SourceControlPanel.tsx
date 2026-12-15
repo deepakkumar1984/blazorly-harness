@@ -123,7 +123,7 @@ export function SourceControlPanel({ workspace, onSelectChange }: SourceControlP
           <GitBranch className="h-3.5 w-3.5 shrink-0 text-primary-text" />
           <span className="truncate font-mono text-xs font-medium text-foreground">{status.branch || 'HEAD'}</span>
           {(status.ahead > 0 || status.behind > 0) && (
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="shrink-0 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
               {status.ahead > 0 ? `↑${status.ahead}` : ''}
               {status.behind > 0 ? ` ↓${status.behind}` : ''}
             </span>
@@ -307,15 +307,15 @@ function ChangeGroup({
     <div className="space-y-1">
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-muted-foreground">{title}</span>
-          <Badge variant={badgeVariant} className="h-4 px-1.5 text-[10px] tabular-nums">
+          <span className="text-[0.6875rem] font-semibold text-muted-foreground">{title}</span>
+          <Badge variant={badgeVariant} className="h-4 px-1.5 text-[0.625rem] tabular-nums">
             {items.length}
           </Badge>
         </div>
         <button
           type="button"
           onClick={onGroupAction}
-          className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+          className="text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer"
         >
           {groupActionLabel}
         </button>
@@ -338,7 +338,7 @@ function ChangeGroup({
                 type="button"
                 onClick={() => onClickItem(item.path)}
                 title={`View diff for ${item.display}`}
-                className="min-w-0 flex-1 truncate text-left font-mono text-[11px] cursor-pointer"
+                className="min-w-0 flex-1 truncate text-left font-mono text-[0.6875rem] cursor-pointer"
               >
                 {item.display}
               </button>

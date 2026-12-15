@@ -537,7 +537,7 @@ export function RemoteSection() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-neutral-900">How do you want to connect?</h3>
-          <span className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
+          <span className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-[0.6875rem] font-medium text-neutral-600">
             Pick one option — you don&apos;t need all three
           </span>
         </div>
@@ -599,7 +599,7 @@ export function RemoteSection() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {card.activeDot && <span className="h-2 w-2 rounded-full bg-emerald-500" />}
-                    <Badge variant={card.activeDot ? 'success' : selected ? 'default' : 'secondary'} className="text-[10px]">
+                    <Badge variant={card.activeDot ? 'success' : selected ? 'default' : 'secondary'} className="text-[0.625rem]">
                       {card.badge}
                     </Badge>
                   </div>
@@ -652,7 +652,7 @@ export function RemoteSection() {
                     type="button"
                     disabled={loadingInvite}
                     onClick={() => void generateQrFor(qrTargetUrl)}
-                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900"
+                    className="inline-flex cursor-pointer items-center gap-1 text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
                   >
                     <RefreshCw className={cn('h-3 w-3', loadingInvite && 'animate-spin')} />
                     New QR code
@@ -677,7 +677,7 @@ export function RemoteSection() {
                   {invite && (
                     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5">
                       <div>
-                        <span className="block text-[10px] font-medium text-neutral-400 uppercase">
+                        <span className="block text-[0.625rem] font-medium text-neutral-400 uppercase">
                           Or enter pairing code
                         </span>
                         <span className="font-mono text-lg font-bold tracking-widest text-neutral-900">
@@ -693,14 +693,14 @@ export function RemoteSection() {
 
                   {wifiEndpoints.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-[11px] text-neutral-400">Wi-Fi address:</span>
+                      <span className="text-[0.6875rem] text-neutral-400">Wi-Fi address:</span>
                       {wifiEndpoints.map((ep) => (
                         <button
                           key={ep.url}
                           type="button"
                           onClick={() => setSelectedWifiUrl(ep.url)}
                           className={cn(
-                            'cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors',
+                            'cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[0.6875rem] transition-colors',
                             qrTargetUrl === ep.url
                               ? 'border-primary bg-neutral-100 font-medium text-neutral-900'
                               : 'border-neutral-200 text-neutral-500 hover:text-neutral-900',
@@ -771,7 +771,7 @@ export function RemoteSection() {
                       <button
                         type="button"
                         onClick={() => void generateQrFor(domain.publicUrl)}
-                        className="cursor-pointer text-[11px] font-medium text-neutral-500 hover:text-neutral-900"
+                        className="cursor-pointer text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
                       >
                         Refresh QR
                       </button>
@@ -978,7 +978,7 @@ export function RemoteSection() {
                             <button
                               type="button"
                               onClick={() => setShowVpsConfigs((v) => !v)}
-                              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900"
+                              className="inline-flex cursor-pointer items-center gap-1 text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
                             >
                               {showVpsConfigs ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                               Show Caddyfile / Nginx config
@@ -1005,17 +1005,17 @@ export function RemoteSection() {
                             <div className="grid grid-cols-1 gap-3 pt-1 lg:grid-cols-2">
                               <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
                                 <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
-                                  <span className="font-mono text-[10px] text-[#8a8a8a]">Caddyfile</span>
+                                  <span className="font-mono text-[0.625rem] text-[#8a8a8a]">Caddyfile</span>
                                   <CopyButton value={domain.caddyfilePreview} label="Copy" copiedLabel="Copied" size="xs" />
                                 </div>
-                                <pre className="p-3 font-mono text-[11px] text-[#e5e5e5]">{domain.caddyfilePreview.trim()}</pre>
+                                <pre className="p-3 font-mono text-[0.6875rem] text-[#e5e5e5]">{domain.caddyfilePreview.trim()}</pre>
                               </div>
                               <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
                                 <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
-                                  <span className="font-mono text-[10px] text-[#8a8a8a]">nginx.conf</span>
+                                  <span className="font-mono text-[0.625rem] text-[#8a8a8a]">nginx.conf</span>
                                   <CopyButton value={domain.nginxConfigPreview} label="Copy" copiedLabel="Copied" size="xs" />
                                 </div>
-                                <pre className="max-h-40 overflow-auto p-3 font-mono text-[11px] text-[#e5e5e5]">
+                                <pre className="max-h-40 overflow-auto p-3 font-mono text-[0.6875rem] text-[#e5e5e5]">
                                   {domain.nginxConfigPreview.trim()}
                                 </pre>
                               </div>
@@ -1063,7 +1063,7 @@ export function RemoteSection() {
                           {status.relay.state}
                         </Badge>
                       </div>
-                      <p className="font-mono text-[11px] text-neutral-500">{status.relay.relayUrl}</p>
+                      <p className="font-mono text-[0.6875rem] text-neutral-500">{status.relay.relayUrl}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <DepthOutlineButton
@@ -1196,11 +1196,11 @@ export function RemoteSection() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-neutral-900">{dev.name}</span>
-                    <Badge variant="secondary" className="text-[10px]">
+                    <Badge variant="secondary" className="text-[0.625rem]">
                       {dev.platform}
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-neutral-400">Last active {formatRelativeTime(dev.lastSeenAtMs)}</p>
+                  <p className="text-[0.6875rem] text-neutral-400">Last active {formatRelativeTime(dev.lastSeenAtMs)}</p>
                 </div>
                 <DepthOutlineButton
                   size="xs"
@@ -1233,7 +1233,7 @@ export function RemoteSection() {
             {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             Advanced settings (computer name, network port, access token, logs)
           </span>
-          <span className="font-mono text-[11px] text-neutral-400">
+          <span className="font-mono text-[0.6875rem] text-neutral-400">
             {status?.machineName} · :{status?.boundPort ?? 5080}
           </span>
         </button>
@@ -1263,7 +1263,7 @@ export function RemoteSection() {
             {/* Bind Address & Port */}
             <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
               <div className="min-w-[220px] flex-1 space-y-1">
-                <label className="text-[11px] font-medium text-neutral-600">Background service network bind</label>
+                <label className="text-[0.6875rem] font-medium text-neutral-600">Background service network bind</label>
                 <SegmentedToggleButton
                   aria-label="Network bind mode"
                   size="xs"
@@ -1277,7 +1277,7 @@ export function RemoteSection() {
                 />
               </div>
               <div className="w-24 space-y-1">
-                <label className="text-[11px] font-medium text-neutral-600">Port</label>
+                <label className="text-[0.6875rem] font-medium text-neutral-600">Port</label>
                 <Input
                   value={daemonPort}
                   onChange={(e) => setDaemonPort(e.target.value)}
@@ -1301,7 +1301,7 @@ export function RemoteSection() {
                   <KeyRound className="h-3.5 w-3.5 text-neutral-400" />
                   <span>Master Access Token</span>
                 </div>
-                <p className="truncate font-mono text-[11px] text-neutral-500">
+                <p className="truncate font-mono text-[0.6875rem] text-neutral-500">
                   {revealedToken ?? status?.hostTokenPreview ?? '••••••••'}
                 </p>
               </div>
@@ -1367,7 +1367,7 @@ export function RemoteSection() {
             <DialogTitle>{logViewer?.title}</DialogTitle>
           </DialogHeader>
           <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
-            <pre className="max-h-96 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
+            <pre className="max-h-96 overflow-auto p-3.5 font-mono text-[0.6875rem] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
               {logViewer?.output || 'No logs available.'}
             </pre>
           </div>

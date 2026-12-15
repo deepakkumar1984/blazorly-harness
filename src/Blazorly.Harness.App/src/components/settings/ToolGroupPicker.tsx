@@ -128,13 +128,13 @@ export function ToolGroupPicker({
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-semibold text-foreground">{group.label}</span>
                       {group.hint && (
-                        <span className="block line-clamp-1 text-[11px] text-muted-foreground" title={group.hint}>
+                        <span className="block line-clamp-1 text-[0.6875rem] text-muted-foreground" title={group.hint}>
                           {group.hint}
                         </span>
                       )}
                     </span>
                   </label>
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  <span className="shrink-0 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
                     {checkedCount}/{names.length}
                   </span>
                 </div>
@@ -150,7 +150,7 @@ export function ToolGroupPicker({
                         title={tool.description}
                         aria-pressed={on}
                         className={cn(
-                          'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
+                          'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[0.6875rem] transition-colors',
                           on
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-neutral-200 bg-neutral-50 text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',

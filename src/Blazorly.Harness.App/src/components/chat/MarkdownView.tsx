@@ -53,7 +53,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
       <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3 py-1.5">
-        <span className="font-mono text-[11px] text-neutral-500">{language || 'text'}</span>
+        <span className="font-mono text-[0.6875rem] text-neutral-500">{language || 'text'}</span>
         <CopyButton value={code} label="Copy" copiedLabel="Copied" size="xs" />
       </div>
       <pre className="overflow-x-auto bg-white p-3.5 text-xs leading-relaxed">

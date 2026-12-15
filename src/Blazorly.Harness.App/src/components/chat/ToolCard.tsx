@@ -109,12 +109,12 @@ export function ToolCard({ node }: ToolCardProps) {
         <span className="min-w-0 truncate text-neutral-500">{node.callView?.title || compactArgs}</span>
 
         {!expanded && resultPreview && (
-          <span className="hidden min-w-0 flex-1 truncate font-mono text-[11px] text-neutral-400 md:inline">
+          <span className="hidden min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-neutral-400 md:inline">
             · {resultPreview}
           </span>
         )}
 
-        <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-neutral-400">
+        <span className="ml-auto shrink-0 font-mono text-[0.6875rem] tabular-nums text-neutral-400">
           {isRunning && node.startedAt
             ? formatElapsedSince(node.startedAt, now)
             : node.durationMs != null
@@ -127,7 +127,7 @@ export function ToolCard({ node }: ToolCardProps) {
         <div className="space-y-3 border-t border-neutral-100 bg-neutral-50/60 p-3">
           {node.callView?.card === 'diff' && node.callView.diff ? (
             <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
-              <div className="border-b border-neutral-100 bg-neutral-50 px-2.5 py-1 font-mono text-[11px] text-neutral-500">
+              <div className="border-b border-neutral-100 bg-neutral-50 px-2.5 py-1 font-mono text-[0.6875rem] text-neutral-500">
                 {node.callView.diff.path}
               </div>
               {node.callView.diff.oldText && (
@@ -142,7 +142,7 @@ export function ToolCard({ node }: ToolCardProps) {
           ) : (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                <span className="font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                   Arguments
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -172,7 +172,7 @@ export function ToolCard({ node }: ToolCardProps) {
           {node.resultText ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                <span className="font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                   Result
                 </span>
                 <div className="flex items-center gap-1.5">

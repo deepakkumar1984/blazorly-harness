@@ -59,6 +59,22 @@ public sealed class SessionSnapshotCache
     }
 
     public void Evict(string sessionId) => _entries.TryRemove(sessionId, out _);
+
+    public void InvalidateContext(string? sessionId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            if (_entries.TryGetValue(sessionId, out var entry))
+            {
+                lock (entry.Gate) entry.Folder.InvalidateContext();
+            }
+            return;
+        }
+        foreach (var entry in _entries.Values)
+        {
+            lock (entry.Gate) entry.Folder.InvalidateContext();
+        }
+    }
 }
 
 internal static class ApiHelpers

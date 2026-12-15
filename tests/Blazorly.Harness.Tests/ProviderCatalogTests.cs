@@ -157,9 +157,13 @@ public class ProviderCatalogTests
     [Fact]
     public void Catalog_DeepSeekWindowsMatchDsh()
     {
-        var flash = ProviderCatalog.For("deepseek", "").First(m => m.Id == "deepseek-v4-flash");
+        var v4Flash = ProviderCatalog.For("deepseek", "").First(m => m.Id == "deepseek-v4-flash");
+        Assert.Equal(1_000_000, v4Flash.ContextWindowTokens);
+        Assert.Equal(256_000, v4Flash.MaxOutputTokens);
+
+        var flash = ProviderCatalog.For("deepseek", "").First(m => m.Id == "deepseek-flash");
         Assert.Equal(1_000_000, flash.ContextWindowTokens);
-        Assert.Equal(256_000, flash.MaxOutputTokens);
+        Assert.Equal(384_000, flash.MaxOutputTokens);
     }
 
     [Fact]
@@ -274,6 +278,32 @@ public class ProviderCatalogTests
         Assert.Equal("m", entry.Id);
         Assert.Equal(1_000_000, entry.ContextWindowTokens);
         Assert.Equal(32_768, entry.MaxOutputTokens);
+        Assert.False(entry.ManualLimits);
+    }
+
+    [Fact]
+    public void DiscoveredModels_ManualLimitsRoundTrip_IncludingClearedLimits()
+    {
+        var settings = new HarnessSettings();
+        settings.DiscoveredModels["deepseek"] =
+        [
+            new DiscoveredModelInfo("ds/deepseek-flash", 1_000_000, 384_000, ManualLimits: true),
+            new DiscoveredModelInfo("cleared-model", null, null, ManualLimits: true),
+        ];
+        var json = JsonSerializer.Serialize(settings, CamelCase);
+        Assert.Contains("\"manualLimits\":true", json);
+        var reloaded = JsonSerializer.Deserialize<HarnessSettings>(json, CamelCase)!;
+        Assert.Equal(2, reloaded.DiscoveredModels["deepseek"].Count);
+
+        var overridden = reloaded.DiscoveredModels["deepseek"][0];
+        Assert.Equal(1_000_000, overridden.ContextWindowTokens);
+        Assert.Equal(384_000, overridden.MaxOutputTokens);
+        Assert.True(overridden.ManualLimits);
+
+        var cleared = reloaded.DiscoveredModels["deepseek"][1];
+        Assert.Null(cleared.ContextWindowTokens);
+        Assert.Null(cleared.MaxOutputTokens);
+        Assert.True(cleared.ManualLimits);
     }
 
     [Fact]

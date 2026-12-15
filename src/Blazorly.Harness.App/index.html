@@ -27,7 +27,7 @@
           document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
           document.documentElement.dataset.surface = surface;
           document.documentElement.dataset.accent = accent;
-          if (state.textSize) document.documentElement.dataset.textSize = state.textSize;
+          document.documentElement.dataset.textSize = state.textSize || 'default';
           if (state.reducedMotion) document.documentElement.classList.add('reduce-motion');
         } catch (_) {}
       })();

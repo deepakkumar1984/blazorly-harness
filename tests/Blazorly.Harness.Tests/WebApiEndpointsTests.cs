@@ -447,6 +447,67 @@ public class WebApiEndpointsTests : BootstrapperTestBase
     }
 
     [Fact]
+    public async Task Settings_ManualModelLimits_ImmediatelyUpdateSessionContextWindow()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("ctx");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "ctx-ws", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+
+            // Gateway reports 128K for ds/deepseek-flash; global context window is 500K.
+            await host.Client.PutAsJsonAsync("/api/settings", new { context = new { contextWindowTokens = 500_000L } });
+            await host.Client.PostAsJsonAsync("/api/settings.provider.save", new
+            {
+                isCustom = true,
+                id = "9router",
+                baseUrl = "https://gw.example.com/v1",
+                apiType = "responses",
+                models = new[] { new { id = "ds/deepseek-flash", contextWindowTokens = (long?)128_000, maxOutputTokens = (int?)64_000 } },
+                makeDefault = true,
+            });
+
+            var createRes = await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId });
+            var sessionId = (await ReadJsonAsync(createRes)).GetProperty("id").GetString()!;
+
+            var before = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}"));
+            Assert.Equal(128_000, before.GetProperty("context").GetProperty("contextWindowTokens").GetInt64());
+            Assert.Equal(128_000, before.GetProperty("route").GetProperty("modelContextWindowTokens").GetInt64());
+            Assert.Equal(500_000, before.GetProperty("route").GetProperty("configuredContextWindowTokens").GetInt64());
+
+            // User overrides ds/deepseek-flash to 1M in Providers: cached snapshot immediately reflects 500K cap.
+            var saveOverride = await host.Client.PostAsJsonAsync("/api/settings.provider.save", new
+            {
+                isCustom = true,
+                originalName = "9router",
+                id = "9router",
+                baseUrl = "https://gw.example.com/v1",
+                apiType = "responses",
+                models = new[] { new { id = "ds/deepseek-flash", contextWindowTokens = (long?)1_000_000, maxOutputTokens = (int?)256_000, manualLimits = true } },
+            });
+            Assert.Equal(HttpStatusCode.OK, saveOverride.StatusCode);
+            var savedSettings = await ReadJsonAsync(saveOverride);
+            var savedModel = savedSettings.GetProperty("activeModels").EnumerateArray().Single();
+            Assert.True(savedModel.GetProperty("manualLimits").GetBoolean());
+            Assert.Equal(1_000_000, savedModel.GetProperty("contextWindowTokens").GetInt64());
+
+            var afterOverride = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}"));
+            Assert.Equal(500_000, afterOverride.GetProperty("context").GetProperty("contextWindowTokens").GetInt64());
+            Assert.Equal(1_000_000, afterOverride.GetProperty("route").GetProperty("modelContextWindowTokens").GetInt64());
+
+            // Raising the global setting to 1M immediately lifts the session meter to 1M as well.
+            await host.Client.PutAsJsonAsync("/api/settings", new { context = new { contextWindowTokens = 1_000_000L } });
+            var afterCapRaise = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}"));
+            Assert.Equal(1_000_000, afterCapRaise.GetProperty("context").GetProperty("contextWindowTokens").GetInt64());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
     public async Task RunCommands_Start_And_TerminalLifecycle()
     {
         File.WriteAllText(Path.Combine(Home, "settings.json"), """{"enableTerminals":true}""");

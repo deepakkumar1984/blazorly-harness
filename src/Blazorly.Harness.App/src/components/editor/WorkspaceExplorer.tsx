@@ -175,7 +175,7 @@ export function WorkspaceExplorer({ workspace, onFileOpened }: WorkspaceExplorer
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Toolbar */}
       <div className="flex items-center justify-between gap-1 px-2.5 pb-1.5">
-        <span className="truncate text-[11px] font-medium text-muted-foreground">Files</span>
+        <span className="truncate text-[0.6875rem] font-medium text-muted-foreground">Files</span>
         <div className="flex items-center gap-0.5">
           <Button
             size="icon-sm"
@@ -445,7 +445,7 @@ function TreeNode({
       {isOpen && (
         <div role="group">
           {isLoading && (
-            <div className="py-1 text-[11px] text-muted-foreground" style={{ paddingLeft: 26 + depth * 12 }}>
+            <div className="py-1 text-[0.6875rem] text-muted-foreground" style={{ paddingLeft: 26 + depth * 12 }}>
               Loading…
             </div>
           )}

@@ -358,7 +358,7 @@ export const SelectFieldInput = forwardRef<
               return (
                 <li key={`${option.group ?? ''}-${option.value}`} role="presentation">
                   {showGroupHeader && (
-                    <div className="mt-1 px-3 py-1 font-mono text-[10px] tracking-wider text-neutral-400 uppercase first:mt-0">
+                    <div className="mt-1 px-3 py-1 font-mono text-[0.625rem] tracking-wider text-neutral-400 uppercase first:mt-0">
                       {option.group}
                     </div>
                   )}

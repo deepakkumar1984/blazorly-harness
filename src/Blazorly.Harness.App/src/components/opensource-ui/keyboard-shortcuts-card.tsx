@@ -56,7 +56,7 @@ export const KeyboardShortcutsCard = forwardRef<
         </div>
         <div>
           <h4 className="text-xs font-semibold text-neutral-900">{title}</h4>
-          <p className="text-[11px] text-neutral-400">{hint}</p>
+          <p className="text-[0.6875rem] text-neutral-400">{hint}</p>
         </div>
       </div>
 
@@ -74,7 +74,7 @@ export const KeyboardShortcutsCard = forwardRef<
               {shortcut.keys.map((key) => (
                 <kbd
                   key={key}
-                  className="flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-neutral-200 bg-white px-1.5 font-mono text-[10px] font-medium text-neutral-600 shadow-2xs"
+                  className="flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-neutral-200 bg-white px-1.5 font-mono text-[0.625rem] font-medium text-neutral-600 shadow-2xs"
                 >
                   {key}
                 </kbd>

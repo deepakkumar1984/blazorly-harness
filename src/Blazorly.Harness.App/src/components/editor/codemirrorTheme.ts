@@ -24,7 +24,7 @@ export const harnessEditorTheme = EditorView.theme({
     backgroundColor: 'var(--background)',
     color: 'var(--foreground)',
     fontFamily: 'var(--font-mono)',
-    fontSize: '13px',
+    fontSize: '0.875rem',
   },
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',

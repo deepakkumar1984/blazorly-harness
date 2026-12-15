@@ -12,7 +12,7 @@ export function Toaster() {
       toastOptions={{
         classNames: {
           toast:
-            'border border-border bg-popover/95 text-popover-foreground backdrop-blur-xl shadow-[var(--shadow-lg)] rounded-xl font-sans text-[13px]',
+            'border border-border bg-popover/95 text-popover-foreground backdrop-blur-xl shadow-[var(--shadow-lg)] rounded-xl font-sans text-[0.8125rem]',
           description: 'text-muted-foreground text-xs',
           actionButton: 'bg-primary text-primary-foreground rounded-md',
           cancelButton: 'bg-secondary text-secondary-foreground rounded-md',

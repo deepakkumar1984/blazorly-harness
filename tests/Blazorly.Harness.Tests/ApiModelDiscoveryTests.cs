@@ -540,4 +540,77 @@ public class ApiModelDiscoveryTests : BootstrapperTestBase
             Environment.SetEnvironmentVariable(envName, previous);
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discover_PreservesManualLimitsAcrossRediscovery_AndRestart(bool custom)
+    {
+        // Gateway reports a wrong 128K window for deepseek-flash; user overrides it to 1M
+        // (and clears another model to inherit global Settings). Rediscovering must keep both.
+        using var server = FakeModelsServer.WithItems(
+            """{"id":"ds/deepseek-flash","context_length":128000,"max_output_tokens":64000}""",
+            """{"id":"ds/cleared","context_length":128000,"max_output_tokens":64000}""");
+        var id = custom ? "router-gw" : "deepseek";
+        await using (var boot = new HarnessBootstrapper())
+        {
+            var overrides = new List<DiscoveredModelInfo>
+            {
+                new("ds/deepseek-flash", 1_000_000, 384_000, ManualLimits: true),
+                new("ds/cleared", null, null, ManualLimits: true),
+            };
+            boot.Settings.Provider = id;
+            boot.Settings.Model = "ds/deepseek-flash";
+            boot.Settings.BaseUrl = server.BaseUrl;
+            boot.Settings.ContextWindowTokens = 500_000;
+            if (custom)
+            {
+                boot.Settings.CustomProviders.Add(new CustomProviderConfig
+                {
+                    Name = id,
+                    BaseUrl = server.BaseUrl,
+                    Models = ["ds/deepseek-flash", "ds/cleared"],
+                    ModelMetadata = overrides,
+                });
+            }
+            else
+            {
+                boot.Settings.DiscoveredModels[id] = overrides;
+            }
+            await boot.StartAsync(default);
+
+            var (_, error) = await boot.DiscoverModelsAsync(id);
+            Assert.Null(error);
+
+            var runtime = boot.RuntimeModels(id);
+            var flash = runtime.Single(m => m.Id == "ds/deepseek-flash");
+            Assert.Equal(1_000_000, flash.ContextWindowTokens);
+            Assert.Equal(384_000, flash.MaxOutputTokens);
+
+            var cleared = runtime.Single(m => m.Id == "ds/cleared");
+            Assert.Null(cleared.ContextWindowTokens);
+            Assert.Null(cleared.MaxOutputTokens);
+
+            // TokenMeter and CompactionService agree on the effective window (min of 1M model and 500K cap).
+            var session = boot.Sessions.Create(meta: new Core.Sessions.SessionMeta(Cwd: Environment.CurrentDirectory));
+            var agent = new Core.Agent.Agent(
+                boot.Context, boot.Llm, boot.Tools,
+                boot.Context.Get<Core.SystemPrompt.SystemPromptService>("systemPrompt"),
+                session,
+                new Core.Agent.AgentOptions(id, "ds/deepseek-flash"));
+            Assert.Equal(500_000, boot.Compaction!.ResolveWindow(agent));
+            Assert.Equal(500_000, boot.Meter!.Measure(agent).ContextWindowTokens);
+
+            // Switching to the cleared model also uses the 500K global setting (never stale 128K).
+            agent.Options = new Core.Agent.AgentOptions(id, "ds/cleared");
+            Assert.Equal(500_000, boot.Compaction.ResolveWindow(agent));
+            Assert.Equal(500_000, boot.Meter.Measure(agent).ContextWindowTokens);
+        }
+
+        await using var restarted = new HarnessBootstrapper();
+        await restarted.StartAsync(default);
+        var persisted = restarted.RuntimeModels(id);
+        Assert.Equal(1_000_000, persisted.Single(m => m.Id == "ds/deepseek-flash").ContextWindowTokens);
+        Assert.Null(persisted.Single(m => m.Id == "ds/cleared").ContextWindowTokens);
+    }
 }

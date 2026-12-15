@@ -264,15 +264,21 @@ public sealed class HarnessSettings
 }
 
 /// <summary>A model id from a provider's /models endpoint plus any sizes it published
-/// (most endpoints are id-only; OpenRouter-style ones include context/output sizes).</summary>
+/// (most endpoints are id-only; OpenRouter-style ones include context/output sizes).
+/// When <see cref="ManualLimits"/> is true, the user explicitly edited or cleared the limits
+/// and subsequent model discovery preserves those values instead of overwriting them.</summary>
 [System.Text.Json.Serialization.JsonConverter(typeof(DiscoveredModelInfoConverter))]
-public sealed record DiscoveredModelInfo(string Id, long? ContextWindowTokens = null, int? MaxOutputTokens = null)
+public sealed record DiscoveredModelInfo(
+    string Id,
+    long? ContextWindowTokens = null,
+    int? MaxOutputTokens = null,
+    bool ManualLimits = false)
 {
     public static implicit operator DiscoveredModelInfo(string id) => new(id);
 }
 
 /// <summary>Reads legacy plain-string ids and full objects; writes strings when id-only
-/// so settings files stay tidy unless the endpoint actually published sizes.</summary>
+/// so settings files stay tidy unless the endpoint actually published sizes or the user set overrides.</summary>
 public sealed class DiscoveredModelInfoConverter : System.Text.Json.Serialization.JsonConverter<DiscoveredModelInfo>
 {
     public override DiscoveredModelInfo Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -283,6 +289,7 @@ public sealed class DiscoveredModelInfoConverter : System.Text.Json.Serializatio
         string id = "";
         long? window = null;
         int? output = null;
+        bool manualLimits = false;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             if (reader.TokenType != JsonTokenType.PropertyName) continue;
@@ -302,17 +309,22 @@ public sealed class DiscoveredModelInfoConverter : System.Text.Json.Serializatio
             {
                 if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var number) && number > 0) output = number;
             }
+            else if (string.Equals(name, "manualLimits", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "manual_limits", StringComparison.OrdinalIgnoreCase))
+            {
+                if (reader.TokenType is JsonTokenType.True or JsonTokenType.False) manualLimits = reader.GetBoolean();
+            }
             else
             {
                 reader.Skip();
             }
         }
-        return new DiscoveredModelInfo(id, window, output);
+        return new DiscoveredModelInfo(id, window, output, manualLimits);
     }
 
     public override void Write(Utf8JsonWriter writer, DiscoveredModelInfo value, JsonSerializerOptions options)
     {
-        if (value.ContextWindowTokens is null && value.MaxOutputTokens is null)
+        if (value.ContextWindowTokens is null && value.MaxOutputTokens is null && !value.ManualLimits)
         {
             writer.WriteStringValue(value.Id);
             return;
@@ -321,6 +333,7 @@ public sealed class DiscoveredModelInfoConverter : System.Text.Json.Serializatio
         writer.WriteString("id", value.Id);
         if (value.ContextWindowTokens is { } window) writer.WriteNumber("contextWindowTokens", window);
         if (value.MaxOutputTokens is { } output) writer.WriteNumber("maxOutputTokens", output);
+        if (value.ManualLimits) writer.WriteBoolean("manualLimits", true);
         writer.WriteEndObject();
     }
 }
@@ -551,13 +564,17 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         {
             Meter = Core.TokenMeter.TokenMeterService.Mount(ctx);
             Meter.ContextWindowTokens = Settings.ContextWindowTokens;
-            // The current route's catalog entry is the authority on the context window;
-            // historical request/context declarations can be stale after a catalog change.
-            // A 0 window means "unknown" (discovered/local models) — fall through to declarations.
-            Meter.ModelWindowResolver = (provider, model) => RuntimeModels(provider ?? "")
-                .FirstOrDefault(m => m.Id == model)?.ContextWindowTokens is { } window && window > 0
-                    ? window
-                    : null;
+            // Effective context window matches CompactionService.ResolveWindow: the model's
+            // reported/configured window capped by the global usable-window setting. When a
+            // model has no window metadata (null/0), fall through to declarations/Settings.
+            Meter.ModelWindowResolver = (provider, model) =>
+            {
+                var window = RuntimeModels(provider ?? "")
+                    .FirstOrDefault(m => m.Id == model)?.ContextWindowTokens;
+                if (window is not { } w || w <= 0) return null;
+                var cap = Settings.ContextWindowTokens;
+                return cap > 0 ? Math.Min(w, cap) : w;
+            };
         }));
         if (Settings.EnableSpill)
         {
@@ -795,10 +812,14 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         var catalog = ProviderCatalog.For(provider, "").GroupBy(m => m.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         return entries.Where(m => !string.IsNullOrWhiteSpace(m.Id)).DistinctBy(m => m.Id, StringComparer.Ordinal)
-            .Select(entry => (catalog.GetValueOrDefault(entry.Id) ?? new LlmModelInfo(provider, entry.Id, entry.Id)) with
+            .Select(entry =>
             {
-                ContextWindowTokens = entry.ContextWindowTokens ?? catalog.GetValueOrDefault(entry.Id)?.ContextWindowTokens,
-                MaxOutputTokens = entry.MaxOutputTokens ?? catalog.GetValueOrDefault(entry.Id)?.MaxOutputTokens,
+                var known = catalog.GetValueOrDefault(entry.Id);
+                return (known ?? new LlmModelInfo(provider, entry.Id, entry.Id)) with
+                {
+                    ContextWindowTokens = entry.ManualLimits ? entry.ContextWindowTokens : entry.ContextWindowTokens ?? known?.ContextWindowTokens,
+                    MaxOutputTokens = entry.ManualLimits ? entry.MaxOutputTokens : entry.MaxOutputTokens ?? known?.MaxOutputTokens,
+                };
             }).ToList();
     }
 
@@ -942,7 +963,18 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         if (fetchError is not null) return ([], fetchError);
         if (models is null) return ([], null); // caller cancelled: silent, no list and no error
         var ids = models.Select(m => m.Id).ToList();
-        var entries = models.Select(m => new DiscoveredModelInfo(m.Id, m.ContextWindowTokens, m.MaxOutputTokens)).ToList();
+        var existingMeta = custom is not null
+            ? custom.ModelMetadata
+            : Settings.DiscoveredModels.GetValueOrDefault(provider);
+        var manualOverrides = existingMeta is null
+            ? new Dictionary<string, DiscoveredModelInfo>(StringComparer.Ordinal)
+            : existingMeta.Where(m => m.ManualLimits)
+                .GroupBy(m => m.Id, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var entries = models.Select(m =>
+            manualOverrides.TryGetValue(m.Id, out var manual)
+                ? manual
+                : new DiscoveredModelInfo(m.Id, m.ContextWindowTokens, m.MaxOutputTokens)).ToList();
         if (custom is not null)
         {
             custom.Models = ids;
@@ -1438,8 +1470,11 @@ public static class ProviderCatalog
     {
         "deepseek" =>
         [
-            // Window/output sizes: dsh llm-deepseek DEFAULT_CONTEXT_WINDOW (1M) / DEFAULT_MAX_TOKENS (256K).
+            // Window/output sizes: dsh llm-deepseek DEFAULT_CONTEXT_WINDOW (1M) / DEFAULT_MAX_TOKENS (256K);
+            // deepseek-flash officially supports a 1M context window and up to 384K output tokens.
             new LlmModelInfo(provider, "deepseek-v4-flash", "DeepSeek V4 Flash (fast)", ContextWindowTokens: 1_000_000, MaxOutputTokens: 256_000,
+                SupportsReasoning: true, ReasoningEfforts: DeepSeekEfforts, DefaultEffort: "low"),
+            new LlmModelInfo(provider, "deepseek-flash", "DeepSeek Flash", ContextWindowTokens: 1_000_000, MaxOutputTokens: 384_000,
                 SupportsReasoning: true, ReasoningEfforts: DeepSeekEfforts, DefaultEffort: "low"),
             new LlmModelInfo(provider, "deepseek-v4-pro", "DeepSeek V4 Pro", ContextWindowTokens: 1_000_000, MaxOutputTokens: 256_000,
                 SupportsReasoning: true, ReasoningEfforts: DeepSeekEfforts, DefaultEffort: "high"),

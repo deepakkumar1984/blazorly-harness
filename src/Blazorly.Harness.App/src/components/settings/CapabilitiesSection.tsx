@@ -153,7 +153,7 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
               label: 'Features',
               icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
               badge: (
-                <span className="font-mono text-[10px] tabular-nums text-neutral-400">
+                <span className="font-mono text-[0.625rem] tabular-nums text-neutral-400">
                   {activeFeatureCount}/{totalFeatureCount}
                 </span>
               ),
@@ -163,7 +163,7 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
               label: 'Default tools',
               icon: <Wrench className="h-3.5 w-3.5" />,
               badge: (
-                <span className="font-mono text-[10px] tabular-nums text-neutral-400">
+                <span className="font-mono text-[0.625rem] tabular-nums text-neutral-400">
                   {enabledToolCount}/{allToolNames.length}
                 </span>
               ),
@@ -190,7 +190,7 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
               placeholder="Filter features (e.g. terminals, mcp)…"
               label="Filter capability features"
             />
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[0.6875rem] text-muted-foreground">
               Feature switches apply after you save &amp; restart.
             </span>
           </div>
@@ -203,7 +203,7 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
             <div className="space-y-3">
               {visibleFeatureGroups.map((group) => (
                 <section key={group.title} className="overflow-hidden rounded-xl border border-border bg-card">
-                  <div className="border-b border-border bg-muted/35 px-3.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <div className="border-b border-border bg-muted/35 px-3.5 py-1.5 text-[0.6875rem] font-semibold text-muted-foreground">
                     {group.title}
                   </div>
                   <div className="grid grid-cols-1 divide-y divide-border/60 sm:grid-cols-2 sm:divide-y-0">
@@ -224,7 +224,7 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
                             <div className="flex items-center gap-2">
                               <span className="truncate text-xs font-medium text-foreground">{item.label}</span>
                               {item.key === 'autoPlan' && checked && (
-                                <label className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <label className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                                   <span>≥</span>
                                   <input
                                     type="number"
@@ -239,12 +239,12 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
                                         Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 60,
                                       );
                                     }}
-                                    className="h-5 w-11 rounded border border-input bg-background px-1 text-center font-mono text-[11px] tabular-nums text-foreground"
+                                    className="h-5 w-11 rounded border border-input bg-background px-1 text-center font-mono text-[0.6875rem] tabular-nums text-foreground"
                                   />
                                 </label>
                               )}
                             </div>
-                            <p className="truncate text-[11px] text-muted-foreground" title={item.hint}>
+                            <p className="truncate text-[0.6875rem] text-muted-foreground" title={item.hint}>
                               {item.hint}
                             </p>
                           </div>
@@ -321,12 +321,12 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
                           {active ? (
                             <Check className="h-3.5 w-3.5 text-primary-text" />
                           ) : (
-                            <Badge variant="outline" className="text-[10px]">
+                            <Badge variant="outline" className="text-[0.625rem]">
                               {opt.badge}
                             </Badge>
                           )}
                         </span>
-                        <span className="text-[11px] leading-snug text-muted-foreground">{opt.desc}</span>
+                        <span className="text-[0.6875rem] leading-snug text-muted-foreground">{opt.desc}</span>
                       </button>
                     );
                   })}
@@ -427,7 +427,7 @@ export function SecretKeyField({
           {clearing && <Badge variant="warning">will clear</Badge>}
         </label>
         {hasSavedKey && (
-          <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+          <label className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground cursor-pointer">
             <Checkbox checked={clearing} onCheckedChange={(v) => onChange(v === true ? '' : undefined)} />
             <span>Clear saved key</span>
           </label>
@@ -444,7 +444,7 @@ export function SecretKeyField({
         autoComplete="off"
       />
       {envName && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[0.6875rem] text-muted-foreground">
           Or env <code className="font-mono text-foreground">{envName}</code>
         </p>
       )}

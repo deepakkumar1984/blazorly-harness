@@ -293,6 +293,8 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
   const railBadgeCount = snapshot.todos.length + snapshot.delegations.length;
   const ctxPercent = snapshot.context?.occupancyPercent ?? 0;
   const ctxWindow = snapshot.context?.contextWindowTokens ?? 0;
+  const modelCtxWindow = snapshot.route.modelContextWindowTokens ?? null;
+  const configuredCtxWindow = snapshot.route.configuredContextWindowTokens ?? null;
   const ctxSysTools = (snapshot.context?.systemTokens ?? 0) + (snapshot.context?.toolsTokens ?? 0);
   const ctxMessages = snapshot.context?.messageTokens ?? 0;
   const ctxSysPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxSysTools / ctxWindow) * 100)) : 0;
@@ -400,7 +402,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
 
               {snapshot.route.supportedEfforts.length > 0 && snapshot.route.hasModelRoute && (
                 <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-2">
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-neutral-500">
+                  <div className="mb-1.5 flex items-center justify-between text-[0.6875rem] text-neutral-500">
                     <span>Reasoning effort</span>
                     <span className="font-mono text-neutral-700">
                       {snapshot.route.reasoningEffort ?? snapshot.route.defaultReasoningEffort ?? 'default'}
@@ -418,7 +420,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                           type="button"
                           onClick={() => void handleSelectEffort(eff)}
                           className={cn(
-                            'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                            'cursor-pointer rounded-md border px-2 py-0.5 text-[0.6875rem] font-medium transition-colors',
                             active
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50',
@@ -443,7 +445,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 ) : (
                   filteredProviders.map((prov) => (
                     <div key={prov.id} className="space-y-0.5">
-                      <div className="px-2 py-1 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                      <div className="px-2 py-1 font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                         {prov.displayName}
                       </div>
                       {prov.models.map((m) => {
@@ -463,7 +465,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                             <span className="min-w-0 truncate">{m.name || m.id}</span>
                             <span className="flex shrink-0 items-center gap-1.5">
                               {m.contextWindowTokens && (
-                                <span className="font-mono text-[11px] tabular-nums text-neutral-400">
+                                <span className="font-mono text-[0.6875rem] tabular-nums text-neutral-400">
                                   {formatTokens(m.contextWindowTokens)}
                                 </span>
                               )}
@@ -495,7 +497,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-72 space-y-1.5 p-2">
-            <p className="px-2 py-1 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+            <p className="px-2 py-1 font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
               Permission preset
             </p>
             {SANDBOX_MODES.map((m) => {
@@ -514,14 +516,14 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 >
                   <span>
                     <span className="block text-xs font-medium text-neutral-900">{m.label}</span>
-                    <span className="block text-[11px] text-neutral-500">{m.desc}</span>
+                    <span className="block text-[0.6875rem] text-neutral-500">{m.desc}</span>
                   </span>
                   {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text" />}
                 </button>
               );
             })}
             {snapshot.sandboxDegraded && (
-              <p className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-2 text-[11px] text-[var(--warning-text)]">
+              <p className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-2 text-[0.6875rem] text-[var(--warning-text)]">
                 Host has no Linux Landlock confinement; shell commands run directly unless explicitly restricted.
               </p>
             )}
@@ -562,12 +564,46 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 ]}
               />
 
-              <div className="flex items-center justify-between border-t border-neutral-100 pt-2 text-[11px] tabular-nums text-neutral-500">
+              <div className="flex items-center justify-between border-t border-neutral-100 pt-2 text-[0.6875rem] tabular-nums text-neutral-500">
                 <span>Total in / out</span>
                 <span className="font-mono text-neutral-700">
                   {formatTokens(snapshot.context.totalInputTokens)} / {formatTokens(snapshot.context.totalOutputTokens)}
                 </span>
               </div>
+
+              {modelCtxWindow != null &&
+                configuredCtxWindow != null &&
+                modelCtxWindow > 0 &&
+                configuredCtxWindow > 0 &&
+                modelCtxWindow < configuredCtxWindow && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[0.6875rem] text-[var(--warning-text)]">
+                    <span className="min-w-0">
+                      Model limit <strong className="font-mono">{formatTokens(modelCtxWindow)}</strong> (setting{' '}
+                      <span className="font-mono">{formatTokens(configuredCtxWindow)}</span>)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCtxOpen(false);
+                        navigate('/settings?tab=providers');
+                      }}
+                      className="shrink-0 cursor-pointer font-medium underline underline-offset-2 hover:opacity-80"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                )}
+
+              {modelCtxWindow != null &&
+                configuredCtxWindow != null &&
+                modelCtxWindow > configuredCtxWindow && (
+                  <div className="flex items-center justify-between gap-2 text-[0.6875rem] tabular-nums text-neutral-500">
+                    <span>Model max</span>
+                    <span className="font-mono text-neutral-700">
+                      {formatTokens(modelCtxWindow)} · cap {formatTokens(configuredCtxWindow)}
+                    </span>
+                  </div>
+                )}
 
               <DepthOutlineButton
                 size="xs"
@@ -595,7 +631,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 <Play className="h-3.5 w-3.5 text-muted-foreground" />
                 <span className="hidden xl:inline">Run</span>
                 {runningRunsCount > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums text-primary-foreground">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold tabular-nums text-primary-foreground">
                     {runningRunsCount}
                   </span>
                 )}
@@ -622,7 +658,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
                   {groupedRunCommands.map(([group, cmds]) => (
                     <div key={group} className="space-y-0.5">
-                      <div className="px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{group}</div>
+                      <div className="px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">{group}</div>
                       {cmds.map((cmd) => (
                         <button
                           key={cmd.id}
@@ -633,7 +669,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                         >
                           <span className="min-w-0">
                             <span className="block truncate text-xs font-medium text-foreground">{cmd.label}</span>
-                            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                            <span className="block truncate font-mono text-[0.6875rem] text-muted-foreground">
                               {cmd.commandLine}
                             </span>
                           </span>

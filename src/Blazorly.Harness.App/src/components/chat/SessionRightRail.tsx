@@ -68,7 +68,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
   return (
     <aside
       aria-label="Tasks and delegated agents"
-      className="hidden h-full w-[292px] shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 lg:flex"
+      className="hidden h-full w-[18.5rem] shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 lg:flex"
     >
       {/* Tactile Tasks timeline rail with Opensource UI ProgressRingCard */}
       {todos.length > 0 && (
@@ -77,7 +77,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
             <div className="flex items-center gap-1.5">
               <ListChecks className="h-3.5 w-3.5 text-neutral-500" />
               <h2 className="text-xs font-semibold text-neutral-900">Tasks</h2>
-              <span className="font-mono text-[11px] tabular-nums text-neutral-400">
+              <span className="font-mono text-[0.6875rem] tabular-nums text-neutral-400">
                 {completedTodos}/{todos.length}
               </span>
             </div>
@@ -85,7 +85,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
               size="xs"
               variant="ghost"
               onClick={() => void handleClearTodos()}
-              className="h-6 px-1.5 text-[11px] text-neutral-500"
+              className="h-6 px-1.5 text-[0.6875rem] text-neutral-500"
             >
               Clear
             </Button>
@@ -162,7 +162,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
             <div className="flex items-center gap-1.5">
               <Bot className="h-3.5 w-3.5 text-neutral-500" />
               <h2 className="text-xs font-semibold text-neutral-900">Agents</h2>
-              <span className="font-mono text-[11px] tabular-nums text-neutral-400">{delegations.length}</span>
+              <span className="font-mono text-[0.6875rem] tabular-nums text-neutral-400">{delegations.length}</span>
             </div>
             <div className="flex items-center gap-0.5">
               {delegations.some((d) => !d.isInProgress) && (
@@ -170,7 +170,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   size="xs"
                   variant="ghost"
                   onClick={() => void handleClearDelegations('settled')}
-                  className="h-6 px-1.5 text-[11px] text-neutral-500"
+                  className="h-6 px-1.5 text-[0.6875rem] text-neutral-500"
                 >
                   Clear done
                 </Button>
@@ -179,7 +179,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                 size="xs"
                 variant="ghost"
                 onClick={() => void handleClearDelegations('all')}
-                className="h-6 px-1.5 text-[11px] text-neutral-500"
+                className="h-6 px-1.5 text-[0.6875rem] text-neutral-500"
               >
                 Clear all
               </Button>
@@ -228,7 +228,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   </div>
 
                   {d.startedAt > 0 && (
-                    <div className="mt-1.5 flex items-center gap-1 font-mono text-[10px] tabular-nums text-neutral-400">
+                    <div className="mt-1.5 flex items-center gap-1 font-mono text-[0.625rem] tabular-nums text-neutral-400">
                       <Clock className="h-3 w-3" />
                       <span>{formatTimeOfDay(d.startedAt)}</span>
                       {isRunning && <span>· {formatElapsedSince(d.startedAt, now)}</span>}
@@ -236,7 +236,7 @@ export function SessionRightRail({ sessionId, todos, delegations, onMutated }: S
                   )}
 
                   {d.summary && (
-                    <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-neutral-500">{d.summary}</p>
+                    <p className="mt-1.5 line-clamp-3 text-[0.6875rem] leading-relaxed text-neutral-500">{d.summary}</p>
                   )}
                 </div>
               );

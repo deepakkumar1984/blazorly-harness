@@ -300,7 +300,7 @@ export function Sidebar({
               type="button"
               onClick={onOpenEnvironments}
               title={activeRemoteEnv ? `Connected to ${activeRemoteEnv.name} (click to switch)` : 'Switch or connect remote machine'}
-              className="inline-flex max-w-[122px] cursor-pointer items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+              className="inline-flex max-w-[122px] cursor-pointer items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[0.6875rem] font-medium text-neutral-700 transition-colors hover:border-neutral-300 hover:text-neutral-900"
             >
               <span
                 className={cn(
@@ -445,7 +445,7 @@ export function Sidebar({
                       className="block w-full cursor-pointer rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-neutral-100"
                     >
                       <span className="block truncate text-xs font-medium text-neutral-900">{hit.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-neutral-500">{hit.snippet}</span>
+                      <span className="mt-0.5 block truncate text-[0.6875rem] text-neutral-500">{hit.snippet}</span>
                     </button>
                   ))
                 )}
@@ -498,7 +498,7 @@ export function Sidebar({
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-xs font-medium">{session.title}</span>
-                                <span className="block text-[11px] tabular-nums text-neutral-400">
+                                <span className="block text-[0.6875rem] tabular-nums text-neutral-400">
                                   {formatRelativeTime(session.updatedAt)}
                                 </span>
                               </span>
@@ -539,7 +539,7 @@ export function Sidebar({
                       >
                         {archivedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                         <span>Archived</span>
-                        <span className="ml-auto font-mono text-[11px] tabular-nums text-neutral-400">
+                        <span className="ml-auto font-mono text-[0.6875rem] tabular-nums text-neutral-400">
                           {archivedSessions.length}
                         </span>
                       </button>
@@ -646,7 +646,7 @@ export function Sidebar({
             type="button"
             onClick={onOpenCommandPalette}
             title="Command palette (⌘K)"
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[0.6875rem] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
           >
             <CommandIcon className="h-3 w-3" />
             <span>K</span>

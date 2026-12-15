@@ -77,7 +77,7 @@ function WorkspaceRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{isCreate ? createLabel : item.name}</span>
         {!isCreate && item.subtitle ? (
-          <span className="block truncate font-mono text-[10px] font-normal text-neutral-400">
+          <span className="block truncate font-mono text-[0.625rem] font-normal text-neutral-400">
             {item.subtitle}
           </span>
         ) : null}
@@ -85,7 +85,7 @@ function WorkspaceRow({
       {!isCreate && item.active ? (
         <Check size={13} strokeWidth={2.5} className="shrink-0 text-primary-text" />
       ) : !isCreate && item.badge ? (
-        <span className="shrink-0 font-mono text-[10px] text-neutral-400">
+        <span className="shrink-0 font-mono text-[0.625rem] text-neutral-400">
           {item.badge}
         </span>
       ) : null}
@@ -195,7 +195,7 @@ export const WorkspaceSwitcherDropdown = forwardRef<
                 {loading ? 'Loading…' : activeWorkspace?.name ?? emptyLabel}
               </span>
               {activeWorkspace?.subtitle ? (
-                <span className="block truncate font-mono text-[10px] text-neutral-400">
+                <span className="block truncate font-mono text-[0.625rem] text-neutral-400">
                   {activeWorkspace.subtitle}
                 </span>
               ) : null}

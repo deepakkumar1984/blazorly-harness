@@ -122,7 +122,7 @@ export const ProgressRingCard = forwardRef<HTMLDivElement, ProgressRingCardProps
         {title ? (
           <p
             data-slot="progress-ring-card-title"
-            className="mb-3 font-mono text-[10px] tracking-widest text-neutral-400 uppercase"
+            className="mb-3 font-mono text-[0.625rem] tracking-widest text-neutral-400 uppercase"
           >
             {title}
           </p>
@@ -180,7 +180,7 @@ export const ProgressRingCard = forwardRef<HTMLDivElement, ProgressRingCardProps
                 {displayProgress}%
               </span>
             )}
-            <span className="font-mono text-[9px] text-neutral-400">
+            <span className="font-mono text-[0.5625rem] text-neutral-400">
               {progressLabel}
             </span>
           </div>
@@ -199,7 +199,7 @@ export const ProgressRingCard = forwardRef<HTMLDivElement, ProgressRingCardProps
                   activeStage === index && 'bg-neutral-100',
                 )}
               >
-                <span className="w-16 shrink-0 truncate text-[11px] text-neutral-600">
+                <span className="w-16 shrink-0 truncate text-[0.6875rem] text-neutral-600">
                   {stage.label}
                 </span>
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-100">
@@ -211,7 +211,7 @@ export const ProgressRingCard = forwardRef<HTMLDivElement, ProgressRingCardProps
                     style={{ width: `${stage.value}%` }}
                   />
                 </div>
-                <span className="w-11 shrink-0 text-right font-mono text-[10px] tabular-nums text-neutral-500">
+                <span className="w-11 shrink-0 text-right font-mono text-[0.625rem] tabular-nums text-neutral-500">
                   {stage.meta ?? `${stage.value}%`}
                 </span>
               </button>

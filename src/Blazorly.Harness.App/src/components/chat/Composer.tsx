@@ -314,7 +314,7 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                 )}
               >
                 <code className="font-mono font-semibold text-primary-text">{cmd.name}</code>
-                {cmd.args && <span className="font-mono text-[11px] text-muted-foreground">{cmd.args}</span>}
+                {cmd.args && <span className="font-mono text-[0.6875rem] text-muted-foreground">{cmd.args}</span>}
                 <span className="ml-auto truncate text-muted-foreground">{cmd.description}</span>
               </button>
             ))}
@@ -349,7 +349,7 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                   <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 )}
                 <code className="min-w-0 flex-1 truncate font-mono">{file.path}</code>
-                <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+                <span className="shrink-0 tabular-nums text-[0.6875rem] text-muted-foreground">
                   {file.isDir ? 'dir' : formatFileSize(file.size)}
                 </span>
               </button>
@@ -430,7 +430,7 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                   <Paperclip className="h-4 w-4 text-neutral-500" />
                 )}
               </Button>
-              <span className="hidden text-[11px] text-neutral-400 md:inline">
+              <span className="hidden text-[0.6875rem] text-neutral-400 md:inline">
                 Enter to {running ? 'queue' : 'send'} · Shift+Enter for newline
               </span>
             </div>

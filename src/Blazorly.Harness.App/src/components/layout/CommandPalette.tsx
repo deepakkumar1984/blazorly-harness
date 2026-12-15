@@ -173,7 +173,7 @@ export function CommandPalette({
                 </span>
                 <span className="truncate">{theme.label}</span>
                 <span className="ml-auto flex items-center gap-1.5 text-xs text-neutral-400">
-                  <span className="font-mono text-[10px] uppercase">{theme.mode}</span>
+                  <span className="font-mono text-[0.625rem] uppercase">{theme.mode}</span>
                   {active && <Check className="h-3.5 w-3.5 text-primary-text" />}
                 </span>
               </CommandItem>

@@ -20,7 +20,7 @@ internal static class SettingsEndpoints
             catalog = ProviderCatalog.Providers,
         }));
 
-        app.MapPost("/api/llm.discover", async (HttpContext http, HarnessBootstrapper harness) =>
+        app.MapPost("/api/llm.discover", async (HttpContext http, HarnessBootstrapper harness, SessionSnapshotCache cache) =>
         {
             var (body, error) = await ApiHelpers.ReadJsonAsync<DiscoverRequest>(http);
             if (error is not null) return error;
@@ -37,6 +37,7 @@ internal static class SettingsEndpoints
 
             var (_, discoverError) = await harness.DiscoverModelsAsync(body.Provider, body.BaseUrl, body.ApiKey, ct: http.RequestAborted);
             if (discoverError is not null) return Results.BadRequest(new { error = discoverError });
+            cache.InvalidateContext();
             return Results.Json(new { provider = body.Provider, models = harness.RuntimeModels(body.Provider) });
         });
 
@@ -108,7 +109,7 @@ internal static class SettingsEndpoints
 
         app.MapGet("/api/settings", (SessionFacade facade) => Results.Json(BuildSettingsSnapshot(facade)));
 
-        app.MapPut("/api/settings", async (HttpContext http, SessionFacade facade) =>
+        app.MapPut("/api/settings", async (HttpContext http, SessionFacade facade, SessionSnapshotCache cache) =>
         {
             var harness = facade.Harness;
             if (harness.SettingsLoadError is not null)
@@ -236,11 +237,12 @@ internal static class SettingsEndpoints
             harness.ApplyTokenSaver();
             harness.SaveSettings();
             harness.WorkspaceAgents?.RefreshAll();
+            cache.InvalidateContext();
 
             return Results.Json(BuildSettingsSnapshot(facade));
         });
 
-        app.MapPost("/api/settings.provider.save", async (HttpContext http, SessionFacade facade) =>
+        app.MapPost("/api/settings.provider.save", async (HttpContext http, SessionFacade facade, SessionSnapshotCache cache) =>
         {
             var harness = facade.Harness;
             if (harness.SettingsLoadError is not null)
@@ -282,7 +284,11 @@ internal static class SettingsEndpoints
             var metadata = (body.Models ?? [])
                 .Where(m => !string.IsNullOrWhiteSpace(m.Id))
                 .DistinctBy(m => m.Id.Trim(), StringComparer.Ordinal)
-                .Select(m => new DiscoveredModelInfo(m.Id.Trim(), m.ContextWindowTokens, m.MaxOutputTokens))
+                .Select(m => new DiscoveredModelInfo(
+                    m.Id.Trim(),
+                    m.ContextWindowTokens is > 0 and <= 100_000_000 ? m.ContextWindowTokens : null,
+                    m.MaxOutputTokens is > 0 and <= 10_000_000 ? m.MaxOutputTokens : null,
+                    ManualLimits: m.ManualLimits == true))
                 .ToList();
             var finalIds = metadata.Select(m => m.Id).ToList();
 
@@ -353,11 +359,12 @@ internal static class SettingsEndpoints
                 s.Model = activeModels.FirstOrDefault()?.Id ?? "";
             harness.ApplyDefaultSelection();
             harness.SaveSettings();
+            cache.InvalidateContext();
 
             return Results.Json(BuildSettingsSnapshot(facade));
         });
 
-        app.MapPost("/api/settings.provider.remove", async (HttpContext http, SessionFacade facade) =>
+        app.MapPost("/api/settings.provider.remove", async (HttpContext http, SessionFacade facade, SessionSnapshotCache cache) =>
         {
             var harness = facade.Harness;
             if (harness.SettingsLoadError is not null)
@@ -376,6 +383,7 @@ internal static class SettingsEndpoints
                 s.Model = activeModels.FirstOrDefault()?.Id ?? "";
             harness.ApplyDefaultSelection();
             harness.SaveSettings();
+            cache.InvalidateContext();
 
             return Results.Json(BuildSettingsSnapshot(facade));
         });
@@ -395,6 +403,7 @@ internal static class SettingsEndpoints
         var harness = facade.Harness;
         var s = harness.Settings;
         var activeModels = string.IsNullOrWhiteSpace(s.Provider) ? [] : harness.RuntimeModels(s.Provider);
+        var activeManual = ManualModelIdsFor(s, s.Provider);
 
         var rows = new List<ProviderSummaryRow>();
         var builtinIds = new HashSet<string>(StringComparer.Ordinal);
@@ -410,6 +419,7 @@ internal static class SettingsEndpoints
             var info = ProviderCatalog.Info(id);
             if (info is null) continue;
             var models = harness.RuntimeModels(id);
+            var manualIds = ManualModelIdsFor(s, id);
             var savedKey = id == s.Provider
                 ? (!string.IsNullOrWhiteSpace(s.ApiKey) ? s.ApiKey : s.ProviderKeys.GetValueOrDefault(id))
                 : s.ProviderKeys.GetValueOrDefault(id);
@@ -430,12 +440,13 @@ internal static class SettingsEndpoints
                 keyStatus,
                 keyClass,
                 !ProviderCatalog.RequiresApiKey(id),
-                models.Select(MapModel).ToList()));
+                models.Select(m => MapModel(m, manualIds.Contains(m.Id))).ToList()));
         }
 
         foreach (var custom in s.CustomProviders)
         {
             var models = HarnessBootstrapper.CustomRouteModels(custom);
+            var manualIds = custom.ModelMetadata.Where(m => m.ManualLimits).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
             var (keyStatus, keyClass) = CustomKeyBadge(custom);
             var apiType = ProviderCatalog.NormalizeApiType(custom.ApiType);
             rows.Add(new ProviderSummaryRow(
@@ -453,7 +464,7 @@ internal static class SettingsEndpoints
                 keyStatus,
                 keyClass,
                 apiType != "anthropic",
-                models.Select(MapModel).ToList()));
+                models.Select(m => MapModel(m, manualIds.Contains(m.Id))).ToList()));
         }
 
         var orderedProviders = rows
@@ -467,7 +478,7 @@ internal static class SettingsEndpoints
             settingsLoadError = harness.SettingsLoadError,
             activeProvider = s.Provider,
             activeModel = s.Model,
-            activeModels = activeModels.Select(MapModel).ToList(),
+            activeModels = activeModels.Select(m => MapModel(m, activeManual.Contains(m.Id))).ToList(),
             providers = orderedProviders,
             catalog = new
             {
@@ -564,13 +575,24 @@ internal static class SettingsEndpoints
         };
     }
 
-    private static object MapModel(LlmModelInfo m) => new
+    private static HashSet<string> ManualModelIdsFor(HarnessSettings s, string provider)
+    {
+        if (string.IsNullOrWhiteSpace(provider)) return [];
+        if (s.CustomProviders.FirstOrDefault(c => c.Name == provider) is { } custom)
+            return custom.ModelMetadata.Where(m => m.ManualLimits).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        return s.DiscoveredModels.TryGetValue(provider, out var discovered)
+            ? discovered.Where(m => m.ManualLimits).Select(m => m.Id).ToHashSet(StringComparer.Ordinal)
+            : [];
+    }
+
+    private static object MapModel(LlmModelInfo m, bool manualLimits = false) => new
     {
         m.Id,
         m.Name,
         m.Provider,
         m.ContextWindowTokens,
         m.MaxOutputTokens,
+        manualLimits,
         reasoningEfforts = m.EffectiveReasoningEfforts,
         defaultReasoningEffort = m.EffectiveDefaultEffort,
     };
@@ -613,7 +635,7 @@ internal static class SettingsEndpoints
     public sealed record PreviewModelsRequest(
         string? ProviderId, bool? IsCustom, string? BaseUrl, string? ApiKey, string? ApiKeyEnv, string? ApiType);
 
-    public sealed record ProviderModelEntry(string Id, long? ContextWindowTokens = null, int? MaxOutputTokens = null);
+    public sealed record ProviderModelEntry(string Id, long? ContextWindowTokens = null, int? MaxOutputTokens = null, bool? ManualLimits = null);
 
     public sealed record SaveProviderRequest(
         bool IsCustom,

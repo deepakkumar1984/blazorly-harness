@@ -171,10 +171,10 @@ export function GitDiffView({ diff }: { diff: ActiveGitDiff }) {
                     line.kind === 'meta' && 'bg-muted/40 text-muted-foreground',
                   )}
                 >
-                  <td className="w-11 select-none border-r border-border/60 px-2 text-right tabular-nums text-[11px] text-muted-foreground">
+                  <td className="w-11 select-none border-r border-border/60 px-2 text-right tabular-nums text-[0.6875rem] text-muted-foreground">
                     {line.oldNum ?? ''}
                   </td>
-                  <td className="w-11 select-none border-r border-border/60 px-2 text-right tabular-nums text-[11px] text-muted-foreground">
+                  <td className="w-11 select-none border-r border-border/60 px-2 text-right tabular-nums text-[0.6875rem] text-muted-foreground">
                     {line.newNum ?? ''}
                   </td>
                   <td className="w-5 select-none px-1 text-center font-semibold">

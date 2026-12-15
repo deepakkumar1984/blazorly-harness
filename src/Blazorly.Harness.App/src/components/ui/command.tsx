@@ -36,7 +36,7 @@ export function CommandDialog({
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">Search sessions, workspaces, and actions.</DialogDescription>
-        <Command className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-neutral-400 [&_[cmdk-group-heading]]:uppercase">
+        <Command className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.625rem] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-neutral-400 [&_[cmdk-group-heading]]:uppercase">
           {children}
         </Command>
       </DialogContent>
@@ -58,7 +58,7 @@ export const CommandInput = React.forwardRef<
       )}
       {...props}
     />
-    <kbd className="hidden items-center gap-0.5 rounded-md border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-neutral-500 md:inline-flex">
+    <kbd className="hidden items-center gap-0.5 rounded-md border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 font-mono text-[0.625rem] font-medium text-neutral-500 md:inline-flex">
       <CommandIcon size={10} aria-hidden />K
     </kbd>
   </div>

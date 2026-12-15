@@ -31,7 +31,7 @@ const ICON_SHADOW_COPIED =
   'filter-[drop-shadow(0_1px_1px_rgba(4,120,87,0.28))_drop-shadow(0_1px_2px_rgba(4,120,87,0.14))]';
 
 const SIZE_CLASSES = {
-  xs: 'h-6.5 rounded-md px-2 text-[11px] gap-1.5',
+  xs: 'h-6.5 rounded-md px-2 text-[0.6875rem] gap-1.5',
   sm: 'h-8 rounded-lg px-2.5 text-xs gap-1.5',
   md: 'h-10 rounded-lg px-3.5 text-sm gap-2',
 } as const;

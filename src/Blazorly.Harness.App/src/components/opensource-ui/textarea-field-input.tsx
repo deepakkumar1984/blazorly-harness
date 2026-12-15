@@ -101,7 +101,7 @@ export const TextareaFieldInput = forwardRef<
             <span
               id={countId}
               className={cn(
-                'font-mono text-[11px] tabular-nums',
+                'font-mono text-[0.6875rem] tabular-nums',
                 atLimit ? 'text-[var(--danger-text)]' : 'text-neutral-400',
               )}
             >

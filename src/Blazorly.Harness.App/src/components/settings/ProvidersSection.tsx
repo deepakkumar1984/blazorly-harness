@@ -34,7 +34,42 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { formatTokens } from '@/lib/utils';
+import { cn, formatTokenInput, parseTokenCount } from '@/lib/utils';
+
+const MODEL_CTX_MIN = 1_024;
+const MODEL_CTX_MAX = 100_000_000;
+const MODEL_OUT_MIN = 256;
+const MODEL_OUT_MAX = 10_000_000;
+
+interface ModelLimitDraft {
+  ctx: string;
+  out: string;
+  edited: boolean;
+}
+
+function buildLimitDrafts(models: readonly ModelInfoDto[]): Record<string, ModelLimitDraft> {
+  const next: Record<string, ModelLimitDraft> = {};
+  for (const m of models) {
+    next[m.id] = {
+      ctx: formatTokenInput(m.contextWindowTokens),
+      out: formatTokenInput(m.maxOutputTokens),
+      edited: Boolean(m.manualLimits),
+    };
+  }
+  return next;
+}
+
+function parseOptionalLimit(
+  raw: string,
+  min: number,
+  max: number,
+): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  const parsed = parseTokenCount(trimmed);
+  if (parsed === null || parsed <= 0) return { ok: false };
+  return { ok: true, value: Math.min(max, Math.max(min, parsed)) };
+}
 
 interface ProvidersSectionProps {
   settings: SettingsSnapshot;
@@ -58,6 +93,7 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['settings'] }),
       queryClient.invalidateQueries({ queryKey: ['system-info'] }),
+      queryClient.invalidateQueries({ queryKey: ['session-snapshot'] }),
     ]);
   };
 
@@ -74,7 +110,10 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
   const handleDefaultModelChange = async (modelId: string) => {
     try {
       await api.updateSettings({ activeModel: modelId });
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['session-snapshot'] }),
+      ]);
       toast.success('Default model updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update default model');
@@ -85,7 +124,10 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
     setDiscoveringId(providerId);
     try {
       const res = await api.discoverProviderModels(providerId);
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['session-snapshot'] }),
+      ]);
       toast.success(`Discovered ${res.models.length} model(s) on ${providerId}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Model discovery failed');
@@ -187,7 +229,7 @@ export function ProvidersSection({ settings, disabled }: ProvidersSectionProps) 
                         {row.isActive && <Badge variant="default">default</Badge>}
                         {row.isCustom && <Badge variant="outline">custom</Badge>}
                       </div>
-                      <p className="mt-0.5 max-w-[260px] truncate font-mono text-[11px] text-muted-foreground" title={row.baseUrl}>
+                      <p className="mt-0.5 max-w-[260px] truncate font-mono text-[0.6875rem] text-muted-foreground" title={row.baseUrl}>
                         {row.baseUrl}
                       </p>
                     </td>
@@ -313,6 +355,7 @@ function ProviderEditorDialog({
   const [apiKeyEnv, setApiKeyEnv] = useState('');
   const [modelsText, setModelsText] = useState('');
   const [listedModels, setListedModels] = useState<ModelInfoDto[]>([]);
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, ModelLimitDraft>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [modelFilter, setModelFilter] = useState('');
   const [listing, setListing] = useState(false);
@@ -360,6 +403,7 @@ function ProviderEditorDialog({
       setBaseUrl(editing.baseUrl);
       setApiKeyEnv(editing.apiKeyEnv ?? '');
       setListedModels(editing.models);
+      setLimitDrafts(buildLimitDrafts(editing.models));
       setSelectedIds(new Set(editing.models.map((m) => m.id)));
       setModelsText(editing.models.map((m) => m.id).join(', '));
     } else {
@@ -369,6 +413,7 @@ function ProviderEditorDialog({
       setBaseUrl('');
       setApiKeyEnv('');
       setListedModels([]);
+      setLimitDrafts({});
       setSelectedIds(new Set());
       setModelsText('');
     }
@@ -411,8 +456,28 @@ function ProviderEditorDialog({
         },
         ctrl.signal,
       );
-      setListedModels(res.models);
-      const ids = res.models.map((m) => m.id);
+      // Preserve any manual per-model limit overrides already configured in this modal.
+      const mergedModels = res.models.map((m) => {
+        const prevDraft = limitDrafts[m.id];
+        if (!prevDraft?.edited) return m;
+        const prevCtx = parseOptionalLimit(prevDraft.ctx, MODEL_CTX_MIN, MODEL_CTX_MAX);
+        const prevOut = parseOptionalLimit(prevDraft.out, MODEL_OUT_MIN, MODEL_OUT_MAX);
+        return {
+          ...m,
+          contextWindowTokens: prevCtx.ok ? prevCtx.value : m.contextWindowTokens,
+          maxOutputTokens: prevOut.ok ? prevOut.value : m.maxOutputTokens,
+          manualLimits: true,
+        };
+      });
+      setListedModels(mergedModels);
+      setLimitDrafts((prev) => {
+        const next = buildLimitDrafts(mergedModels);
+        for (const m of mergedModels) {
+          if (prev[m.id]?.edited) next[m.id] = prev[m.id];
+        }
+        return next;
+      });
+      const ids = mergedModels.map((m) => m.id);
       setSelectedIds(new Set(ids));
       setModelsText(ids.join(', '));
       toast.success(`Found ${res.count} model(s)`);
@@ -428,6 +493,48 @@ function ProviderEditorDialog({
   const syncModelsText = (next: Set<string>) => {
     setSelectedIds(next);
     setModelsText(Array.from(next).join(', '));
+  };
+
+  const syncTypedModelsToList = () => {
+    const typedIds = modelsText
+      .split(/[,\n;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (typedIds.length === 0) return;
+    const existing = new Set(listedModels.map((m) => m.id));
+    const added = typedIds.filter((id) => !existing.has(id));
+    if (added.length > 0) {
+      setListedModels((prev) => [
+        ...prev,
+        ...added.map((id) => ({ id, name: id, reasoningEfforts: [] })),
+      ]);
+      setLimitDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of added) {
+          if (!next[id]) next[id] = { ctx: '', out: '', edited: false };
+        }
+        return next;
+      });
+    }
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of typedIds) next.add(id);
+      return next;
+    });
+  };
+
+  const updateModelLimitDraft = (modelId: string, field: 'ctx' | 'out', value: string) => {
+    setLimitDrafts((prev) => {
+      const existing = prev[modelId] ?? { ctx: '', out: '', edited: false };
+      return {
+        ...prev,
+        [modelId]: {
+          ...existing,
+          [field]: value,
+          edited: true,
+        },
+      };
+    });
   };
 
   const selectFiltered = () => {
@@ -451,6 +558,43 @@ function ProviderEditorDialog({
     const mergedIds = Array.from(new Set([...selectedIds, ...typedIds]));
     const sizeById = new Map(listedModels.map((m) => [m.id, m]));
 
+    const resolvedModels: {
+      id: string;
+      contextWindowTokens?: number | null;
+      maxOutputTokens?: number | null;
+      manualLimits?: boolean;
+    }[] = [];
+
+    for (const id of mergedIds) {
+      const meta = sizeById.get(id);
+      const draft = limitDrafts[id];
+      if (draft?.edited) {
+        const ctxParsed = parseOptionalLimit(draft.ctx, MODEL_CTX_MIN, MODEL_CTX_MAX);
+        if (!ctxParsed.ok) {
+          setError(`Invalid context window "${draft.ctx}" for ${id}. Use a number or shorthand like 500K or 1M, or leave blank.`);
+          return;
+        }
+        const outParsed = parseOptionalLimit(draft.out, MODEL_OUT_MIN, MODEL_OUT_MAX);
+        if (!outParsed.ok) {
+          setError(`Invalid max output "${draft.out}" for ${id}. Use a number or shorthand like 64K or 256K, or leave blank.`);
+          return;
+        }
+        resolvedModels.push({
+          id,
+          contextWindowTokens: ctxParsed.value,
+          maxOutputTokens: outParsed.value,
+          manualLimits: true,
+        });
+      } else {
+        resolvedModels.push({
+          id,
+          contextWindowTokens: meta?.contextWindowTokens ?? null,
+          maxOutputTokens: meta?.maxOutputTokens ?? null,
+          manualLimits: Boolean(meta?.manualLimits),
+        });
+      }
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -463,14 +607,7 @@ function ProviderEditorDialog({
         apiKey: clearSavedKey ? undefined : apiKey.trim().length > 0 ? apiKey.trim() : editing ? null : '',
         clearApiKey: clearSavedKey || undefined,
         apiKeyEnv: isCustom ? apiKeyEnv.trim() || null : undefined,
-        models: mergedIds.map((id) => {
-          const meta = sizeById.get(id);
-          return {
-            id,
-            contextWindowTokens: meta?.contextWindowTokens ?? null,
-            maxOutputTokens: meta?.maxOutputTokens ?? null,
-          };
-        }),
+        models: resolvedModels,
       });
       await onSaved();
       toast.success('Provider saved');
@@ -505,8 +642,11 @@ function ProviderEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" onPointerDownOutside={(e) => e.preventDefault()}>
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0"
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
+        <DialogHeader className="shrink-0 border-b border-border/70 px-5 pt-4 pb-3">
           <DialogTitle>{editing ? `Edit ${editing.displayName}` : 'Add provider'}</DialogTitle>
           <DialogDescription>
             {editing?.hasSavedKey
@@ -515,7 +655,8 @@ function ProviderEditorDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
           <div className="grid gap-3 md:grid-cols-2">
             <SelectFieldInput
               label="Provider"
@@ -534,13 +675,25 @@ function ProviderEditorDialog({
             />
 
             {isCustom && (
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className="text-xs font-medium text-foreground">Gateway name</span>
-                <Input value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="my-gateway" />
-              </label>
+              <>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-foreground">Gateway name</span>
+                  <Input value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="my-gateway" />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-foreground">API key env var (optional)</span>
+                  <Input
+                    value={apiKeyEnv}
+                    onChange={(e) => setApiKeyEnv(e.target.value)}
+                    placeholder="MY_GATEWAY_API_KEY"
+                    className="font-mono text-xs"
+                  />
+                </label>
+              </>
             )}
 
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5 md:col-span-2">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="provider-base-url" className="text-xs font-medium text-foreground">
                   Base URL
@@ -549,7 +702,7 @@ function ProviderEditorDialog({
                   <button
                     type="button"
                     onClick={() => setBaseUrl(defaultUrl)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-text hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[0.6875rem] font-medium text-primary-text hover:underline cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
                     Reset to {defaultUrl}
@@ -565,7 +718,7 @@ function ProviderEditorDialog({
               />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5 md:col-span-2">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="provider-api-key" className="text-xs font-medium text-foreground">
                   API key{' '}
@@ -576,7 +729,7 @@ function ProviderEditorDialog({
                       : ''}
                 </label>
                 {editing?.hasSavedKey && (
-                  <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground cursor-pointer">
                     <Checkbox
                       checked={clearSavedKey}
                       onCheckedChange={(v) => {
@@ -599,24 +752,12 @@ function ProviderEditorDialog({
                 autoComplete="off"
               />
               {!isCustom && (catalogMatch?.apiKeyEnv || editing?.apiKeyEnv) && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[0.6875rem] text-muted-foreground">
                   Or set environment variable{' '}
                   <code className="font-mono text-foreground">{catalogMatch?.apiKeyEnv ?? editing?.apiKeyEnv}</code>
                 </p>
               )}
             </div>
-
-            {isCustom && (
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className="text-xs font-medium text-foreground">API key environment variable (optional)</span>
-                <Input
-                  value={apiKeyEnv}
-                  onChange={(e) => setApiKeyEnv(e.target.value)}
-                  placeholder="MY_GATEWAY_API_KEY"
-                  className="font-mono text-xs"
-                />
-              </label>
-            )}
           </div>
 
           <div className="space-y-2">
@@ -677,38 +818,102 @@ function ProviderEditorDialog({
                   />
                 )}
 
-                <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-background p-1.5">
-                  {filteredModels.length === 0 ? (
-                    <p className="py-3 text-center text-xs text-muted-foreground">
-                      No models match “{modelFilter}”.
-                    </p>
-                  ) : (
-                    filteredModels.map((m) => (
-                      <label
-                        key={m.id}
-                        className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-xs hover:bg-accent/50 cursor-pointer"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Checkbox
-                            checked={selectedIds.has(m.id)}
-                            onCheckedChange={(v) => {
-                              const next = new Set(selectedIds);
-                              if (v === true) next.add(m.id);
-                              else next.delete(m.id);
-                              syncModelsText(next);
-                            }}
-                          />
-                          <span className="truncate font-mono">{m.id}</span>
-                        </span>
-                        {m.contextWindowTokens && (
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                            {formatTokens(m.contextWindowTokens)}
-                          </span>
-                        )}
-                      </label>
-                    ))
-                  )}
+                <div className="overflow-hidden rounded-lg border border-border bg-background">
+                  <div className="grid grid-cols-[minmax(0,1fr)_5.25rem_5.25rem] items-center gap-2 border-b border-border/70 bg-muted/40 px-2.5 py-1 font-mono text-[0.625rem] font-medium tracking-wider text-muted-foreground uppercase">
+                    <span>Model</span>
+                    <span className="text-right">Context</span>
+                    <span className="text-right">Max out</span>
+                  </div>
+                  <div className="max-h-40 space-y-0.5 overflow-y-auto p-1.5">
+                    {filteredModels.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-muted-foreground">
+                        No models match “{modelFilter}”.
+                      </p>
+                    ) : (
+                      filteredModels.map((m) => {
+                        const draft = limitDrafts[m.id] ?? {
+                          ctx: formatTokenInput(m.contextWindowTokens),
+                          out: formatTokenInput(m.maxOutputTokens),
+                          edited: Boolean(m.manualLimits),
+                        };
+                        const ctxInvalid =
+                          draft.ctx.trim() !== '' && !parseOptionalLimit(draft.ctx, MODEL_CTX_MIN, MODEL_CTX_MAX).ok;
+                        const outInvalid =
+                          draft.out.trim() !== '' && !parseOptionalLimit(draft.out, MODEL_OUT_MIN, MODEL_OUT_MAX).ok;
+                        return (
+                          <div
+                            key={m.id}
+                            className="grid grid-cols-[minmax(0,1fr)_5.25rem_5.25rem] items-center gap-2 rounded px-1 py-1 text-xs hover:bg-accent/40"
+                          >
+                            <label className="flex min-w-0 cursor-pointer items-center gap-2">
+                              <Checkbox
+                                checked={selectedIds.has(m.id)}
+                                onCheckedChange={(v) => {
+                                  const next = new Set(selectedIds);
+                                  if (v === true) next.add(m.id);
+                                  else next.delete(m.id);
+                                  syncModelsText(next);
+                                }}
+                              />
+                              <span className="truncate font-mono" title={m.id}>
+                                {m.id}
+                              </span>
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              spellCheck={false}
+                              aria-label={`Context window for ${m.id}`}
+                              title={
+                                draft.edited
+                                  ? 'Custom context window override (preserved on Discover; clear to use global setting)'
+                                  : 'Context window (e.g. 500K, 1M; leave blank to use global setting)'
+                              }
+                              placeholder="auto"
+                              value={draft.ctx}
+                              aria-invalid={ctxInvalid || undefined}
+                              onChange={(e) => updateModelLimitDraft(m.id, 'ctx', e.target.value)}
+                              className={cn(
+                                'h-6 w-full rounded border bg-card px-1.5 text-right font-mono text-[0.6875rem] tabular-nums text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-primary',
+                                ctxInvalid
+                                  ? 'border-destructive'
+                                  : draft.edited
+                                    ? 'border-primary/45'
+                                    : 'border-border',
+                              )}
+                            />
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              spellCheck={false}
+                              aria-label={`Max output tokens for ${m.id}`}
+                              title={
+                                draft.edited
+                                  ? 'Custom max output override (preserved on Discover; clear to use global setting)'
+                                  : 'Max output tokens (e.g. 64K, 256K; leave blank to use global setting)'
+                              }
+                              placeholder="auto"
+                              value={draft.out}
+                              aria-invalid={outInvalid || undefined}
+                              onChange={(e) => updateModelLimitDraft(m.id, 'out', e.target.value)}
+                              className={cn(
+                                'h-6 w-full rounded border bg-card px-1.5 text-right font-mono text-[0.6875rem] tabular-nums text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-primary',
+                                outInvalid
+                                  ? 'border-destructive'
+                                  : draft.edited
+                                    ? 'border-primary/45'
+                                    : 'border-border',
+                              )}
+                            />
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
+                <p className="text-[0.6875rem] text-muted-foreground">
+                  Edit Context or Max out (e.g. <code className="font-mono">1M</code>, <code className="font-mono">500K</code>) to override gateway-reported limits, or clear a field to follow Settings. Manual overrides are preserved on Discover.
+                </p>
               </div>
             )}
 
@@ -716,6 +921,7 @@ function ProviderEditorDialog({
               rows={2}
               value={modelsText}
               onChange={(e) => setModelsText(e.target.value)}
+              onBlur={syncTypedModelsToList}
               placeholder="Comma-separated model IDs (e.g. gpt-5.4, claude-sonnet-4-6)"
               className="font-mono text-xs"
             />
@@ -726,8 +932,9 @@ function ProviderEditorDialog({
               {error}
             </div>
           )}
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-3">
             <Button variant="outline" type="button" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>

@@ -244,6 +244,8 @@ internal static class SessionEndpoints
                         defaultReasoningEffort = modelInfo?.EffectiveDefaultEffort,
                         supportedEfforts = modelInfo?.EffectiveReasoningEfforts ?? [],
                         maxTokens = agent.Options.MaxTokens,
+                        modelContextWindowTokens = modelInfo?.ContextWindowTokens,
+                        configuredContextWindowTokens = facade.Harness.Settings.ContextWindowTokens,
                         hasModelRoute,
                     },
                     queue = new
@@ -357,7 +359,7 @@ internal static class SessionEndpoints
             catch (Exception ex) { return ApiHelpers.MapError(ex); }
         });
 
-        app.MapPost("/api/session.setModel", async (HttpContext http, SessionFacade facade) =>
+        app.MapPost("/api/session.setModel", async (HttpContext http, SessionFacade facade, SessionSnapshotCache cache) =>
         {
             var (body, error) = await ApiHelpers.ReadJsonAsync<SetModelRequest>(http);
             if (error is not null) return error;
@@ -406,6 +408,7 @@ internal static class SessionEndpoints
                     ReasoningEffort = requestedEffort,
                     MaxTokens = maxTokens,
                 };
+                cache.InvalidateContext(session.Id);
                 return Results.Json(new
                 {
                     ok = true,

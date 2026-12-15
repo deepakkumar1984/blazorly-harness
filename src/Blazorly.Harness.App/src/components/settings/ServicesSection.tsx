@@ -199,7 +199,7 @@ export function ServicesSection() {
               {daemon?.message ?? 'Checking daemon status…'}
             </p>
             {daemon?.installed && (
-              <p className="truncate font-mono text-[11px] text-neutral-400">
+              <p className="truncate font-mono text-[0.6875rem] text-neutral-400">
                 http://{daemon.host}:{daemon.port} · {daemon.unitPath}
               </p>
             )}
@@ -277,7 +277,7 @@ export function ServicesSection() {
           <button
             type="button"
             onClick={() => void refetch()}
-            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900"
+            className="inline-flex cursor-pointer items-center gap-1 text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
           >
             <RefreshCw className={cn('h-3 w-3', isLoading && 'animate-spin')} />
             Refresh
@@ -306,15 +306,15 @@ export function ServicesSection() {
                       )}
                     />
                     <span className="text-xs font-semibold text-neutral-900">{svc.name}</span>
-                    <Badge variant="outline" className="font-mono text-[10px]">
+                    <Badge variant="outline" className="font-mono text-[0.625rem]">
                       {svc.source}
                     </Badge>
-                    <Badge variant={svc.status === 'running' ? 'success' : 'secondary'} className="text-[10px]">
+                    <Badge variant={svc.status === 'running' ? 'success' : 'secondary'} className="text-[0.625rem]">
                       {svc.status}
                     </Badge>
                   </div>
                   {svc.description && <p className="text-xs text-neutral-500">{svc.description}</p>}
-                  <p className="truncate font-mono text-[11px] text-neutral-400">{svc.workingDirectory}</p>
+                  <p className="truncate font-mono text-[0.6875rem] text-neutral-400">{svc.workingDirectory}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -406,7 +406,7 @@ export function ServicesSection() {
             type="button"
             disabled={refreshingTools}
             onClick={() => void handleRefreshTools()}
-            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900"
+            className="inline-flex cursor-pointer items-center gap-1 text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
           >
             <RefreshCw className={cn('h-3 w-3', refreshingTools && 'animate-spin')} />
             Check versions
@@ -419,11 +419,11 @@ export function ServicesSection() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-neutral-900">{tool.name}</span>
-                  <Badge variant={tool.installed ? 'outline' : 'secondary'} className="font-mono text-[10px]">
+                  <Badge variant={tool.installed ? 'outline' : 'secondary'} className="font-mono text-[0.625rem]">
                     {tool.installed ? 'installed' : 'missing'}
                   </Badge>
                 </div>
-                <p className="truncate font-mono text-[11px] text-neutral-500">
+                <p className="truncate font-mono text-[0.6875rem] text-neutral-500">
                   {tool.version ?? tool.updateHint ?? tool.binary}
                 </p>
               </div>
@@ -453,7 +453,7 @@ export function ServicesSection() {
             <DialogTitle>{logModal?.title}</DialogTitle>
           </DialogHeader>
           <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
-            <pre className="max-h-96 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
+            <pre className="max-h-96 overflow-auto p-3.5 font-mono text-[0.6875rem] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
               {logModal?.content || 'No output.'}
             </pre>
           </div>

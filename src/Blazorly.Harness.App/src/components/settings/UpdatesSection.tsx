@@ -152,7 +152,7 @@ export function UpdatesSection() {
               {updateStatus?.message ??
                 'Not checked this session. Checks the latest GitHub tag without downloading.'}
             </p>
-            {checkedAtText && <p className="text-[11px] text-neutral-400">Last checked {checkedAtText}</p>}
+            {checkedAtText && <p className="text-[0.6875rem] text-neutral-400">Last checked {checkedAtText}</p>}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -187,7 +187,7 @@ export function UpdatesSection() {
             <p className="text-xs font-medium text-neutral-900">
               {isRemote ? `Restart remote engine (${systemInfo?.machineName ?? 'host'})` : 'Restart engine'}
             </p>
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-[0.6875rem] text-neutral-500">
               {restartNote ??
                 updateStatus?.restartBlockedReason ??
                 (isReadyToRestart
@@ -218,15 +218,15 @@ export function UpdatesSection() {
 
         {updateStatus?.updateLog && updateStatus.updateLog.trim().length > 0 && (
           <div className="space-y-2 p-4">
-            <p className="font-mono text-[10px] tracking-wider text-neutral-400 uppercase">Update log</p>
+            <p className="font-mono text-[0.625rem] tracking-wider text-neutral-400 uppercase">Update log</p>
             <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0d]">
               <div className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
                 <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
                 <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-                <span className="ml-2 font-mono text-[10px] text-[#8a8a8a]">updater.log</span>
+                <span className="ml-2 font-mono text-[0.625rem] text-[#8a8a8a]">updater.log</span>
               </div>
-              <pre className="max-h-44 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
+              <pre className="max-h-44 overflow-auto p-3 font-mono text-[0.6875rem] leading-relaxed text-[#e5e5e5] whitespace-pre-wrap break-words">
                 {updateStatus.updateLog}
               </pre>
             </div>
@@ -237,7 +237,7 @@ export function UpdatesSection() {
       {/* Host environment table with Opensource UI CopyButton */}
       {systemInfo && (
         <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
-          <div className="border-b border-neutral-100 bg-neutral-50 px-4 py-2 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+          <div className="border-b border-neutral-100 bg-neutral-50 px-4 py-2 font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
             Host environment
           </div>
           <dl className="divide-y divide-neutral-100 text-xs">

@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Database, FileText, SlidersHorizontal } from
 import { api } from '@/api/client';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { cn, formatTokens } from '@/lib/utils';
+import { cn, formatTokens, parseTokenCount } from '@/lib/utils';
 
 export interface ContextDraft {
   persistence: string;
@@ -20,6 +20,10 @@ export interface ContextDraft {
 interface ContextSectionProps {
   draft: ContextDraft;
   onChange: (patch: Partial<ContextDraft>) => void;
+  activeProvider?: string;
+  activeModel?: string;
+  activeModelContextWindowTokens?: number | null;
+  onJumpToProviders?: () => void;
 }
 
 const WINDOW_PRESETS = [
@@ -44,16 +48,6 @@ const WINDOW_MIN = 1_024;
 const WINDOW_MAX = 100_000_000;
 const OUTPUT_MIN = 256;
 const OUTPUT_MAX = 10_000_000;
-
-/** Parses a token count typed as `500000`, `500,000`, `500k`, `1.5M`; null when not a number. */
-function parseTokenCount(raw: string): number | null {
-  const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/.exec(raw.replace(/[,_\s]/g, ''));
-  if (!match) return null;
-  const base = Number.parseFloat(match[1]);
-  const unit = match[2].toLowerCase();
-  const value = unit === 'm' ? base * 1_000_000 : unit === 'k' ? base * 1_000 : base;
-  return Number.isFinite(value) ? Math.round(value) : null;
-}
 
 interface TokenInputProps {
   id: string;
@@ -138,7 +132,14 @@ function sumToolCalls(toolCalls: Record<string, number> | number | null | undefi
   return total;
 }
 
-export function ContextSection({ draft, onChange }: ContextSectionProps) {
+export function ContextSection({
+  draft,
+  onChange,
+  activeProvider,
+  activeModel,
+  activeModelContextWindowTokens,
+  onJumpToProviders,
+}: ContextSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const { data: telemetry } = useQuery({
@@ -215,11 +216,11 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
       </div>
 
       {/* Row 1: Storage backend + Streaming timeout */}
-      <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_200px]">
+      <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_13rem]">
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-foreground">Session storage</span>
-            <span className="text-[11px] text-muted-foreground">Applies after restart</span>
+            <span className="text-[0.6875rem] text-muted-foreground">Applies after restart</span>
           </div>
           <div role="radiogroup" aria-label="Session storage backend" className="grid grid-cols-2 gap-1.5">
             {(
@@ -247,7 +248,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-primary-text' : 'text-muted-foreground')} />
                   <span className="min-w-0">
                     <span className="block text-xs font-medium text-foreground">{opt.label}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{opt.sub}</span>
+                    <span className="block truncate text-[0.6875rem] text-muted-foreground">{opt.sub}</span>
                   </span>
                 </button>
               );
@@ -266,11 +267,11 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
               onChange={(e) => onChange({ firstByteTimeoutSeconds: Math.max(0, toInt(e.target.value, 0)) })}
               className="h-10 pr-10 font-mono text-sm tabular-nums"
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[0.6875rem] text-muted-foreground">
               sec
             </span>
           </div>
-          <span className="text-[11px] text-muted-foreground">0 disables timeout</span>
+          <span className="text-[0.6875rem] text-muted-foreground">0 disables timeout</span>
         </label>
       </div>
 
@@ -299,7 +300,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
             className="w-full accent-[var(--primary)] cursor-pointer"
           />
 
-          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-muted-foreground">
+          <div className="flex items-center justify-between text-[0.625rem] font-mono tabular-nums text-muted-foreground">
             <span>20% (early)</span>
             <div className="flex items-center gap-1">
               {[0.6, 0.75, 0.85, 0.9].map((v) => {
@@ -326,13 +327,13 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
         </div>
 
         <div className="grid gap-4 border-t border-border/70 pt-4 sm:grid-cols-2">
-          {/* Fallback Context Window with quick presets */}
+          {/* Context Window cap / fallback with quick presets */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="ctx-window-input" className="text-xs font-medium text-foreground">
-                Fallback context window
+                Context window limit
               </label>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
                 {formatTokens(draft.contextWindowTokens)}
               </span>
             </div>
@@ -350,7 +351,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   type="button"
                   onClick={() => onChange({ contextWindowTokens: p.value })}
                   className={cn(
-                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
+                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[0.6875rem] transition-colors',
                     draft.contextWindowTokens === p.value
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
@@ -360,6 +361,40 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                 </button>
               ))}
             </div>
+            <p className="text-[0.6875rem] leading-relaxed text-muted-foreground">
+              Caps large models and acts as fallback when a model reports no window.
+            </p>
+            {activeModel &&
+              activeModelContextWindowTokens != null &&
+              activeModelContextWindowTokens > 0 &&
+              activeModelContextWindowTokens < draft.contextWindowTokens && (
+                <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-2 text-[0.6875rem] leading-relaxed text-[var(--warning-text)]">
+                  <span>
+                    Active model <code className="font-mono font-medium">{activeModel}</code> reports{' '}
+                    <strong className="font-mono">{formatTokens(activeModelContextWindowTokens)}</strong>
+                    {activeProvider ? ` from ${activeProvider}` : ''}, which limits its effective window below{' '}
+                    <span className="font-mono">{formatTokens(draft.contextWindowTokens)}</span>.
+                  </span>{' '}
+                  {onJumpToProviders && (
+                    <button
+                      type="button"
+                      onClick={onJumpToProviders}
+                      className="cursor-pointer font-medium underline underline-offset-2 hover:opacity-80"
+                    >
+                      Edit model limit in Providers
+                    </button>
+                  )}
+                </div>
+              )}
+            {activeModel &&
+              activeModelContextWindowTokens != null &&
+              activeModelContextWindowTokens > draft.contextWindowTokens && (
+                <p className="text-[0.6875rem] text-muted-foreground">
+                  Active model <code className="font-mono text-foreground">{activeModel}</code> supports{' '}
+                  <span className="font-mono">{formatTokens(activeModelContextWindowTokens)}</span> — capped at{' '}
+                  <span className="font-mono">{formatTokens(draft.contextWindowTokens)}</span>.
+                </p>
+              )}
           </div>
 
           {/* Max Output Tokens with quick presets */}
@@ -368,7 +403,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
               <label htmlFor="max-output-input" className="text-xs font-medium text-foreground">
                 Max output per turn
               </label>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
                 {formatTokens(draft.maxOutputTokens)}
               </span>
             </div>
@@ -386,7 +421,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   type="button"
                   onClick={() => onChange({ maxOutputTokens: p.value })}
                   className={cn(
-                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
+                    'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[0.6875rem] transition-colors',
                     draft.maxOutputTokens === p.value
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-neutral-200 bg-white text-neutral-500 hover:border-neutral-300 hover:text-neutral-900',
@@ -410,7 +445,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
             {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             <SlidersHorizontal className="h-3 w-3" />
             <span>Advanced spill &amp; pruning limits</span>
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground/80">
+            <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground/80">
               ({draft.spillThresholdChars.toLocaleString()} / {draft.compactionPrunerChars.toLocaleString()} chars)
             </span>
           </button>
@@ -426,7 +461,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   max={10_000_000}
                   onCommit={(v) => onChange({ spillThresholdChars: v })}
                 />
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[0.6875rem] text-muted-foreground">
                   Longer tool outputs spill to disk with a preview.
                 </span>
               </label>
@@ -440,7 +475,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                   max={10_000_000}
                   onCommit={(v) => onChange({ compactionPrunerChars: v })}
                 />
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[0.6875rem] text-muted-foreground">
                   Older tool outputs trim past this length on compact.
                 </span>
               </label>
@@ -476,25 +511,25 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                 {/* 4-metric hairline KPI strip */}
                 <dl className="grid grid-cols-2 divide-y divide-border/70 bg-background/40 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                   <div className="px-4 py-3">
-                    <dt className="text-[11px] text-muted-foreground">Turns</dt>
+                    <dt className="text-[0.6875rem] text-muted-foreground">Turns</dt>
                     <dd className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
                       {stats.turns.toLocaleString()}
                     </dd>
                   </div>
                   <div className="px-4 py-3">
-                    <dt className="text-[11px] text-muted-foreground">Tool calls</dt>
+                    <dt className="text-[0.6875rem] text-muted-foreground">Tool calls</dt>
                     <dd className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
                       {stats.totalToolCalls.toLocaleString()}
                     </dd>
                   </div>
                   <div className="px-4 py-3">
-                    <dt className="text-[11px] text-muted-foreground">Tokens (in / out)</dt>
+                    <dt className="text-[0.6875rem] text-muted-foreground">Tokens (in / out)</dt>
                     <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground">
                       {formatTokens(stats.inputTokens)} / {formatTokens(stats.outputTokens)}
                     </dd>
                   </div>
                   <div className="px-4 py-3">
-                    <dt className="text-[11px] text-muted-foreground">Cache hit</dt>
+                    <dt className="text-[0.6875rem] text-muted-foreground">Cache hit</dt>
                     <dd className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
                       {stats.cacheHitPct !== null ? `${stats.cacheHitPct}%` : '—'}
                     </dd>
@@ -505,7 +540,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                 <div className="grid divide-y divide-border/70 bg-background/25 md:grid-cols-2 md:divide-x md:divide-y-0">
                   {/* Daily token activity */}
                   <div className="space-y-2 p-4">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between text-[0.6875rem] text-muted-foreground">
                       <span className="font-medium text-foreground">Recent activity</span>
                       <span className="tabular-nums">
                         {stats.recentDays.length} day{stats.recentDays.length === 1 ? '' : 's'}
@@ -528,7 +563,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                         );
                       })}
                     </div>
-                    <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-muted-foreground">
+                    <div className="flex items-center justify-between font-mono text-[0.625rem] tabular-nums text-muted-foreground">
                       <span>{stats.recentDays[0]?.date}</span>
                       <span>{stats.recentDays[stats.recentDays.length - 1]?.date}</span>
                     </div>
@@ -536,7 +571,7 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
 
                   {/* Top Tools breakdown */}
                   <div className="space-y-2 p-4">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between text-[0.6875rem] text-muted-foreground">
                       <span className="font-medium text-foreground">Top tools</span>
                       <span className="tabular-nums">{stats.totalToolCalls.toLocaleString()} total</span>
                     </div>
@@ -549,13 +584,13 @@ export function ContextSection({ draft, onChange }: ContextSectionProps) {
                           const pct = Math.max(6, Math.round((count / maxCount) * 100));
                           return (
                             <div key={name} className="grid grid-cols-[100px_1fr_40px] items-center gap-2 text-xs">
-                              <code className="truncate font-mono text-[11px] text-foreground" title={name}>
+                              <code className="truncate font-mono text-[0.6875rem] text-foreground" title={name}>
                                 {name}
                               </code>
                               <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                                 <div className="h-full rounded-full bg-primary/80" style={{ width: `${pct}%` }} />
                               </div>
-                              <span className="text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                              <span className="text-right font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
                                 {count.toLocaleString()}
                               </span>
                             </div>

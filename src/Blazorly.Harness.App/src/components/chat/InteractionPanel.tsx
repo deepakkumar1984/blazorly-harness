@@ -198,7 +198,7 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
             <div key={q.id} className="space-y-2">
               <div>
                 {q.header && (
-                  <span className="font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                  <span className="font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                     {q.header}
                   </span>
                 )}

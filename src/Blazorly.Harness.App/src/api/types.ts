@@ -161,6 +161,8 @@ export interface SessionRoute {
   defaultReasoningEffort?: string | null;
   supportedEfforts: string[];
   maxTokens: number;
+  modelContextWindowTokens?: number | null;
+  configuredContextWindowTokens?: number | null;
   hasModelRoute: boolean;
 }
 
@@ -318,6 +320,7 @@ export interface ModelInfoDto {
   provider?: string;
   contextWindowTokens?: number | null;
   maxOutputTokens?: number | null;
+  manualLimits?: boolean;
   reasoningEfforts: string[];
   defaultReasoningEffort?: string | null;
 }

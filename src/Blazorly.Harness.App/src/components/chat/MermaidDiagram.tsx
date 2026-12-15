@@ -113,7 +113,7 @@ export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
     return (
       <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
         <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3 py-1.5">
-          <span className="font-mono text-[11px] text-neutral-500">text</span>
+          <span className="font-mono text-[0.6875rem] text-neutral-500">text</span>
           <CopyButton value={code} label="Copy" copiedLabel="Copied" size="xs" />
         </div>
         <pre className="overflow-x-auto bg-white p-3.5 text-xs leading-relaxed">
@@ -129,9 +129,9 @@ export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
     <div className="my-3 overflow-hidden rounded-xl border border-neutral-200 bg-white">
       <div className="flex items-center justify-between gap-2 border-b border-neutral-100 bg-neutral-50 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="font-mono text-[11px] font-medium text-neutral-500">mermaid</span>
+          <span className="font-mono text-[0.6875rem] font-medium text-neutral-500">mermaid</span>
           {status === 'error' && (
-            <span className="truncate text-[11px] text-neutral-400">
+            <span className="truncate text-[0.6875rem] text-neutral-400">
               Could not render diagram — showing source
             </span>
           )}
@@ -142,7 +142,7 @@ export function MermaidDiagram({ code, settled = true }: MermaidDiagramProps) {
             <button
               type="button"
               onClick={() => setShowSource((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[0.6875rem] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
             >
               {showSource ? <Eye className="h-3 w-3" /> : <Code2 className="h-3 w-3" />}
               <span>{showSource ? 'Diagram' : 'Source'}</span>

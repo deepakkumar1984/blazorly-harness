@@ -103,7 +103,7 @@ export function AnswersSection({
       <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
         <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-4 py-2 text-xs">
           <span className="font-medium text-neutral-900">Sample response · {activeStyle.title}</span>
-          <span className="text-[11px] text-neutral-400">Example output for “Fix sign-in expiry”</span>
+          <span className="text-[0.6875rem] text-neutral-400">Example output for “Fix sign-in expiry”</span>
         </div>
 
         <div className="space-y-2.5 bg-white px-4 py-4 text-xs leading-relaxed text-neutral-700">
@@ -155,7 +155,7 @@ export function AnswersSection({
         </div>
       </section>
 
-      <p className="text-[11px] text-neutral-400">
+      <p className="text-[0.6875rem] text-neutral-400">
         Workspace Agent setup instructions still apply; this setting only shapes answer formatting. Multi-step answers
         can also include Mermaid flowcharts rendered inline in chat.
       </p>

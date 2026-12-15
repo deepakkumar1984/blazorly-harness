@@ -154,6 +154,9 @@ html[data-surface="paper"] {
     0 1px 2px rgba(0, 0, 0, 0.04),
     inset 0 2px 4px rgba(0, 0, 0, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --seg-track: var(--color-neutral-100);
+  --seg-thumb: var(--surface-elevated);
+  --seg-thumb-border: rgba(0, 0, 0, 0.08);
   --seg-track-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.08),
     inset 0 2px 4px rgba(0, 0, 0, 0.04),
@@ -379,6 +382,9 @@ html.dark {
   --depth-btn-pressed:
     0 0 0 1px rgba(255, 255, 255, 0.1),
     inset 0 2px 4px rgba(0, 0, 0, 0.5);
+  --seg-track: var(--background);
+  --seg-thumb: var(--color-neutral-200);
+  --seg-thumb-border: rgba(255, 255, 255, 0.14);
   --seg-track-shadow:
     inset 0 1px 3px rgba(0, 0, 0, 0.5),
     0 1px 0 rgba(255, 255, 255, 0.04);
@@ -781,15 +787,16 @@ html.dark[data-accent="plum"] {
   --selection-bg: rgba(192, 132, 252, 0.28);
 }
 
-/* ---- Optional UI text-size scaling (all sizes rem-based) ---- */
-html[data-text-size="compact"] {
-  font-size: 14.5px;
-}
+/* ---- Optional UI text-size scaling (all sizes rem-based; +10% over 14.5/15/16px) ---- */
+html,
 html[data-text-size="default"] {
-  font-size: 15px;
+  font-size: 16.5px;
+}
+html[data-text-size="compact"] {
+  font-size: 15.95px;
 }
 html[data-text-size="comfortable"] {
-  font-size: 16px;
+  font-size: 17.6px;
 }
 
 @theme inline {

@@ -323,7 +323,7 @@ export function UnlockGate({ children }: { children: React.ReactNode }) {
                   <p className="font-mono text-2xl font-bold tracking-widest text-neutral-900">
                     {pendingApproval.userCode}
                   </p>
-                  <p className="font-mono text-[11px] text-neutral-500">
+                  <p className="font-mono text-[0.6875rem] text-neutral-500">
                     blazorly devices approve {pendingApproval.userCode}
                   </p>
                   <div className="flex items-center justify-center gap-1.5 pt-1 text-xs text-neutral-500">
@@ -335,7 +335,7 @@ export function UnlockGate({ children }: { children: React.ReactNode }) {
                 <div className="space-y-3">
                   <p className="text-xs leading-relaxed text-neutral-500">
                     Generate a 6-digit code and approve it from an already signed-in window or by running{' '}
-                    <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[11px]">
+                    <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.6875rem]">
                       blazorly devices approve &lt;code&gt;
                     </code>{' '}
                     on the remote machine.

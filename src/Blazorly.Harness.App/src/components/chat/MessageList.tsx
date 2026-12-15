@@ -97,11 +97,11 @@ export function MessageList({
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-neutral-500">
                 Ask for a code change, bug investigation, or refactor. Reference workspace files with{' '}
-                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[0.6875rem] text-neutral-700">
                   @path
                 </kbd>{' '}
                 or type{' '}
-                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                <kbd className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[0.6875rem] text-neutral-700">
                   /
                 </kbd>{' '}
                 for session commands.
@@ -317,7 +317,7 @@ function TurnOkRow({ node, onForkAt }: { node: ConversationNode; onForkAt?: (seq
   const seq = seqMatch ? Number(seqMatch[1]) : null;
 
   return (
-    <div className="group flex items-center gap-2 py-0.5 text-[11px] tabular-nums text-neutral-400">
+    <div className="group flex items-center gap-2 py-0.5 text-[0.6875rem] tabular-nums text-neutral-400">
       <div className="h-px flex-1 bg-neutral-100" />
       <span className="font-mono">{node.durationMs != null ? formatDurationMs(node.durationMs) : 'Done'}</span>
       {seq !== null && onForkAt && (

@@ -190,7 +190,7 @@ function DockTabSwitcher({
             icon: <Play className="h-3 w-3" />,
             badge:
               runningRunCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-primary-foreground">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.625rem] font-semibold tabular-nums text-primary-foreground">
                   {runningRunCount}
                 </span>
               ) : undefined,
@@ -419,7 +419,7 @@ function TerminalPane({
           <DockTabSwitcher active="terminal" runningRunCount={runningRunCount} onSwitchTab={onSwitchTab} />
           {status?.supported && status?.enabled && terminalId && (
             <span
-              className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex"
+              className="hidden items-center gap-1.5 text-[0.6875rem] text-muted-foreground sm:inline-flex"
               title={`Terminal ${terminalId}`}
             >
               <span className={cn('h-1.5 w-1.5 rounded-full', running ? 'bg-success' : 'bg-muted-foreground/50')} />
@@ -534,7 +534,7 @@ function TerminalPane({
               type="button"
               disabled={!terminalId}
               onClick={() => void handleSignal()}
-              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.6875rem] text-[#e5e5e5] active:bg-white/20"
             >
               Ctrl+C
             </button>
@@ -542,7 +542,7 @@ function TerminalPane({
               type="button"
               disabled={!terminalId}
               onClick={() => setCommand((c) => c + '\t')}
-              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.6875rem] text-[#e5e5e5] active:bg-white/20"
             >
               Tab
             </button>
@@ -550,7 +550,7 @@ function TerminalPane({
               type="button"
               disabled={!terminalId}
               onClick={() => void api.sendTerminal(sessionId, '\u0004', terminalId ?? undefined)}
-              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.6875rem] text-[#e5e5e5] active:bg-white/20"
             >
               Ctrl+D
             </button>
@@ -563,7 +563,7 @@ function TerminalPane({
                 setHistoryIdx(next);
                 setCommand(history[next]);
               }}
-              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#e5e5e5] active:bg-white/20"
+              className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.6875rem] text-[#e5e5e5] active:bg-white/20"
             >
               ↑ Prev
             </button>
@@ -571,7 +571,7 @@ function TerminalPane({
               type="button"
               disabled={!terminalId}
               onClick={() => void handleClear()}
-              className="ml-auto rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] text-[#a3a3a3] active:bg-white/20"
+              className="ml-auto rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.6875rem] text-[#a3a3a3] active:bg-white/20"
             >
               Clear
             </button>
@@ -746,7 +746,7 @@ function RunPane({
                   <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
                     {groupedCommands.map(([group, items]) => (
                       <div key={group} className="space-y-0.5">
-                        <div className="px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{group}</div>
+                        <div className="px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">{group}</div>
                         {items.map((cmd) => (
                           <button
                             key={cmd.id}
@@ -757,7 +757,7 @@ function RunPane({
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-xs font-medium text-foreground">{cmd.label}</span>
-                              <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                              <span className="block truncate font-mono text-[0.6875rem] text-muted-foreground">
                                 {cmd.commandLine}
                               </span>
                             </span>
@@ -818,7 +818,7 @@ function RunPane({
                   variant="outline"
                   disabled={startingId === cmd.id}
                   onClick={() => void handleStartCommand(cmd)}
-                  className="font-mono text-[11px]"
+                  className="font-mono text-[0.6875rem]"
                 >
                   <Play className="h-3 w-3" />
                   {cmd.label}
@@ -864,7 +864,7 @@ function RunPane({
                   />
                   <span className="max-w-[180px] truncate">{run.label}</span>
                   {!run.running && run.exitCode != null && (
-                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                    <span className="font-mono text-[0.625rem] tabular-nums text-muted-foreground">
                       ({run.exitCode})
                     </span>
                   )}
@@ -876,7 +876,7 @@ function RunPane({
           {/* Selected run metadata + output */}
           {activeRun && (
             <>
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/60 px-3.5 py-1 text-[11px] text-muted-foreground">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/60 px-3.5 py-1 text-[0.6875rem] text-muted-foreground">
                 <code className="min-w-0 truncate font-mono text-foreground/85" title={activeRun.commandLine}>
                   $ {activeRun.commandLine}
                 </code>

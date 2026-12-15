@@ -254,6 +254,14 @@ public sealed class ConversationFolder
         _retention = retention > 0 ? retention : DefaultRetention;
     }
 
+    /// <summary>Forces the next Update to re-measure context occupancy immediately (e.g. after a
+    /// model switch or context-window setting change) without re-folding the event log.</summary>
+    public void InvalidateContext()
+    {
+        _contextReading = null;
+        _contextComputedAt = 0;
+    }
+
     public ConversationSnapshot Update(Agent? agent)
     {
         // Read only the new events: Session.Events copies the whole log on every access,

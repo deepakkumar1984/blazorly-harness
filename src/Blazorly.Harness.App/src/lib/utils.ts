@@ -31,6 +31,28 @@ export function formatTokens(n: number): string {
   return n.toLocaleString();
 }
 
+/** Parses a token count typed as `500000`, `500,000`, `500k`, `1.5M`; null when not a number. */
+export function parseTokenCount(raw: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/.exec(raw.replace(/[,_\s]/g, ''));
+  if (!match) return null;
+  const base = Number.parseFloat(match[1]);
+  const unit = match[2].toLowerCase();
+  const value = unit === 'm' ? base * 1_000_000 : unit === 'k' ? base * 1_000 : base;
+  return Number.isFinite(value) ? Math.round(value) : null;
+}
+
+/** Formats a token count as lossless shorthand for editable inputs (`1000000` -> `1M`, `128000` -> `128K`). */
+export function formatTokenInput(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1_000_000 && n % 10_000 === 0) {
+    return `${Number((n / 1_000_000).toFixed(2))}M`;
+  }
+  if (n >= 1_000 && n % 1_000 === 0) {
+    return `${n / 1_000}K`;
+  }
+  return String(n);
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

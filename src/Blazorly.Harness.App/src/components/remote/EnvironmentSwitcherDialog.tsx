@@ -190,11 +190,11 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-xs font-semibold text-neutral-900">This host (Local)</span>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-[0.625rem]">
                       origin
                     </Badge>
                   </div>
-                  <p className="truncate font-mono text-[11px] text-neutral-500">{window.location.origin}</p>
+                  <p className="truncate font-mono text-[0.6875rem] text-neutral-500">{window.location.origin}</p>
                 </div>
               </div>
               {activeEnvironmentId === 'local' && <Check className="h-4 w-4 shrink-0 text-primary-text" />}
@@ -229,14 +229,14 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
                           title={isOnline ? 'Online' : 'Offline'}
                         />
                         <span className="truncate text-xs font-semibold text-neutral-900">{env.name}</span>
-                        <Badge variant="secondary" className="text-[10px]">
+                        <Badge variant="secondary" className="text-[0.625rem]">
                           {env.via === 'relay' ? 'Relay' : 'Direct'}
                         </Badge>
                         {env.version && (
-                          <span className="font-mono text-[10px] text-neutral-400">{env.version}</span>
+                          <span className="font-mono text-[0.625rem] text-neutral-400">{env.version}</span>
                         )}
                       </div>
-                      <p className="truncate font-mono text-[11px] text-neutral-500">
+                      <p className="truncate font-mono text-[0.6875rem] text-neutral-500">
                         {env.platform ? `${env.platform} · ` : ''}
                         {env.lanUrl || env.baseUrl}
                       </p>
@@ -266,7 +266,7 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
             <div className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs">
               <div className="min-w-0">
                 <span className="font-medium text-neutral-900">{relayAccount.email}</span>
-                <span className="ml-2 font-mono text-[11px] text-neutral-500">{relayAccount.relayUrl}</span>
+                <span className="ml-2 font-mono text-[0.6875rem] text-neutral-500">{relayAccount.relayUrl}</span>
               </div>
               <button
                 type="button"
@@ -274,7 +274,7 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
                   setRelayAccount(null);
                   toast.info('Signed out of Blazorly Connect');
                 }}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[0.6875rem] font-medium text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900"
               >
                 <LogOut className="h-3 w-3" />
                 Sign out

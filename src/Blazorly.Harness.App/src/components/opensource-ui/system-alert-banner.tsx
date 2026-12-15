@@ -114,7 +114,7 @@ export const SystemAlertBanner = forwardRef<
                   {title}
                 </p>
                 {meta ? (
-                  <span className="shrink-0 font-mono text-[10px] text-neutral-400">
+                  <span className="shrink-0 font-mono text-[0.625rem] text-neutral-400">
                     {meta}
                   </span>
                 ) : null}

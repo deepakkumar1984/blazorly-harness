@@ -292,6 +292,7 @@ export function SettingsPage() {
       queryClient.setQueryData(['settings'], updated);
       setDraft(buildDraftFromSnapshot(updated));
       void queryClient.invalidateQueries({ queryKey: ['tools-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['session-snapshot'] });
 
       if (needsRestart) {
         toast.success('Settings saved — restart in Updates to apply engine changes');
@@ -485,6 +486,12 @@ export function SettingsPage() {
                 onChange={(patch) =>
                   setDraft((cur) => (cur ? { ...cur, context: { ...cur.context, ...patch } } : cur))
                 }
+                activeProvider={settings.activeProvider}
+                activeModel={settings.activeModel}
+                activeModelContextWindowTokens={
+                  settings.activeModels.find((m) => m.id === settings.activeModel)?.contextWindowTokens ?? null
+                }
+                onJumpToProviders={() => selectTab('providers')}
               />
             ) : activeTab === 'capabilities' ? (
               <CapabilitiesSection

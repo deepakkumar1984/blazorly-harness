@@ -92,20 +92,20 @@ export function HomePage() {
             description={
               <div className="space-y-0.5">
                 <p>{sysInfo.settingsLoadError}</p>
-                <p className="font-mono text-[11px] text-neutral-500">{sysInfo.settingsFilePath}</p>
+                <p className="font-mono text-[0.6875rem] text-neutral-500">{sysInfo.settingsFilePath}</p>
               </div>
             }
           />
         )}
 
-        <div className="grid items-start gap-5 md:grid-cols-[1fr_268px]">
+        <div className="grid items-start gap-5 md:grid-cols-[1fr_17.5rem]">
           {/* Setup checklist card */}
           <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
             {/* Step 1: Provider */}
             <div className="flex items-center justify-between gap-4 p-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[0.6875rem] text-neutral-600">
                     {hasProviders ? <Check className="h-3 w-3 text-emerald-600" strokeWidth={2.5} /> : '1'}
                   </span>
                   <p className="text-sm font-medium text-neutral-900">Model provider</p>
@@ -132,7 +132,7 @@ export function HomePage() {
             <div className="flex items-center justify-between gap-4 p-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[0.6875rem] text-neutral-600">
                     {hasWorkspaces ? <Check className="h-3 w-3 text-emerald-600" strokeWidth={2.5} /> : '2'}
                   </span>
                   <p className="text-sm font-medium text-neutral-900">Project workspace</p>
@@ -161,7 +161,7 @@ export function HomePage() {
             <div className="flex items-center justify-between gap-4 p-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[11px] text-neutral-600">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 font-mono text-[0.6875rem] text-neutral-600">
                     3
                   </span>
                   <p className="text-sm font-medium text-neutral-900">Background service &amp; domain</p>
@@ -186,7 +186,7 @@ export function HomePage() {
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-neutral-900">Ready to work</p>
                   <p
-                    className="mt-0.5 truncate font-mono text-[11px] text-neutral-500"
+                    className="mt-0.5 truncate font-mono text-[0.6875rem] text-neutral-500"
                     title={preferredWorkspace.root}
                   >
                     {preferredWorkspace.name} · {preferredWorkspace.root}

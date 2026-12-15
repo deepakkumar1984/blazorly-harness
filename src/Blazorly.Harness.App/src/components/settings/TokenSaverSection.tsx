@@ -69,7 +69,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-medium text-foreground">Compress tool output</p>
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-[0.625rem]">
                   RTK
                 </Badge>
               </div>
@@ -86,7 +86,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
           </div>
 
           {compressionStats.callsCompressed > 0 && (
-            <p className="text-[11px] font-medium tabular-nums text-success">
+            <p className="text-[0.6875rem] font-medium tabular-nums text-success">
               {compressionStats.callsCompressed.toLocaleString()} results compressed · ~
               {compressionStats.estimatedTokensSaved.toLocaleString()} tokens saved this boot
             </p>
@@ -104,7 +104,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-medium text-foreground">Terse output</p>
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-[0.625rem]">
                   Caveman
                 </Badge>
               </div>
@@ -120,7 +120,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
           </div>
 
           {draft.terseOutput && (
-            <p className="flex items-center gap-1.5 text-[11px] font-medium text-warning">
+            <p className="flex items-center gap-1.5 text-[0.6875rem] font-medium text-warning">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               Pauses your Answers style while active.
             </p>
@@ -138,7 +138,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-medium text-foreground">Minimal code</p>
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-[0.625rem]">
                   Ponytail
                 </Badge>
               </div>
@@ -166,7 +166,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-medium text-foreground">Headroom proxy</p>
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-[0.625rem]">
                   External
                 </Badge>
               </div>
@@ -250,7 +250,7 @@ export function TokenSaverSection({ draft, onChange, compressionStats }: TokenSa
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-[11px] text-neutral-600">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-[0.6875rem] text-neutral-600">
             <span className="truncate">
               uv tool install &quot;headroom-ai[proxy]&quot; &amp;&amp; headroom proxy --port 8787
             </span>

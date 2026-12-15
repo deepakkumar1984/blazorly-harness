@@ -270,7 +270,12 @@ export const api = {
     apiKey?: string | null;
     clearApiKey?: boolean;
     apiKeyEnv?: string | null;
-    models: { id: string; contextWindowTokens?: number | null; maxOutputTokens?: number | null }[];
+    models: {
+      id: string;
+      contextWindowTokens?: number | null;
+      maxOutputTokens?: number | null;
+      manualLimits?: boolean;
+    }[];
     makeDefault?: boolean;
   }) => postJson<SettingsSnapshot>('/api/settings.provider.save', payload),
   removeProvider: (id: string) => postJson<SettingsSnapshot>('/api/settings.provider.remove', { id }),

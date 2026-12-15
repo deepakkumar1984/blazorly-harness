@@ -257,7 +257,7 @@ function TurnBlock({ turn }: { turn: TrajectoryTurnRow }) {
             {turn.steps.length} step{turn.steps.length === 1 ? '' : 's'}
           </span>
         </div>
-        <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+        <span className="flex items-center gap-1 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
           <Clock className="h-3 w-3" />
           {formatDurationMs(turn.durationMs)}
         </span>
@@ -268,7 +268,7 @@ function TurnBlock({ turn }: { turn: TrajectoryTurnRow }) {
           {turn.steps.map((step) => (
             <div key={`${turn.turn}-${step.step}`}>
               {turn.steps.length > 1 && (
-                <div className="bg-sidebar/40 px-4 py-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+                <div className="bg-sidebar/40 px-4 py-1 text-[0.6875rem] font-medium tabular-nums text-muted-foreground">
                   Step {step.step}
                 </div>
               )}
@@ -335,10 +335,10 @@ function StructuredRowView({ row }: { row: TrajectoryRow }) {
         />
 
         <span className="shrink-0 font-medium text-foreground">{row.label}</span>
-        {row.detail && <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{row.detail}</span>}
-        {row.meta && <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">{row.meta}</span>}
+        {row.detail && <span className="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-muted-foreground">{row.detail}</span>}
+        {row.meta && <span className="hidden shrink-0 font-mono text-[0.6875rem] tabular-nums text-muted-foreground sm:inline">{row.meta}</span>}
         {row.durationMs != null && (
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
             {formatDurationMs(row.durationMs)}
           </span>
         )}
@@ -348,7 +348,7 @@ function StructuredRowView({ row }: { row: TrajectoryRow }) {
         <div className="space-y-2 border-t border-border/60 bg-background/70 px-10 py-3">
           {row.argsJson && (
             <div className="space-y-1">
-              <p className="text-[11px] font-medium text-muted-foreground">Arguments</p>
+              <p className="text-[0.6875rem] font-medium text-muted-foreground">Arguments</p>
               <div className="max-h-56 overflow-auto rounded-md border border-border bg-card p-2">
                 {parsedArgs && typeof parsedArgs === 'object' ? (
                   <JsonTree value={parsedArgs} />
@@ -360,7 +360,7 @@ function StructuredRowView({ row }: { row: TrajectoryRow }) {
           )}
           {row.resultText && (
             <div className="space-y-1">
-              <p className="text-[11px] font-medium text-muted-foreground">Result</p>
+              <p className="text-[0.6875rem] font-medium text-muted-foreground">Result</p>
               <pre className="max-h-56 overflow-auto rounded-md border border-border bg-card p-2 font-mono text-xs whitespace-pre-wrap break-words">
                 {row.resultText.length > 6000 ? `${row.resultText.slice(0, 6000)}\n… (truncated)` : row.resultText}
               </pre>
@@ -378,10 +378,10 @@ function RawRowItem({ row }: { row: RawTrajectoryRow }) {
   return (
     <tr className="align-top hover:bg-accent/35">
       <td className="px-3 py-2 font-mono tabular-nums text-muted-foreground">{row.seq}</td>
-      <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-muted-foreground">{row.localTime}</td>
-      <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-muted-foreground">{row.elapsed}</td>
+      <td className="px-3 py-2 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">{row.localTime}</td>
+      <td className="px-3 py-2 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">{row.elapsed}</td>
       <td className="px-3 py-2">
-        <Badge variant="outline" className="font-mono text-[11px]">
+        <Badge variant="outline" className="font-mono text-[0.6875rem]">
           {row.type}
         </Badge>
       </td>
@@ -389,7 +389,7 @@ function RawRowItem({ row }: { row: RawTrajectoryRow }) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="block w-full text-left font-mono text-[11px] text-foreground cursor-pointer"
+          className="block w-full text-left font-mono text-[0.6875rem] text-foreground cursor-pointer"
         >
           {row.summary ? (
             <span className="font-sans text-xs text-foreground">{row.summary}</span>
@@ -397,7 +397,7 @@ function RawRowItem({ row }: { row: RawTrajectoryRow }) {
             <span className={cn(!expanded && 'line-clamp-1', 'break-all text-muted-foreground')}>{row.preview}</span>
           )}
           {expanded && row.summary && (
-            <div className="mt-1.5 rounded border border-border bg-muted/40 p-2 font-mono text-[11px] text-muted-foreground break-all">
+            <div className="mt-1.5 rounded border border-border bg-muted/40 p-2 font-mono text-[0.6875rem] text-muted-foreground break-all">
               {row.preview}
             </div>
           )}

@@ -158,7 +158,7 @@ export function AppearanceSection() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 font-mono text-[11px]">
+          <Badge variant="outline" className="gap-1.5 font-mono text-[0.6875rem]">
             <span
               className="h-2 w-2 rounded-full"
               style={{
@@ -185,7 +185,7 @@ export function AppearanceSection() {
       </div>
 
       {/* Full-width two-column layout: compact controls on left, live preview on right */}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
           {/* Surface themes: 4-across Light row + 4-across Dark row */}
           <section className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4">
@@ -194,18 +194,18 @@ export function AppearanceSection() {
                 <h3 className="text-xs font-semibold text-neutral-900">
                   Surface theme
                 </h3>
-                <p className="text-[11px] text-neutral-500">
+                <p className="text-[0.6875rem] text-neutral-500">
                   {activeSurface.description}
                 </p>
               </div>
-              <Badge variant="secondary" className="font-mono text-[10px]">
+              <Badge variant="secondary" className="font-mono text-[0.625rem]">
                 {SURFACE_THEMES.length} themes
               </Badge>
             </div>
 
             <div className="space-y-2.5">
               <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                <div className="flex items-center gap-1.5 font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                   <Sun className="h-3 w-3" />
                   <span>Light</span>
                 </div>
@@ -227,7 +227,7 @@ export function AppearanceSection() {
               </div>
 
               <div className="space-y-1.5 border-t border-neutral-100 pt-2.5">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium tracking-wider text-neutral-400 uppercase">
+                <div className="flex items-center gap-1.5 font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
                   <Moon className="h-3 w-3" />
                   <span>Dark</span>
                 </div>
@@ -259,7 +259,7 @@ export function AppearanceSection() {
                   Accent color
                 </h3>
               </div>
-              <Badge variant="secondary" className="font-mono text-[10px]">
+              <Badge variant="secondary" className="font-mono text-[0.625rem]">
                 {ACCENT_COLORS.length} colors
               </Badge>
             </div>
@@ -307,19 +307,19 @@ export function AppearanceSection() {
           </section>
 
           {/* Text scale & Reduce motion side-by-side */}
-          <div className="grid gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-            <section className="flex flex-col justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white p-4">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <section className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white p-4">
               <div>
                 <h3 className="text-xs font-semibold text-neutral-900">
                   Text scale
                 </h3>
-                <p className="mt-0.5 text-[11px] text-neutral-500">
+                <p className="mt-0.5 text-[0.6875rem] text-neutral-500">
                   Scales root typography across chat, editor, and settings.
                 </p>
               </div>
               <SegmentedToggleButton
                 aria-label="Text scale"
-                size="xs"
+                size="sm"
                 fullWidth
                 options={[
                   { value: 'compact', label: 'Compact' },
@@ -358,7 +358,7 @@ export function AppearanceSection() {
             <div className="space-y-2.5 rounded-xl border border-neutral-200 bg-white p-3 text-xs leading-relaxed text-neutral-700 shadow-2xs">
               <p>
                 Updated{' '}
-                <code className="rounded border border-neutral-200 bg-neutral-50 px-1 py-0.5 font-mono text-[11px] text-neutral-900">
+                <code className="rounded border border-neutral-200 bg-neutral-50 px-1 py-0.5 font-mono text-[0.6875rem] text-neutral-900">
                   RetryPolicy.cs
                 </code>{' '}
                 with capped exponential jitter.
@@ -371,7 +371,7 @@ export function AppearanceSection() {
                 </Badge>
               </div>
               <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-100 bg-neutral-50 px-2.5 py-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-700">
+                <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-neutral-700">
                   <Sparkles className="h-3 w-3 text-primary-text" />
                   Auto-verify diffs
                 </span>
