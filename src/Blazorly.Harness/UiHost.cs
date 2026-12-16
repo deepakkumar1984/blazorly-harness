@@ -73,7 +73,8 @@ public static class UiHost
         string[] args,
         UiArgs uiArgs,
         UiAccessGate gate,
-        RemoteAccessStore? explicitRemoteStore = null)
+        RemoteAccessStore? explicitRemoteStore = null,
+        bool enableAutoUpdateCheck = true)
     {
         var builder = WebApplication.CreateBuilder(args);
 
@@ -158,11 +159,31 @@ public static class UiHost
         var runSupervisor = app.Services.GetRequiredService<RunSupervisor>();
         var relayTunnel = app.Services.GetRequiredService<RelayTunnelClient>();
         var runtimeInfo = app.Services.GetRequiredService<UiHostRuntimeInfo>();
+        var eventBroker = app.Services.GetRequiredService<UiEventBroker>();
+        var updateService = app.Services.GetRequiredService<UpdateService>();
+
+        // Broadcast update-status transitions so desktop/browser clients show update notifications live.
+        Action onUpdateChanged = () =>
+        {
+            _ = eventBroker.PublishAsync(new UiEventBroker.Frame("", new SessionEvent
+            {
+                Type = "ui/update-status",
+                Seq = -1,
+                Time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Data = JsonSerializer.SerializeToElement(new
+                {
+                    state = updateService.Current.ToString().ToLowerInvariant(),
+                    latestVersion = updateService.LatestVersion,
+                }),
+            }));
+        };
+        updateService.Changed += onUpdateChanged;
 
         // Begin winding down active agents, parked interactions, and child processes as soon as
         // Ctrl+C / SIGTERM fires rather than waiting until after Kestrel finishes draining.
         app.Lifetime.ApplicationStopping.Register(() =>
         {
+            updateService.Changed -= onUpdateChanged;
             interactions.CancelAll();
             bootstrapper.CancelAllAgents();
             runSupervisor.StopAll();
@@ -182,6 +203,8 @@ public static class UiHost
                 boundPort = parsedUri.Port;
             runtimeInfo.SetBoundPort(boundPort);
             relayTunnel.Start(boundPort, app.Lifetime.ApplicationStopping);
+            if (enableAutoUpdateCheck)
+                updateService.StartBackgroundChecks(app.Lifetime.ApplicationStopping);
         });
 
         app.UseWebSockets();

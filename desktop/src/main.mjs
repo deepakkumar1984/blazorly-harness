@@ -157,6 +157,7 @@ async function main() {
       showWindow,
       newChat: actions.newChat,
       restartServer: actions.restartServer,
+      checkForUpdates: actions.checkForUpdates,
       quit: actions.quit,
     },
   });
@@ -273,9 +274,9 @@ function onServerCrashed(diagnostics) {
 }
 
 async function checkForUpdates() {
-  if (server.attachMode) {
+  if (server?.baseUrl && (server.status === 'running' || server.status === 'attached')) {
     showWindow();
-    navigate('/settings?tab=updates');
+    navigate('/settings?tab=updates&check=1');
     return;
   }
   const binary = findServerBinary({ override: cliArgs.serverBin });

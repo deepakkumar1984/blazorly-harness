@@ -116,6 +116,7 @@ export function useEventStream(activeSessionId?: string) {
           queryClient.invalidateQueries({ queryKey: ['session', activeSessionRef.current] });
         }
         queryClient.invalidateQueries({ queryKey: ['sessions'] });
+        queryClient.invalidateQueries({ queryKey: ['update-status'] });
       };
 
       socket.onmessage = (ev) => {
@@ -123,6 +124,10 @@ export function useEventStream(activeSessionId?: string) {
           const msg = JSON.parse(String(ev.data)) as EventEnvelope;
           const sid = msg.sessionId;
           const evType = msg.event?.Type ?? msg.event?.type ?? '';
+          if (evType === 'ui/update-status') {
+            void queryClient.invalidateQueries({ queryKey: ['update-status'] });
+            return;
+          }
           if (!sid) return;
 
           const isUrgent =

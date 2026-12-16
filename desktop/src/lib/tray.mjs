@@ -41,6 +41,7 @@ export class StatusTray {
         { type: 'separator' },
         { label: statusText, enabled: false },
         { label: 'Restart Engine', click: () => this.#actions.restartServer() },
+        { label: 'Check for Updates…', click: () => this.#actions.checkForUpdates?.() },
         { type: 'separator' },
         { label: 'Quit Blazorly Harness', click: () => this.#actions.quit() },
       ]),

@@ -89,6 +89,12 @@ export function installAppMenu({ actions, isDev }) {
     {
       role: 'help',
       submenu: [
+        ...(!isMac
+          ? [
+              { label: 'Check for Updates…', click: actions.checkForUpdates },
+              { type: 'separator' },
+            ]
+          : []),
         { label: 'Documentation', click: external('https://harness.blazorly.com/') },
         { label: 'GitHub Repository', click: external('https://github.com/deepakkumar1984/blazorly-harness') },
         { type: 'separator' },

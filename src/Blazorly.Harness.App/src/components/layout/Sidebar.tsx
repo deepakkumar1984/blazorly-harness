@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArchiveRestore,
+  ArrowUpCircle,
   ChevronDown,
   ChevronRight,
   Command as CommandIcon,
@@ -13,21 +14,25 @@ import {
   Globe,
   Inbox,
   Laptop,
+  Loader2,
   MessageSquare,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
   Pencil,
   Plus,
+  RotateCw,
   Settings,
   SlidersHorizontal,
   Sun,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { SessionSummary, Workspace } from '@/api/types';
 import type { ConnectionState } from '@/api/useEventStream';
+import { useUpdateStatus } from '@/api/useUpdateStatus';
 import { SourceControlPanel } from '@/components/editor/SourceControlPanel';
 import { WorkspaceExplorer } from '@/components/editor/WorkspaceExplorer';
 import {
@@ -126,6 +131,13 @@ export function Sidebar({
   const [removeTarget, setRemoveTarget] = useState<Workspace | null>(null);
   const [deleteSessionTarget, setDeleteSessionTarget] = useState<SessionSummary | null>(null);
   const [deletingSession, setDeletingSession] = useState(false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(() => {
+    try {
+      return window.sessionStorage.getItem('blazorly:dismissed-update');
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 180);
@@ -143,11 +155,13 @@ export function Sidebar({
     refetchInterval: 4000,
   });
 
-  const { data: updateData } = useQuery({
-    queryKey: ['update-status'],
-    queryFn: api.getUpdateStatus,
-    staleTime: 60_000,
-  });
+  const {
+    isAvailable: updateAvailable,
+    isReadyToRestart: updateReadyToRestart,
+    isUpdating,
+    hasUpdate,
+    latestVersion: latestUpdateVersion,
+  } = useUpdateStatus();
 
   const { data: searchHits } = useQuery({
     queryKey: ['session-search', debouncedSearch],
@@ -263,11 +277,21 @@ export function Sidebar({
     }
   };
 
-  const hasUpdate =
-    updateData?.state === 'available' ||
-    updateData?.state === 'ready_to_restart' ||
-    updateData?.state === 'readytorestart';
   const isSettings = location.pathname.startsWith('/settings');
+  const updateVersionKey = latestUpdateVersion ?? 'available';
+  const showUpdateBanner =
+    isUpdating ||
+    updateReadyToRestart ||
+    (updateAvailable && dismissedUpdateVersion !== updateVersionKey);
+
+  const handleDismissUpdate = () => {
+    setDismissedUpdateVersion(updateVersionKey);
+    try {
+      window.sessionStorage.setItem('blazorly:dismissed-update', updateVersionKey);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const sectionOptions = useMemo(
     () => [
@@ -612,45 +636,125 @@ export function Sidebar({
         />
       )}
 
-      {/* Quiet footer */}
-      <div className="flex shrink-0 items-center justify-between gap-1 border-t border-neutral-200 px-2.5 py-2">
-        <button
-          type="button"
-          onClick={() => {
-            navigate('/settings');
-            onNavigateMobile?.();
-          }}
-          className={cn(
-            'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-            isSettings
-              ? 'border-neutral-200 bg-white text-neutral-900'
-              : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
-          )}
-        >
-          <Settings className="h-3.5 w-3.5" />
-          <span>Settings</span>
-          {hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" title="Update available" />}
-        </button>
+      {/* Quiet footer + update notification */}
+      <div className="shrink-0 space-y-1.5 border-t border-neutral-200 px-2.5 py-2">
+        {showUpdateBanner && (
+          <div
+            role="status"
+            className={cn(
+              'flex items-center gap-1 rounded-lg border transition-colors',
+              updateReadyToRestart
+                ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning-text)]'
+                : 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success-text)]',
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                navigate('/settings?tab=updates');
+                onNavigateMobile?.();
+              }}
+              title={
+                updateReadyToRestart
+                  ? 'Update installed — open Updates to restart'
+                  : isUpdating
+                    ? 'Update installing — view progress in Updates'
+                    : `Update ${latestUpdateVersion ?? 'available'} — click to open Updates`
+              }
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-opacity hover:opacity-85"
+            >
+              {isUpdating ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : updateReadyToRestart ? (
+                <RotateCw className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold leading-tight">
+                  {isUpdating
+                    ? 'Installing update…'
+                    : updateReadyToRestart
+                      ? 'Restart to update'
+                      : latestUpdateVersion
+                        ? `Update ${latestUpdateVersion}`
+                        : 'Update available'}
+                </span>
+                <span className="mt-0.5 block truncate text-[0.6875rem] leading-tight opacity-80">
+                  {isUpdating
+                    ? 'View progress in Updates'
+                    : updateReadyToRestart
+                      ? `${latestUpdateVersion ?? 'New version'} ready to apply`
+                      : 'Click to view & install'}
+                </span>
+              </span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            </button>
+            {updateAvailable && (
+              <button
+                type="button"
+                onClick={handleDismissUpdate}
+                aria-label="Dismiss update notification"
+                title="Dismiss"
+                className="mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-65 transition-opacity hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center justify-between gap-1">
           <button
             type="button"
-            onClick={toggleDarkLight}
-            title={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
-            aria-label={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+            onClick={() => {
+              navigate('/settings');
+              onNavigateMobile?.();
+            }}
+            className={cn(
+              'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+              isSettings
+                ? 'border-neutral-200 bg-white text-neutral-900'
+                : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
+            )}
           >
-            {darkSurface ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            <Settings className="h-3.5 w-3.5" />
+            <span>Settings</span>
+            {hasUpdate && (
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500',
+                )}
+                title={
+                  updateReadyToRestart
+                    ? 'Restart required to apply update'
+                    : `Update ${latestUpdateVersion ?? ''} available`.trim()
+                }
+              />
+            )}
           </button>
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            title="Command palette (⌘K)"
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[0.6875rem] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
-          >
-            <CommandIcon className="h-3 w-3" />
-            <span>K</span>
-          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleDarkLight}
+              title={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-label={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+            >
+              {darkSurface ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Command palette (⌘K)"
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[0.6875rem] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+            >
+              <CommandIcon className="h-3 w-3" />
+              <span>K</span>
+            </button>
+          </div>
         </div>
       </div>
 

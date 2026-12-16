@@ -186,7 +186,7 @@ public class RemoteConnectTests : BootstrapperTestBase
             var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true);
             var remoteStore = new RemoteAccessStore(Home);
             var gate = new UiAccessGate(null, remoteStore);
-            hostApp = await UiHost.BuildAppAsync([], uiArgs, gate, remoteStore);
+            hostApp = await UiHost.BuildAppAsync([], uiArgs, gate, remoteStore, enableAutoUpdateCheck: false);
             await hostApp.StartAsync();
             var hostBaseUrl = hostApp.Urls.First().TrimEnd('/');
 
@@ -355,7 +355,7 @@ public class RemoteConnectTests : BootstrapperTestBase
         var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true);
         var remoteStore = new RemoteAccessStore(Home);
         var gate = new UiAccessGate(null, remoteStore);
-        await using var app = await UiHost.BuildAppAsync([], uiArgs, gate, remoteStore);
+        await using var app = await UiHost.BuildAppAsync([], uiArgs, gate, remoteStore, enableAutoUpdateCheck: false);
         await app.StartAsync();
         try
         {

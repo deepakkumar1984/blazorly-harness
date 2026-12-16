@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { SettingsSnapshot } from '@/api/types';
+import { useUpdateStatus } from '@/api/useUpdateStatus';
 import { AnswersSection } from '@/components/settings/AnswersSection';
 import { AppearanceSection } from '@/components/settings/AppearanceSection';
 import { CapabilitiesSection, type CapabilitiesDraft } from '@/components/settings/CapabilitiesSection';
@@ -143,11 +144,7 @@ export function SettingsPage() {
     queryFn: api.getSettings,
   });
 
-  const { data: updateStatus } = useQuery({
-    queryKey: ['update-status'],
-    queryFn: api.getUpdateStatus,
-    staleTime: 60_000,
-  });
+  const { hasUpdate, isReadyToRestart: updateReadyToRestart } = useUpdateStatus();
 
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -318,11 +315,6 @@ export function SettingsPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isDirty, handleSave]);
 
-  const hasUpdate =
-    updateStatus?.state === 'available' ||
-    updateStatus?.state === 'ready_to_restart' ||
-    updateStatus?.state === 'readytorestart';
-
   const loadError = settings?.settingsLoadError ?? null;
 
   return (
@@ -385,7 +377,9 @@ export function SettingsPage() {
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
-              {tab.id === 'updates' && hasUpdate && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />}
+              {tab.id === 'updates' && hasUpdate && (
+                <span className={cn('h-1.5 w-1.5 rounded-full', updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500')} />
+              )}
             </button>
           );
         })}
@@ -420,7 +414,10 @@ export function SettingsPage() {
                   <span className="ml-auto h-1.5 w-1.5 rounded-full bg-amber-500" title="Unsaved changes" />
                 )}
                 {!dirtyTabs.has(tab.id) && tab.id === 'updates' && hasUpdate && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-rose-500" title="Update available" />
+                  <span
+                    className={cn('ml-auto h-1.5 w-1.5 rounded-full', updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500')}
+                    title={updateReadyToRestart ? 'Restart required' : 'Update available'}
+                  />
                 )}
               </button>
             );

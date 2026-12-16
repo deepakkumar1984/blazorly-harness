@@ -55,7 +55,7 @@ public class WebApiEndpointsTests : BootstrapperTestBase
     {
         var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true, Token: "test-token");
         var gate = new UiAccessGate(uiArgs.Token);
-        var app = await UiHost.BuildAppAsync([], uiArgs, gate);
+        var app = await UiHost.BuildAppAsync([], uiArgs, gate, enableAutoUpdateCheck: false);
         await app.StartAsync();
         var baseUri = new Uri(app.Urls.First());
         var client = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(15) };

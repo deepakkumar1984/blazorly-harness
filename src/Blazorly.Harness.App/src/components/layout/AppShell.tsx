@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react';
 import { Outlet, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { PanelLeftOpen, X } from 'lucide-react';
+import { ArrowUpCircle, Loader2, PanelLeftOpen, RotateCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { useEventStream } from '@/api/useEventStream';
+import { useUpdateStatus } from '@/api/useUpdateStatus';
 import { Button } from '@/components/ui/button';
 import { EnvironmentSwitcherDialog } from '@/components/remote/EnvironmentSwitcherDialog';
 import { AddWorkspaceDialog } from '@/components/workspace/AddWorkspaceDialog';
 import { isDesktopApp } from '@/lib/desktop';
+import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { CommandPalette } from './CommandPalette';
 import { Sidebar } from './Sidebar';
@@ -35,6 +37,12 @@ export function AppShell() {
   const [envDialogOpen, setEnvDialogOpen] = useState(false);
 
   const connectionState = useEventStream(sessionId);
+  const {
+    hasUpdate,
+    isReadyToRestart: updateReadyToRestart,
+    isUpdating,
+    latestVersion: latestUpdateVersion,
+  } = useUpdateStatus();
 
   const { data: wsData } = useQuery({
     queryKey: ['workspaces'],
@@ -173,7 +181,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <div className="flex items-center">
           {!sidebarOpen && (
-            <div className="hidden h-9 items-center border-b border-r border-neutral-200 bg-neutral-50 px-1.5 md:flex">
+            <div className="hidden h-9 items-center gap-1 border-b border-r border-neutral-200 bg-neutral-50 px-1.5 md:flex">
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -183,6 +191,42 @@ export function AppShell() {
               >
                 <PanelLeftOpen className="h-4 w-4 text-neutral-500" />
               </Button>
+              {(hasUpdate || isUpdating) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings?tab=updates')}
+                  title={
+                    updateReadyToRestart
+                      ? 'Update installed — open Updates to restart'
+                      : isUpdating
+                        ? 'Update installing — view progress in Updates'
+                        : `Update ${latestUpdateVersion ?? ''} available — open Updates`.trim()
+                  }
+                  className={cn(
+                    'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-medium transition-opacity hover:opacity-85',
+                    updateReadyToRestart
+                      ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning-text)]'
+                      : 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success-text)]',
+                  )}
+                >
+                  {isUpdating ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : updateReadyToRestart ? (
+                    <RotateCw className="h-3 w-3" />
+                  ) : (
+                    <ArrowUpCircle className="h-3 w-3" />
+                  )}
+                  <span>
+                    {updateReadyToRestart
+                      ? 'Restart'
+                      : isUpdating
+                        ? 'Updating…'
+                        : latestUpdateVersion
+                          ? `Update ${latestUpdateVersion}`
+                          : 'Update'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
           <div className="flex h-9 items-center border-b border-r border-neutral-200 bg-neutral-50 px-1.5 md:hidden">
@@ -191,8 +235,17 @@ export function AppShell() {
               variant="ghost"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
+              className="relative"
             >
               <PanelLeftOpen className="h-4 w-4 text-neutral-500" />
+              {hasUpdate && (
+                <span
+                  className={cn(
+                    'absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full',
+                    updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500',
+                  )}
+                />
+              )}
             </Button>
           </div>
           <div className="min-w-0 flex-1">

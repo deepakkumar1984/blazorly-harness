@@ -6,8 +6,29 @@ namespace Blazorly.Harness.Services;
 /// <summary>Update state for the Settings UI and the sidebar badge. Check hits the
 /// GitHub Releases API; install reuses the same flow as `blazorly update` by
 /// spawning the installed launcher, so the checksum + swap logic stays in one place.</summary>
-public sealed class UpdateService(IHttpClientFactory http)
+public sealed class UpdateService
 {
+    internal static readonly TimeSpan DefaultStartupCheckDelay = TimeSpan.FromSeconds(4);
+    internal static readonly TimeSpan DefaultPeriodicCheckInterval = TimeSpan.FromHours(4);
+
+    private readonly IHttpClientFactory _http;
+    private readonly Func<string> _currentVersion;
+    private readonly Func<string> _displayVersion;
+    private int _checkInFlight;
+    private int _backgroundStarted;
+
+    public UpdateService(IHttpClientFactory http)
+        : this(http, () => AppVersion.Current, () => AppVersion.Display)
+    {
+    }
+
+    internal UpdateService(IHttpClientFactory http, Func<string> currentVersion, Func<string> displayVersion)
+    {
+        _http = http;
+        _currentVersion = currentVersion;
+        _displayVersion = displayVersion;
+    }
+
     public enum State
     {
         Unknown,
@@ -45,15 +66,58 @@ public sealed class UpdateService(IHttpClientFactory http)
         }
     }
 
-    public async Task CheckAsync(CancellationToken ct = default)
+    /// <summary>Runs a silent startup check followed by periodic checks until
+    /// <paramref name="stoppingToken"/> cancels. Set BLAZORLY_DISABLE_UPDATE_CHECK=1 to opt out.</summary>
+    public void StartBackgroundChecks(
+        CancellationToken stoppingToken,
+        TimeSpan? initialDelay = null,
+        TimeSpan? interval = null)
     {
-        if (Current is State.Checking or State.Updating) return;
-        Set(State.Checking, null);
+        if (IsBackgroundCheckDisabled()) return;
+        if (Interlocked.Exchange(ref _backgroundStarted, 1) != 0) return;
+
+        var delay = initialDelay ?? DefaultStartupCheckDelay;
+        var period = interval ?? DefaultPeriodicCheckInterval;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, stoppingToken).ConfigureAwait(false);
+                await CheckAsync(stoppingToken, silent: true).ConfigureAwait(false);
+
+                using var timer = new PeriodicTimer(period);
+                while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+                {
+                    await CheckAsync(stoppingToken, silent: true).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // host shutting down
+            }
+            catch
+            {
+                // background update checks must never crash the host
+            }
+        }, CancellationToken.None);
+    }
+
+    public async Task CheckAsync(CancellationToken ct = default, bool silent = false)
+    {
+        if (Current is State.Updating) return;
+        if (silent && Current is State.ReadyToRestart) return;
+        if (Interlocked.CompareExchange(ref _checkInFlight, 1, 0) != 0) return;
+
         try
         {
+            if (!silent)
+                Set(State.Checking, null);
+
             var repo = Environment.GetEnvironmentVariable("BLAZORLY_REPO") is { Length: > 0 } r
                 ? r : "deepakkumar1984/blazorly-harness";
-            using var client = http.CreateClient();
+            using var client = _http.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(20);
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
             req.Headers.UserAgent.ParseAdd("blazorly-update-check");
@@ -61,26 +125,47 @@ public sealed class UpdateService(IHttpClientFactory http)
             using var res = await client.SendAsync(req, ct);
             if (!res.IsSuccessStatusCode)
             {
-                Set(State.Failed, $"GitHub API returned {(int)res.StatusCode} — try again later.");
+                if (!silent)
+                    Set(State.Failed, $"GitHub API returned {(int)res.StatusCode} — try again later.");
                 return;
             }
             var tag = ParseLatestTag(await res.Content.ReadAsStringAsync(ct));
             if (tag is null)
             {
-                Set(State.Failed, "Could not read the latest release tag.");
+                if (!silent)
+                    Set(State.Failed, "Could not read the latest release tag.");
                 return;
             }
+            if (Current is State.Updating or State.ReadyToRestart)
+                return;
+
             LatestVersion = tag;
             CheckedAt = DateTimeOffset.Now;
-            Set(AppVersion.IsUpdateAvailable(AppVersion.Current, tag) ? State.Available : State.UpToDate,
-                AppVersion.IsUpdateAvailable(AppVersion.Current, tag)
-                    ? $"{AppVersion.Display} → {tag} is available."
-                    : $"Up to date ({AppVersion.Display}).");
+            var current = _currentVersion();
+            var display = _displayVersion();
+            var available = AppVersion.IsUpdateAvailable(current, tag);
+            Set(available ? State.Available : State.UpToDate,
+                available
+                    ? $"{display} → {tag} is available."
+                    : $"Up to date ({display}).");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException)
         {
-            Set(State.Failed, $"Update check failed: {ex.Message}");
+            if (!silent)
+                Set(State.Failed, $"Update check failed: {ex.Message}");
         }
+        finally
+        {
+            Volatile.Write(ref _checkInFlight, 0);
+        }
+    }
+
+    private static bool IsBackgroundCheckDisabled()
+    {
+        var raw = Environment.GetEnvironmentVariable("BLAZORLY_DISABLE_UPDATE_CHECK")?.Trim();
+        return string.Equals(raw, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(raw, "yes", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task StartUpdateAsync(CancellationToken ct = default)

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Loader2, RefreshCw, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,12 +12,14 @@ import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/enviro
 
 export function UpdatesSection() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const activeEnvironmentId = useEnvironmentStore((s) => s.activeEnvironmentId);
   const isRemote = activeEnvironmentId !== 'local';
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartNote, setRestartNote] = useState<string | null>(null);
+  const autoCheckTriggeredRef = useRef(false);
 
   const { data: systemInfo } = useQuery({
     queryKey: ['system-info'],
@@ -50,12 +53,31 @@ export function UpdatesSection() {
     }
   };
 
+  useEffect(() => {
+    if (searchParams.get('check') !== '1' || autoCheckTriggeredRef.current) return;
+    autoCheckTriggeredRef.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.delete('check');
+    setSearchParams(next, { replace: true });
+    if (state !== 'checking' && state !== 'updating' && !isReadyToRestart) {
+      void handleCheck();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams]);
+
   const handleInstall = async () => {
     setInstalling(true);
     try {
-      await api.installUpdate();
-      await refetchUpdates();
-      toast.success('Update download started');
+      const updated = await api.installUpdate();
+      queryClient.setQueryData(['update-status'], updated);
+      const nextState = (updated.state ?? '').toLowerCase();
+      if (nextState === 'readytorestart' || nextState === 'ready_to_restart') {
+        toast.success('Update installed — restart now to apply');
+      } else if (nextState === 'failed' || nextState === 'unsupported') {
+        toast.error(updated.message ?? 'Could not install update');
+      } else {
+        toast.success('Update started');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not start update');
     } finally {
