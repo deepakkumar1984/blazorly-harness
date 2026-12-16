@@ -1004,6 +1004,7 @@ html.reduce-motion *::after {
 }
 
 .harness-prose strong {
+  font-weight: 600;
   color: var(--foreground);
 }
 
@@ -1082,6 +1083,80 @@ html.reduce-motion *::after {
   background: var(--code-bg);
   color: var(--foreground);
   font-weight: 600;
+}
+
+/* Compact prose variant for secondary panels such as Thought process / Thinking */
+.harness-prose-compact {
+  font-size: 0.75rem;
+  line-height: 1.625;
+  color: var(--color-neutral-600);
+  max-width: none;
+}
+
+.harness-prose-compact h1 {
+  font-size: 0.9375rem;
+  margin-top: 0.85rem;
+  margin-bottom: 0.35rem;
+}
+
+.harness-prose-compact h2 {
+  font-size: 0.875rem;
+  margin-top: 0.75rem;
+  margin-bottom: 0.3rem;
+}
+
+.harness-prose-compact h3,
+.harness-prose-compact h4 {
+  font-size: 0.8125rem;
+  margin-top: 0.65rem;
+  margin-bottom: 0.25rem;
+}
+
+.harness-prose-compact p {
+  margin-top: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.harness-prose-compact ul,
+.harness-prose-compact ol {
+  margin-top: 0.35rem;
+  margin-bottom: 0.45rem;
+  padding-left: 1.25rem;
+}
+
+.harness-prose-compact li {
+  margin-top: 0.15rem;
+  margin-bottom: 0.15rem;
+}
+
+.harness-prose-compact li > p {
+  margin-top: 0.15rem;
+  margin-bottom: 0.15rem;
+}
+
+.harness-prose-compact blockquote {
+  margin: 0.5rem 0;
+  padding: 0.2rem 0.7rem;
+}
+
+.harness-prose-compact hr {
+  margin: 0.75rem 0;
+}
+
+.harness-prose-compact :not(pre) > code {
+  font-size: 0.88em;
+  padding: 0.06rem 0.3rem;
+  border-radius: 0.25rem;
+}
+
+.harness-prose-compact table {
+  margin: 0.55rem 0;
+  font-size: 0.75rem;
+}
+
+.harness-prose-compact th,
+.harness-prose-compact td {
+  padding: 0.3rem 0.5rem;
 }
 
 /* highlight.js semantic token mapping */

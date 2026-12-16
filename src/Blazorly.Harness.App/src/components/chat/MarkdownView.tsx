@@ -1,5 +1,5 @@
 import { createContext, memo, useContext, useMemo } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { CopyButton } from '@/components/opensource-ui';
@@ -9,8 +9,11 @@ import { MermaidDiagram } from './MermaidDiagram';
 interface MarkdownViewProps {
   markdown: string;
   settled?: boolean;
+  compact?: boolean;
   className?: string;
 }
+
+const REMARK_PLUGINS: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]];
 
 const InsidePreContext = createContext(false);
 const SettledContext = createContext(true);
@@ -117,12 +120,13 @@ const MARKDOWN_COMPONENTS: Components = {
 export const MarkdownView = memo(function MarkdownView({
   markdown,
   settled = true,
+  compact = false,
   className,
 }: MarkdownViewProps) {
   return (
     <SettledContext.Provider value={settled}>
-      <div className={cn('harness-prose', className)}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+      <div className={cn('harness-prose', compact && 'harness-prose-compact', className)}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
           {markdown}
         </ReactMarkdown>
       </div>

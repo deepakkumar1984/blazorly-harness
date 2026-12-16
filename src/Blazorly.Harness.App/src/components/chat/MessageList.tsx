@@ -256,8 +256,8 @@ function ReasoningBlockView({ text, active }: { text: string; active: boolean })
         <span>{active ? 'Thinking…' : 'Thought process'}</span>
       </button>
       {open && (
-        <div className="border-t border-neutral-100 px-3 py-2 text-xs leading-relaxed text-neutral-600 whitespace-pre-wrap">
-          {trimmed}
+        <div className="border-t border-neutral-100 px-3 py-2">
+          <MarkdownView markdown={trimmed} settled={!active} compact />
         </div>
       )}
     </div>
