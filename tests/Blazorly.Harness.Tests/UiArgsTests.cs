@@ -1,6 +1,6 @@
 using System.Net;
 using Blazorly.Harness.Cli;
-using Blazorly.Harness.Web;
+using Blazorly.Harness;
 using Microsoft.AspNetCore.Http;
 
 namespace Blazorly.Harness.Tests;
@@ -92,8 +92,6 @@ public class UiArgsTests
         Assert.True(UiArgs.Parse(["-v"]).WantsVersion);
         Assert.True(UiArgs.Parse(["serve", "--no-open", "--port", "1234"]).NoOpen);
         Assert.False(UiArgs.Parse(["serve"]).NoOpen);
-        Assert.True(UiArgs.Parse(["--legacy-ui"]).LegacyUi);
-        Assert.False(UiArgs.Parse([]).LegacyUi);
     }
 
     [Fact]

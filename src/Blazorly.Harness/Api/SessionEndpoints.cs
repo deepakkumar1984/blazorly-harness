@@ -4,9 +4,9 @@ using Blazorly.Harness.Core.Instructions;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Kernel;
 using Blazorly.Harness.Tools;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
-namespace Blazorly.Harness.Web.Api;
+namespace Blazorly.Harness.Api;
 
 internal static class SessionEndpoints
 {
@@ -229,6 +229,7 @@ internal static class SessionEndpoints
                     sandboxDegraded,
                     confinementSupported = SandboxPolicy.ConfinementSupported,
                     context = snapshot.Context,
+                    speed = snapshot.Speed,
                     activeGoal = activeGoal is null ? null : new
                     {
                         activeGoal.Objective,

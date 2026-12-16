@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Security;
 using System.Text;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed record DaemonStatus(
     string Platform,

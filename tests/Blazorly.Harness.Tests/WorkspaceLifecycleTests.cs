@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Blazorly.Harness.Core.Sessions;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 

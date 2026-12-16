@@ -1,12 +1,12 @@
 using System.Reflection;
 
-namespace Blazorly.Harness.Web;
+namespace Blazorly.Harness;
 
 /// <summary>Parsed UI-host arguments. Unknown flags are ignored so editor launchers
 /// and future flags never block boot.</summary>
 public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, bool WantsVersion = false,
     bool PortExplicit = false, string Host = UiArgs.DefaultHost, bool HostExplicit = false,
-    string? Token = null, bool LegacyUi = false)
+    string? Token = null)
 {
     public const int DefaultPort = 5080;
     public const string DefaultHost = "localhost";
@@ -31,7 +31,6 @@ public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, 
         var host = DefaultHost;
         var hostExplicit = false;
         string? token = null;
-        var legacyUi = false;
 
         if (Environment.GetEnvironmentVariable("BLAZORLY_PORT") is { Length: > 0 } envPort
             && int.TryParse(envPort, out var parsedEnvPort) && parsedEnvPort is > 0 and < 65536)
@@ -91,12 +90,9 @@ public sealed record UiArgs(int Port = UiArgs.DefaultPort, bool NoOpen = false, 
                 case "--version" or "-v":
                     wantsVersion = true;
                     break;
-                case "--legacy-ui":
-                    legacyUi = true;
-                    break;
             }
         }
-        return new UiArgs(port, noOpen, wantsVersion, portExplicit, host, hostExplicit, token, legacyUi);
+        return new UiArgs(port, noOpen, wantsVersion, portExplicit, host, hostExplicit, token);
     }
 
     /// <summary>Pinned tokens must survive a query string: no whitespace or separators.</summary>

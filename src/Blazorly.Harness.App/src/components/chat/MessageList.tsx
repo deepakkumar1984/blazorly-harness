@@ -18,7 +18,7 @@ import {
   SpinLoader,
   TextLoader,
 } from '@/components/opensource-ui';
-import { cn, formatDurationMs } from '@/lib/utils';
+import { cn, formatDurationMs, formatTokenSpeed } from '@/lib/utils';
 import { MarkdownView } from './MarkdownView';
 import { ToolCard } from './ToolCard';
 
@@ -319,7 +319,10 @@ function TurnOkRow({ node, onForkAt }: { node: ConversationNode; onForkAt?: (seq
   return (
     <div className="group flex items-center gap-2 py-0.5 text-[0.6875rem] tabular-nums text-neutral-400">
       <div className="h-px flex-1 bg-neutral-100" />
-      <span className="font-mono">{node.durationMs != null ? formatDurationMs(node.durationMs) : 'Done'}</span>
+      <span className="font-mono">
+        {node.durationMs != null ? formatDurationMs(node.durationMs) : 'Done'}
+        {node.tokensPerSecond != null && ` · ${formatTokenSpeed(node.tokensPerSecond)} tok/s`}
+      </span>
       {seq !== null && onForkAt && (
         <button
           type="button"

@@ -74,6 +74,7 @@ export interface ConversationNode {
   startedAt?: number | null;
   reason?: TurnEndReason | null;
   durationMs?: number | null;
+  tokensPerSecond?: number | null;
   commandName?: string | null;
   commandArgs?: string | null;
   commandText?: string | null;
@@ -107,6 +108,18 @@ export interface ContextMeterReading {
   totalCacheReadTokens: number;
   totalCacheWriteTokens: number;
   occupancyPercent: number;
+}
+
+export interface TokenSpeedReading {
+  currentTokensPerSecond?: number | null;
+  averageTokensPerSecond?: number | null;
+  isStreaming: boolean;
+  lastStepOutputTokens?: number | null;
+  lastStepDurationMs?: number | null;
+  lastStepTimeToFirstTokenMs?: number | null;
+  totalOutputTokens: number;
+  totalGenerationMs: number;
+  measuredSteps: number;
 }
 
 export interface AskOption {
@@ -202,6 +215,7 @@ export interface SessionSnapshot {
   sandboxDegraded: boolean;
   confinementSupported: boolean;
   context?: ContextMeterReading | null;
+  speed?: TokenSpeedReading | null;
   activeGoal?: { objective: string; roundsStarted: number; maxRounds: number } | null;
   route: SessionRoute;
   queue: {
@@ -307,9 +321,24 @@ export interface ToolGroupDto {
   tools: { name: string; description: string }[];
 }
 
+export interface FeatureToolModuleDto {
+  featureKey: string;
+  pluginName: string;
+  label: string;
+  hint: string;
+  groupId: string;
+  groupLabel: string;
+  groupHint: string;
+  groupOrder: number;
+  toolPrefix?: string | null;
+  loaded: boolean;
+  tools: { name: string; description: string }[];
+}
+
 export interface ToolsListResponse {
   tools: ToolOption[];
   groups: ToolGroupDto[];
+  featureModules?: FeatureToolModuleDto[];
   defaultEnabledTools?: string[] | null;
   defaultSystemInstructions: string;
 }

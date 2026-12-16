@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>The browser sends an id; execution always uses a freshly discovered command.</summary>
 public sealed record ProjectCommand(

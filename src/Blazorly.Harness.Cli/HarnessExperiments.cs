@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Blazorly.Harness.Core.Harnessing;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

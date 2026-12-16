@@ -153,7 +153,7 @@ public sealed record EvalOptions
     public string? ProfilePath { get; init; }
     public string? AmbientHomeDirectory { get; init; }
     // Controllers freeze routes at launch rather than rereading a changing settings file per trial.
-    internal Web.Services.HarnessSettings? AmbientSettings { get; init; }
+    internal Services.HarnessSettings? AmbientSettings { get; init; }
     public int DefaultTimeoutSeconds { get; init; } = 300;
     /// <summary>
     /// Execution-backend matrix: every task runs once per backend. Empty means each task's own
@@ -336,10 +336,10 @@ public static class EvalRunner
     /// <summary>Per-backend seeded home under the output directory (never the user's ~/.blazorly).</summary>
     public static string HomeDir(EvalOptions options, string backend) => Path.Combine(options.OutDir, $"home-{backend}");
 
-    private static Web.Services.HarnessSettings SettingsFor(string backend, Web.Services.HarnessSettings ambient, HarnessProfile? profile = null)
+    private static Services.HarnessSettings SettingsFor(string backend, Services.HarnessSettings ambient, HarnessProfile? profile = null)
     {
         var settings = EvalSandbox.InheritRoutes(EvalSandbox.PinnedSettings(backend), ambient);
-        if (profile is not null) Web.Services.HarnessBootstrapper.ApplyProfile(settings, profile);
+        if (profile is not null) Services.HarnessBootstrapper.ApplyProfile(settings, profile);
         return settings;
     }
 
@@ -748,7 +748,7 @@ public static class EvalRunner
     /// and credentials, so evals use the developer's models without inheriting their behavioral
     /// configuration (sandbox mode, plugin toggles, context window) or polluting their sessions.
     /// </summary>
-    internal static string SetupHome(EvalOptions options, string backend, Web.Services.HarnessSettings ambient, HarnessProfile? profile = null)
+    internal static string SetupHome(EvalOptions options, string backend, Services.HarnessSettings ambient, HarnessProfile? profile = null)
     {
         var home = HomeDir(options, backend);
         HarnessArtifacts.AssertNoLinks(options.OutDir, home);

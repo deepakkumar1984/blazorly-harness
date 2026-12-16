@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Blazorly.Harness.Web\Blazorly.Harness.Web.csproj" />
+    <ProjectReference Include="..\Blazorly.Harness\Blazorly.Harness.csproj" />
   </ItemGroup>
 
   <ItemGroup>

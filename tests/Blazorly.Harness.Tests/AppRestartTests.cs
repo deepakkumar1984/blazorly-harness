@@ -1,4 +1,4 @@
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Xunit;
 
 namespace Blazorly.Harness.Tests;
@@ -8,7 +8,7 @@ namespace Blazorly.Harness.Tests;
 public class AppRestartTests
 {
     private const string Exe = "/home/u/.blazorly/app/current/blazorly";
-    private const string WebExe = "/repo/src/Blazorly.Harness.Web/bin/Debug/net11.0/Blazorly.Harness.Web";
+    private const string WebExe = "/repo/src/Blazorly.Harness/bin/Debug/net11.0/Blazorly.Harness";
 
     [Fact]
     public void InstalledCli_NoArgs_RelaunchesServeWithoutATab()
@@ -43,7 +43,7 @@ public class AppRestartTests
     public void StandaloneWebHost_KeepsItsFlagsAndSuppressesTheTab()
     {
         var (file, args) = AppRestartService.RelaunchCommand(
-            "Blazorly.Harness.Web", WebExe, [WebExe, "--port", "5080"]);
+            "Blazorly.Harness", WebExe, [WebExe, "--port", "5080"]);
         Assert.Equal(WebExe, file);
         Assert.Equal(["--port", "5080", "--no-open"], args);
     }

@@ -6,7 +6,7 @@ using Blazorly.Harness.Llm;
 using Blazorly.Harness.Tools;
 using PlanModeService = Blazorly.Harness.Tools.PlanModeService;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>The UI/REST facade over the harness: workspaces, sessions, prompts, commands, events.</summary>
 public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker broker)
@@ -40,6 +40,78 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     /// <summary>One row of the workspace tool picker: the tool plus the family it is shown under.</summary>
     public sealed record ToolOption(string Name, string Description, Core.Tools.ToolGroup Group);
 
+    /// <summary>Catalog description of a tool provided by an optional engine feature module.</summary>
+    public sealed record FeatureToolDescriptor(string Name, string Description);
+
+    /// <summary>Links a Settings capability toggle to the tool family and tools it mounts at boot.</summary>
+    public sealed record FeatureToolModule(
+        string FeatureKey,
+        string PluginName,
+        string Label,
+        string Hint,
+        Core.Tools.ToolGroup Group,
+        IReadOnlyList<FeatureToolDescriptor> Tools,
+        string? ToolPrefix = null);
+
+    /// <summary>
+    /// Authoritative mapping between optional engine feature toggles (Enable*) and the tools they
+    /// register at boot, so Settings can present one unified Capabilities &amp; tools view.
+    /// </summary>
+    public static IReadOnlyList<FeatureToolModule> FeatureToolModules { get; } =
+    [
+        new("lsp", "lsp", "LSP bridge", "Language server diagnostics & symbols (requires BLAZORLY_LSP)",
+            Core.Tools.ToolGroups.Files,
+            [new("lsp", "Query a configured Language Server (definitions, references, diagnostics).")]),
+        new("codeMode", "code-mode", "C# scripting", "Run local C# snippets with access to workspace tools",
+            Core.Tools.ToolGroups.Commands,
+            [new("run_code", "Execute a C# script with tool bindings inside the workspace.")]),
+        new("terminals", "terminals", "Interactive terminals", "Persistent session PTY shell",
+            Core.Tools.ToolGroups.Commands,
+            [new("terminal", "Open, read, write, signal, and close persistent interactive PTY shells.")]),
+        new("planMode", "plan-mode", "Plan mode", "Draft plans via /plan before mutating files",
+            Core.Tools.ToolGroups.Planning,
+            [new("exit_plan_mode", "Present the completed plan for approval and leave plan mode.")]),
+        new("goals", "goals", "Goals", "Multi-round persistent /goal loop",
+            Core.Tools.ToolGroups.Planning,
+            [new("goal", "Create, inspect, and update a persistent multi-round goal.")]),
+        new("schedule", "schedule", "Reminders", "Timed follow-up reminders",
+            Core.Tools.ToolGroups.Reminders,
+            [new("schedule", "Schedule, list, or cancel follow-up turns after a delay or on a repeat.")]),
+        new("teams", "agent-teams", "Agent teams", "Experimental parallel teammates with shared tasks",
+            Core.Tools.ToolGroups.Helpers,
+            [
+                new("team", "Spawn, message, wait for, and coordinate parallel teammates."),
+                new("team_task", "Create, list, and update shared team tasks."),
+            ]),
+        new("workflows", "workflows", "Workflows", "Multi-step routines (loop, swarm, pipeline, review)",
+            Core.Tools.ToolGroups.Workflows,
+            [
+                new("workflow", "Run a multi-step structured workflow pipeline."),
+                new("ralph", "Run an iterative build-verify refinement loop."),
+                new("swarm", "Fan out parallel worker agents over independent tasks."),
+                new("review", "Run an independent review pass over changes."),
+            ]),
+        new("web", "web", "Web tools", "Search the web and fetch pages",
+            Core.Tools.ToolGroups.Web,
+            [
+                new("web_search", "Search the web using the configured search backend."),
+                new("web_fetch", "Fetch and read the contents of a web page."),
+            ]),
+        new("sessionQuery", "session-query", "Session query", "Search prior chat sessions and event traces",
+            Core.Tools.ToolGroups.History,
+            [new("session_history", "Search earlier chats and inspect their event logs.")]),
+        new("skills", "skills", "Skills", "Discover and load SKILL.md modules",
+            Core.Tools.ToolGroups.Skills,
+            [new("skill", "Load a saved skill's instructions before starting the task it covers.")]),
+        new("askUser", "ask-user", "Ask user tool", "Pause and ask structured inline questions",
+            Core.Tools.ToolGroups.Questions,
+            [new("ask_user_question", "Pause and ask the user a structured question with selectable options.")]),
+        new("mcp", "mcp", "MCP servers", "External tool servers from ~/.blazorly/mcp.json",
+            Core.Tools.ToolGroups.Extensions,
+            [],
+            ToolPrefix: "mcp__"),
+    ];
+
     /// <summary>Every globally registered tool (including deferred and conditionally hidden tools),
     /// grouped into capability families for the picker.</summary>
     public IReadOnlyList<ToolOption> AvailableTools()
@@ -49,9 +121,16 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     public IReadOnlyCollection<string>? DefaultEnabledTools => harness.Settings.DefaultEnabledTools;
 
     /// <summary>null when the selection covers every registered tool ("every tool, including ones
-    /// added later"); otherwise exactly these names.</summary>
+    /// added later") with no extra pending-module filters; otherwise exactly these names.</summary>
     public List<string>? NormalizeToolSelection(IReadOnlyCollection<string>? selected)
-        => selected is null || selected.Count >= AvailableTools().Count ? null : [.. selected];
+    {
+        if (selected is null) return null;
+        var available = AvailableTools();
+        var set = new HashSet<string>(selected, StringComparer.Ordinal);
+        if (available.Count > 0 && set.Count == available.Count && available.All(t => set.Contains(t.Name)))
+            return null;
+        return [.. set];
+    }
 
     /// <summary>Saves the global default tool selection and re-applies it to live agents, so open
     /// chats pick it up on their next request.</summary>

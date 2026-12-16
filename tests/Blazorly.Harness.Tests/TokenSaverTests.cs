@@ -7,7 +7,7 @@ using Blazorly.Harness.Core.TokenSaver;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Llm.Adapters;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 

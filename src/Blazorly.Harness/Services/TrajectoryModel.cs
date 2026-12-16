@@ -2,7 +2,7 @@ using System.Text.Json;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed record TrajectoryRow(
     string Kind,

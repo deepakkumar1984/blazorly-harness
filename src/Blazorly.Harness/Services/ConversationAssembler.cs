@@ -4,7 +4,7 @@ using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 /// <summary>View nodes the transcript renders, folded from durable session events.</summary>
 public sealed record ConversationNode
 {
@@ -35,6 +35,7 @@ public sealed record ConversationNode
     // turn end
     public TurnEndReason? Reason { get; init; }
     public long? DurationMs { get; init; }
+    public double? TokensPerSecond { get; init; }
 
     /// <summary>Live elapsed label for in-flight activity (running tool rows, the thinking
     /// placeholder): <c>12s</c>, <c>4m 05s</c>. Recomputed on render; the page ticks while running.</summary>
@@ -68,7 +69,20 @@ public sealed class ConversationSnapshot
     /// <summary>Plan-mode state chip: null (off), "on" (manual), or "auto" (auto-engaged).</summary>
     public string? PlanMode { get; init; }
     public Blazorly.Harness.Core.TokenMeter.ContextMeterReading? Context { get; init; }
+    public TokenSpeedReading? Speed { get; init; }
 }
+
+/// <summary>Live and session-average output token generation speed (tokens/second).</summary>
+public sealed record TokenSpeedReading(
+    double? CurrentTokensPerSecond,
+    double? AverageTokensPerSecond,
+    bool IsStreaming,
+    long? LastStepOutputTokens,
+    long? LastStepDurationMs,
+    long? LastStepTimeToFirstTokenMs,
+    long TotalOutputTokens,
+    long TotalGenerationMs,
+    int MeasuredSteps);
 
 /// <summary>One delegation row for the parent chat's progress panel: a child agent at work.</summary>
 public sealed record DelegationView(
@@ -244,6 +258,58 @@ public sealed class ConversationFolder
     private long? _declaredWindow;
     private ConversationSnapshot? _last;
 
+    // Incremental token-speed tracking (live rolling window + token-weighted session average).
+    private const long SpeedRollingWindowMs = 3_000;
+    private const long SpeedStallGraceMs = 1_500;
+    private const long MinLiveWindowMs = 250;
+    private const long MinDecodeWindowMs = 150;
+    private const long MinStepDurationMs = 50;
+
+    private sealed class StepSpeedTracker(long requestStartedAt)
+    {
+        public long RequestStartedAt = requestStartedAt;
+        public long? FirstChunkAt;
+        public long? LastChunkAt;
+        public int ContentChunkCount;
+        public long EstimatedChars;
+        public long? ReportedOutputTokens;
+        public readonly HashSet<int> DeltaBlockIndices = [];
+        public readonly Queue<(long Time, long Chars)> WindowSamples = [];
+        public long WindowChars;
+
+        public void RecordDelta(long time, long chars, int? deltaBlockIndex = null)
+        {
+            if (chars <= 0) return;
+            if (deltaBlockIndex is { } idx) DeltaBlockIndices.Add(idx);
+            FirstChunkAt ??= time;
+            LastChunkAt = time;
+            ContentChunkCount++;
+            EstimatedChars += chars;
+            WindowSamples.Enqueue((time, chars));
+            WindowChars += chars;
+            PruneWindow(time);
+        }
+
+        public void PruneWindow(long referenceTime)
+        {
+            var cutoff = referenceTime - SpeedRollingWindowMs;
+            while (WindowSamples.Count > 2 && WindowSamples.Peek().Time < cutoff)
+            {
+                WindowChars -= WindowSamples.Dequeue().Chars;
+            }
+        }
+    }
+
+    private readonly Dictionary<(int Turn, int Step), StepSpeedTracker> _stepSpeeds = [];
+    private readonly Dictionary<int, (long Tokens, long GenMs)> _turnSpeeds = [];
+    private long _speedTotalOutputTokens;
+    private long _speedTotalGenerationMs;
+    private int _speedMeasuredSteps;
+    private double? _lastStepSpeedTps;
+    private long? _lastStepOutputTokens;
+    private long? _lastStepDurationMs;
+    private long? _lastStepTtftMs;
+
     internal ConversationFolder(ConversationAssembler owner, Core.Sessions.Session session, ToolRuntime tools,
         Blazorly.Harness.Core.TokenMeter.TokenMeterService? meter, int retention)
     {
@@ -394,6 +460,8 @@ public sealed class ConversationFolder
             _delegationsDirty = false;
         }
 
+        var speed = BuildSpeedReading(agentRunning, now);
+
         _last = new ConversationSnapshot
         {
             // Already ordered — settled nodes were appended in seq order and the live tail last —
@@ -408,8 +476,93 @@ public sealed class ConversationFolder
             SandboxMode = _sandboxMode,
             PlanMode = _planMode is { Active: true } ? (_planMode.Auto == true ? "auto" : "on") : null,
             Context = context,
+            Speed = speed,
         };
         return _last;
+    }
+
+    private TokenSpeedReading BuildSpeedReading(bool agentRunning, long now)
+    {
+        StepSpeedTracker? live = null;
+        if (agentRunning && _stepSpeeds.Count > 0)
+        {
+            (int Turn, int Step) bestKey = default;
+            foreach (var (key, tracker) in _stepSpeeds)
+            {
+                if (_steps.ContainsKey(key) || _endedTurns.Contains(key.Turn)) continue;
+                if (tracker.FirstChunkAt is null || tracker.EstimatedChars <= 0) continue;
+                if (live is null || key.Turn > bestKey.Turn || (key.Turn == bestKey.Turn && key.Step > bestKey.Step))
+                {
+                    live = tracker;
+                    bestKey = key;
+                }
+            }
+        }
+
+        double? currentTps = _lastStepSpeedTps;
+        double? avgTps = _speedTotalGenerationMs >= MinStepDurationMs && _speedTotalOutputTokens > 0
+            ? _speedTotalOutputTokens / (_speedTotalGenerationMs / 1000.0)
+            : null;
+        var isStreaming = false;
+
+        if (live is { FirstChunkAt: { } firstAt, LastChunkAt: { } lastAt })
+        {
+            isStreaming = true;
+            var stalled = now - lastAt > SpeedStallGraceMs;
+            var endAt = stalled ? now : lastAt;
+            live.PruneWindow(endAt);
+
+            if (live.WindowSamples.Count >= 2)
+            {
+                var firstSample = live.WindowSamples.Peek();
+                var spanMs = endAt - firstSample.Time;
+                var charsAfterFirst = live.WindowChars - firstSample.Chars;
+                if (spanMs >= MinLiveWindowMs && charsAfterFirst > 0)
+                {
+                    currentTps = (charsAfterFirst / 4.0) / (spanMs / 1000.0);
+                }
+            }
+
+            var liveElapsedMs = endAt - firstAt;
+            var liveTokens = live.ReportedOutputTokens is { } reported and > 0
+                ? reported
+                : live.EstimatedChars / 4.0;
+            if (liveElapsedMs >= MinLiveWindowMs && liveTokens > 0)
+            {
+                if (currentTps is null || live.WindowSamples.Count < 2)
+                    currentTps = liveTokens / (liveElapsedMs / 1000.0);
+                var combinedTokens = _speedTotalOutputTokens + liveTokens;
+                var combinedMs = _speedTotalGenerationMs + liveElapsedMs;
+                if (combinedMs >= MinStepDurationMs)
+                    avgTps = combinedTokens / (combinedMs / 1000.0);
+            }
+        }
+
+        return new TokenSpeedReading(
+            CurrentTokensPerSecond: currentTps is { } c ? Math.Round(c, 1) : null,
+            AverageTokensPerSecond: avgTps is { } a ? Math.Round(a, 1) : null,
+            IsStreaming: isStreaming,
+            LastStepOutputTokens: _lastStepOutputTokens,
+            LastStepDurationMs: _lastStepDurationMs,
+            LastStepTimeToFirstTokenMs: _lastStepTtftMs,
+            TotalOutputTokens: _speedTotalOutputTokens,
+            TotalGenerationMs: _speedTotalGenerationMs,
+            MeasuredSteps: _speedMeasuredSteps);
+    }
+
+    private static long EstimateContentChars(ContentBlock block) => block switch
+    {
+        TextBlock t => t.Text.Length,
+        ReasoningBlock r => r.Text.Length,
+        ToolCallBlock tc => tc.Name.Length + tc.Arguments.Length,
+        _ => 0,
+    };
+
+    private static long EstimateOutputTokens(IReadOnlyList<ContentBlock> blocks)
+    {
+        long chars = 0;
+        foreach (var b in blocks) chars += EstimateContentChars(b);
+        return chars > 0 ? Math.Max(1, (chars + 3) / 4) : 0;
     }
 
     /// <summary>Drops the oldest nodes past the retention cap so a huge session does not hold its
@@ -513,12 +666,49 @@ public sealed class ConversationFolder
                 });
                 break;
             }
+            case SessionEventTypes.StepStart:
+            {
+                var turn = SessionEventRead.TurnOf(e);
+                var step = SessionEventRead.StepOf(e);
+                _stepSpeeds[(turn, step)] = new StepSpeedTracker(e.Time);
+                break;
+            }
+            case SessionEventTypes.LlmRetryStarted:
+            {
+                if (e.Data.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && e.Data.TryGetProperty("turn", out var tv) && tv.TryGetInt32(out var turn)
+                    && e.Data.TryGetProperty("step", out var sv) && sv.TryGetInt32(out var step))
+                {
+                    _stepSpeeds[(turn, step)] = new StepSpeedTracker(e.Time);
+                }
+                break;
+            }
             case SessionEventTypes.AssistantChunk:
             {
                 var payload = SessionJson.FromElement<SessionPayloads.AssistantChunk>(e.Data);
                 var key = (payload.Turn, payload.Step);
                 if (!_assemblers.TryGetValue(key, out var assembler)) _assemblers[key] = assembler = new BlockAssembler();
                 assembler.Push(payload.Chunk);
+                if (!_stepSpeeds.TryGetValue(key, out var speedTracker))
+                    _stepSpeeds[key] = speedTracker = new StepSpeedTracker(e.Time);
+                switch (payload.Chunk)
+                {
+                    case TextDeltaChunk td:
+                        speedTracker.RecordDelta(e.Time, td.Text.Length, td.Index);
+                        break;
+                    case ReasoningDeltaChunk rd:
+                        speedTracker.RecordDelta(e.Time, rd.Text.Length, rd.Index);
+                        break;
+                    case ToolCallDeltaChunk tcd:
+                        speedTracker.RecordDelta(e.Time, (tcd.Name?.Length ?? 0) + tcd.ArgumentsDelta.Length, tcd.Index);
+                        break;
+                    case BlockEndChunk be when !speedTracker.DeltaBlockIndices.Contains(be.Index):
+                        speedTracker.RecordDelta(e.Time, EstimateContentChars(be.Block));
+                        break;
+                    case UsageChunk uc when uc.Usage.OutputTokens > 0:
+                        speedTracker.ReportedOutputTokens = uc.Usage.OutputTokens;
+                        break;
+                }
                 break;
             }
             case SessionEventTypes.AssistantMessage:
@@ -529,6 +719,38 @@ public sealed class ConversationFolder
                 // Settled, so the live loop skips this step from now on: drop the assembler instead
                 // of retaining its streamed blocks for the life of the page.
                 _assemblers.Remove(key);
+                double? stepTokensPerSecond = null;
+                if (_stepSpeeds.Remove(key, out var speedTracker) || payload.Usage is { OutputTokens: > 0 })
+                {
+                    var outputTokens = payload.Usage is { OutputTokens: > 0 } u
+                        ? u.OutputTokens
+                        : (speedTracker?.ReportedOutputTokens is { } r and > 0 ? r : EstimateOutputTokens(payload.Message.Content));
+                    long? ttftMs = speedTracker?.FirstChunkAt is { } fc && speedTracker.RequestStartedAt > 0 && fc >= speedTracker.RequestStartedAt
+                        ? fc - speedTracker.RequestStartedAt
+                        : null;
+                    var decodeMs = speedTracker is { FirstChunkAt: { } f, LastChunkAt: { } l, ContentChunkCount: >= 2 }
+                        ? Math.Max(0, l - f)
+                        : 0;
+                    var durationMs = decodeMs >= MinDecodeWindowMs
+                        ? decodeMs
+                        : (speedTracker is { RequestStartedAt: > 0 } && e.Time > speedTracker.RequestStartedAt
+                            ? e.Time - speedTracker.RequestStartedAt
+                            : (speedTracker?.FirstChunkAt is { } f2 && e.Time > f2 ? e.Time - f2 : 0));
+                    if (outputTokens > 0 && durationMs >= MinStepDurationMs)
+                    {
+                        var tps = outputTokens / (durationMs / 1000.0);
+                        stepTokensPerSecond = Math.Round(tps, 1);
+                        _speedTotalOutputTokens += outputTokens;
+                        _speedTotalGenerationMs += durationMs;
+                        _speedMeasuredSteps++;
+                        _lastStepSpeedTps = tps;
+                        _lastStepOutputTokens = outputTokens;
+                        _lastStepDurationMs = durationMs;
+                        _lastStepTtftMs = ttftMs;
+                        var prevTurn = _turnSpeeds.GetValueOrDefault(payload.Turn);
+                        _turnSpeeds[payload.Turn] = (prevTurn.Tokens + outputTokens, prevTurn.GenMs + durationMs);
+                    }
+                }
                 // Tool calls render as their own tool cards; repeating them here is noise.
                 // Also drop whitespace-only blocks and keep reasoning before response text (older
                 // persisted sessions stored TextBlock before ReasoningBlock).
@@ -552,6 +774,7 @@ public sealed class ConversationFolder
                         Blocks = content,
                         StepStatus = payload.Interrupted == true ? "interrupted" : "settled",
                         Usage = payload.Usage,
+                        TokensPerSecond = stepTokensPerSecond,
                     });
                 }
                 break;
@@ -619,6 +842,11 @@ public sealed class ConversationFolder
             {
                 var turn = SessionEventRead.TurnOf(e);
                 _endedTurns.Add(turn);
+                foreach (var k in _stepSpeeds.Keys.Where(k => k.Turn == turn).ToList())
+                    _stepSpeeds.Remove(k);
+                double? turnTokensPerSecond = null;
+                if (_turnSpeeds.Remove(turn, out var turnSpeed) && turnSpeed.Tokens > 0 && turnSpeed.GenMs >= MinStepDurationMs)
+                    turnTokensPerSecond = Math.Round(turnSpeed.Tokens / (turnSpeed.GenMs / 1000.0), 1);
                 var reason = SessionEventRead.TurnEndReasonOf(e);
                 // Folded here so the page reads the newest failure in O(1) per tick instead of
                 // re-scanning the log while the reader sits pinned to a running turn.
@@ -628,7 +856,15 @@ public sealed class ConversationFolder
                 if (reason is TurnEndReason.Completed)
                 {
                     var usage = _steps.Values.Select(s => s.Usage).LastOrDefault(u => u is not null);
-                    _nodes.Add(new ConversationNode { Key = $"te-{e.Seq}", Kind = "turn-ok", Turn = turn, Usage = usage, DurationMs = duration });
+                    _nodes.Add(new ConversationNode
+                    {
+                        Key = $"te-{e.Seq}",
+                        Kind = "turn-ok",
+                        Turn = turn,
+                        Usage = usage,
+                        DurationMs = duration,
+                        TokensPerSecond = turnTokensPerSecond,
+                    });
                 }
                 else
                 {

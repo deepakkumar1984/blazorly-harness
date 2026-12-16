@@ -5,8 +5,8 @@ using System.Text;
 using System.Text.Json;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Tools;
-using Blazorly.Harness.Web;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness;
+using Blazorly.Harness.Services;
 using Blazorly.Harness.Core.Harnessing;
 using Blazorly.Harness.Core.SystemPrompt;
 

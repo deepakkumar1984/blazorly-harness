@@ -1,8 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using Blazorly.Harness.Web;
-using Blazorly.Harness.Web.Relay;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness;
+using Blazorly.Harness.Relay;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

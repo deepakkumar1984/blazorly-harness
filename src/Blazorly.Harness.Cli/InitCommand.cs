@@ -1,5 +1,5 @@
 using Blazorly.Harness.Core.Instructions;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

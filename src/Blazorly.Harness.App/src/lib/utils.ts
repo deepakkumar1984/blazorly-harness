@@ -31,6 +31,12 @@ export function formatTokens(n: number): string {
   return n.toLocaleString();
 }
 
+export function formatTokenSpeed(tps: number | null | undefined): string {
+  if (tps == null || !Number.isFinite(tps) || tps <= 0) return '—';
+  if (tps >= 1000) return `${(tps / 1000).toFixed(1)}K`;
+  return tps.toFixed(1);
+}
+
 /** Parses a token count typed as `500000`, `500,000`, `500k`, `1.5M`; null when not a number. */
 export function parseTokenCount(raw: string): number | null {
   const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/.exec(raw.replace(/[,_\s]/g, ''));

@@ -22,6 +22,7 @@ import {
   Shield,
   Sparkles,
   Terminal as TerminalIcon,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
@@ -52,7 +53,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { cn, formatDurationMs, formatTokens } from '@/lib/utils';
+import { cn, formatDurationMs, formatTokens, formatTokenSpeed } from '@/lib/utils';
 import { useWorkspaceStore, type SessionViewMode } from '@/stores/workspace';
 
 interface SessionHeaderProps {
@@ -90,6 +91,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
   const [modelSearch, setModelSearch] = useState('');
   const [permOpen, setPermOpen] = useState(false);
   const [ctxOpen, setCtxOpen] = useState(false);
+  const [speedOpen, setSpeedOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [startingCmdId, setStartingCmdId] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -305,6 +307,15 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
       : ctxPercent >= 65
         ? { start: '#f59e0b', end: '#d97706' }
         : { start: 'var(--primary-ring-start)', end: 'var(--primary-ring-end)' };
+
+  const speed = snapshot.speed ?? null;
+  const currentSpeed = speed?.currentTokensPerSecond ?? null;
+  const averageSpeed = speed?.averageTokensPerSecond ?? null;
+  const speedStreaming = Boolean(speed?.isStreaming);
+  const hasSpeed = currentSpeed != null || averageSpeed != null;
+  const speedTitle = hasSpeed
+    ? `Current: ${formatTokenSpeed(currentSpeed)} tok/s · Session avg: ${formatTokenSpeed(averageSpeed)} tok/s`
+    : 'Token generation speed (current · session average)';
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
@@ -618,6 +629,106 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
           </Popover>
         )}
 
+        {/* Token speed popover (current live/latest speed + session average) */}
+        <Popover open={speedOpen} onOpenChange={setSpeedOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              size="xs"
+              variant="outline"
+              className="hidden gap-1.5 font-normal tabular-nums sm:inline-flex"
+              title={speedTitle}
+              aria-label={speedTitle}
+            >
+              <Zap
+                className={cn(
+                  'h-3.5 w-3.5 shrink-0',
+                  speedStreaming ? 'animate-pulse text-primary-text' : 'text-neutral-400',
+                )}
+              />
+              {hasSpeed ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[0.6875rem]">
+                  <span className="font-medium text-neutral-900">{formatTokenSpeed(currentSpeed)}</span>
+                  <span className="text-neutral-400">t/s</span>
+                  <span className="hidden text-neutral-400 lg:inline">
+                    · avg <span className="font-medium text-neutral-700">{formatTokenSpeed(averageSpeed)}</span>
+                  </span>
+                </span>
+              ) : (
+                <span className="font-mono text-[0.6875rem] text-neutral-400">
+                  {speedStreaming ? '… t/s' : '— t/s'}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-72 space-y-3 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-foreground">Token speed</span>
+              {speedStreaming ? (
+                <Badge variant="default" className="gap-1 text-[0.625rem]">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                  Live
+                </Badge>
+              ) : (speed?.measuredSteps ?? 0) > 0 ? (
+                <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
+                  {speed!.measuredSteps} {speed!.measuredSteps === 1 ? 'step' : 'steps'}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="text-[0.6875rem] text-muted-foreground">
+                  {speedStreaming ? 'Current (live)' : 'Current (latest)'}
+                </div>
+                <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
+                  <span className="text-base font-semibold text-foreground">{formatTokenSpeed(currentSpeed)}</span>
+                  <span className="text-[0.6875rem] text-muted-foreground">tok/s</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="text-[0.6875rem] text-muted-foreground">Session avg</div>
+                <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
+                  <span className="text-base font-semibold text-foreground">{formatTokenSpeed(averageSpeed)}</span>
+                  <span className="text-[0.6875rem] text-muted-foreground">tok/s</span>
+                </div>
+              </div>
+            </div>
+
+            {hasSpeed ? (
+              <div className="space-y-1.5 border-t border-neutral-100 pt-2 text-[0.6875rem] tabular-nums text-neutral-500">
+                {speed?.lastStepOutputTokens != null && speed?.lastStepDurationMs != null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Last step</span>
+                    <span className="font-mono text-neutral-700">
+                      {formatTokens(speed.lastStepOutputTokens)} tok · {formatDurationMs(speed.lastStepDurationMs)}
+                    </span>
+                  </div>
+                )}
+                {speed?.lastStepTimeToFirstTokenMs != null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>First token (TTFT)</span>
+                    <span className="font-mono text-neutral-700">
+                      {formatDurationMs(speed.lastStepTimeToFirstTokenMs)}
+                    </span>
+                  </div>
+                )}
+                {(speed?.measuredSteps ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Session output</span>
+                    <span className="font-mono text-neutral-700">
+                      {formatTokens(speed!.totalOutputTokens)} tok · {formatDurationMs(speed!.totalGenerationMs)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="border-t border-neutral-100 pt-2 text-[0.6875rem] text-muted-foreground">
+                Live and session-average output speed will appear as the model generates tokens.
+              </p>
+            )}
+          </PopoverContent>
+        </Popover>
+
         {/* Run project command popover */}
         {hasWorkspace && (
           <Popover open={runOpen} onOpenChange={setRunOpen}>
@@ -802,6 +913,12 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
             </dd>
             <dt className="text-muted-foreground">Active time</dt>
             <dd className="text-right font-mono">{formatDurationMs(snapshot.stats.conversationMs)}</dd>
+            <dt className="text-muted-foreground">Token speed (cur / avg)</dt>
+            <dd className="text-right font-mono">
+              {hasSpeed
+                ? `${formatTokenSpeed(currentSpeed)} / ${formatTokenSpeed(averageSpeed)} tok/s`
+                : '—'}
+            </dd>
             <dt className="text-muted-foreground">Logged events</dt>
             <dd className="text-right font-mono">{snapshot.stats.events.toLocaleString()}</dd>
             <dt className="text-muted-foreground">Compactions / Retries</dt>

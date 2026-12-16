@@ -1,11 +1,11 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 
-namespace Blazorly.Harness.Web;
+namespace Blazorly.Harness;
 
 /// <summary>
 /// Token gate for the console: genuine direct loopback requests bypass the gate so a

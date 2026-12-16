@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed class ManagedServiceConfig
 {

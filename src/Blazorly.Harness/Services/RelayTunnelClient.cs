@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
-using Blazorly.Harness.Web.Relay;
+using Blazorly.Harness.Relay;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>
 /// Outbound multiplexed WebSocket tunnel connecting this Blazorly host to a

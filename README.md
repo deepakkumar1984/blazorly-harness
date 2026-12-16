@@ -172,7 +172,7 @@ cd blazorly-harness
 dotnet build Blazorly.Harness.slnx
 dotnet test
 
-dotnet run --project src/Blazorly.Harness.Web          # UI at http://localhost:5080
+dotnet run --project src/Blazorly.Harness              # API + UI at http://localhost:5080
 dotnet run --project src/Blazorly.Harness.Cli -- run "hello"
 ```
 

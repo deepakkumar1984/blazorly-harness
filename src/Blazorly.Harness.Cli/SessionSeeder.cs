@@ -3,7 +3,7 @@ using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Kernel;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Persistence;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

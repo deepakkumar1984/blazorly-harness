@@ -1,16 +1,8 @@
-using System.Net;
 using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web.Services;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.JSInterop;
-using SettingsPage = Blazorly.Harness.Web.Components.Pages.Settings;
-using HomePage = Blazorly.Harness.Web.Components.Pages.Home;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 
@@ -18,23 +10,13 @@ namespace Blazorly.Harness.Tests;
 public sealed class StartupIntegrityTests : BootstrapperTestBase
 {
     [Fact]
-    public async Task FreshHome_HasNoProvidersModelsWorkspacesOrSessions_AndRendersSetup()
+    public async Task FreshHome_HasNoProvidersModelsWorkspacesOrSessions()
     {
         await using var boot = new HarnessBootstrapper();
         await boot.StartAsync(default);
         await AssertUnconfigured(boot);
         Assert.False(File.Exists(boot.SettingsFilePath));
-
-        var settings = await Render<SettingsPage>(boot);
-        Assert.Contains("no providers configured yet", settings);
-        Assert.Contains(boot.SettingsFilePath, WebUtility.HtmlDecode(settings));
-        Assert.DoesNotContain("DeepSeek", settings, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("key missing", settings, StringComparison.OrdinalIgnoreCase);
-
-        var home = await Render<HomePage>(boot);
-        Assert.Contains("Set up your provider", home);
-        Assert.DoesNotContain("Your existing chats", home);
-        await AssertUnconfigured(boot); // rendering must not populate the store
+        Assert.Null(boot.SettingsLoadError);
     }
 
     [Fact]
@@ -105,7 +87,6 @@ public sealed class StartupIntegrityTests : BootstrapperTestBase
         await using var restarted = new HarnessBootstrapper();
         await restarted.StartAsync(default);
         await AssertUnconfigured(restarted);
-        Assert.Contains("no providers configured yet", await Render<SettingsPage>(restarted));
     }
 
     [Fact]
@@ -147,9 +128,6 @@ public sealed class StartupIntegrityTests : BootstrapperTestBase
         await AssertUnconfigured(boot);
         Assert.Throws<InvalidOperationException>(boot.SaveSettings);
         Assert.Equal(contents, File.ReadAllText(path));
-        var html = await Render<SettingsPage>(boot);
-        Assert.Contains("Settings could not be loaded", html);
-        Assert.Contains("role=\"alert\"", html);
     }
 
     [Fact]
@@ -214,35 +192,5 @@ public sealed class StartupIntegrityTests : BootstrapperTestBase
         Assert.Empty(boot.Workspaces.List());
         Assert.Empty(boot.Sessions.LiveSessions());
         Assert.Empty(await boot.Sessions.ListPersistedAsync());
-    }
-
-    private static async Task<string> Render<T>(HarnessBootstrapper boot) where T : IComponent
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(new SessionFacade(boot, new UiEventBroker()));
-        services.AddSingleton<NavigationManager>(new TestNavigation());
-        services.AddSingleton<IJSRuntime, NoJavaScript>();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        return await renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            var component = await renderer.RenderComponentAsync<T>();
-            return component.ToHtmlString();
-        });
-    }
-
-    private sealed class TestNavigation : NavigationManager
-    {
-        public TestNavigation() => Initialize("http://localhost/", "http://localhost/settings");
-        protected override void NavigateToCore(string uri, bool forceLoad)
-            => throw new InvalidOperationException($"Unexpected navigation to {uri}");
-    }
-
-    private sealed class NoJavaScript : IJSRuntime
-    {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args)
-            => InvokeAsync<TValue>(identifier, args);
     }
 }

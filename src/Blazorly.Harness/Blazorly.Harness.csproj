@@ -6,10 +6,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Markdig" Version="1.6.0" />
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="Blazorly.Harness.Tests" />
   </ItemGroup>
 
@@ -17,7 +13,6 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <ReactAppDir>$(MSBuildProjectDirectory)\..\Blazorly.Harness.App</ReactAppDir>
     <ReactAppDistDir>$(ReactAppDir)\dist</ReactAppDistDir>
   </PropertyGroup>

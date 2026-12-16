@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed record Workspace(string Id, string Name, string Root, int Order)
 {

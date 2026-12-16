@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Blazorly.Harness.Core.Jobs;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed record RunSnapshot(
     string Id, string Label, string CommandLine, string WorkingDirectory, bool Running,

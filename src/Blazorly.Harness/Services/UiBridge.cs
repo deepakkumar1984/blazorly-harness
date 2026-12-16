@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Blazorly.Harness.Core;
 using Blazorly.Harness.Core.Sessions;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>
 /// Fans durable session events out to UI subscribers (Blazor circuits and WebSocket

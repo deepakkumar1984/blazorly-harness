@@ -8,7 +8,7 @@
     <Project Path="src/Blazorly.Harness.Persistence/Blazorly.Harness.Persistence.csproj" />
     <Project Path="src/Blazorly.Harness.Sdk/Blazorly.Harness.Sdk.csproj" />
     <Project Path="src/Blazorly.Harness.Tools/Blazorly.Harness.Tools.csproj" />
-    <Project Path="src/Blazorly.Harness.Web/Blazorly.Harness.Web.csproj" />
+    <Project Path="src/Blazorly.Harness/Blazorly.Harness.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Blazorly.Harness.Tests/Blazorly.Harness.Tests.csproj" />

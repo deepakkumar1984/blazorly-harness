@@ -8,7 +8,7 @@ using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.TokenMeter;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

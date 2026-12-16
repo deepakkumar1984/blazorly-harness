@@ -126,10 +126,10 @@ public class ReasoningEffortTests
     [Fact]
     public void Catalog_OffersEffortsForReasoningModels()
     {
-        var pro = Web.Services.ProviderCatalog.For("deepseek", "https://api.deepseek.com").Single(m => m.Id == "deepseek-v4-pro");
+        var pro = Services.ProviderCatalog.For("deepseek", "https://api.deepseek.com").Single(m => m.Id == "deepseek-v4-pro");
         Assert.Equal(new[] { "off", "low", "high", "max" }, pro.ReasoningEfforts);
         Assert.Equal("high", pro.DefaultEffort);
-        var plain = Web.Services.ProviderCatalog.For("openai", "").Single(m => m.Id == "gpt-4.1");
+        var plain = Services.ProviderCatalog.For("openai", "").Single(m => m.Id == "gpt-4.1");
         Assert.True(plain.ReasoningEfforts is null || plain.ReasoningEfforts.Length == 0);
     }
 

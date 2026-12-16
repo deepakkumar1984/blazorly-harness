@@ -5,12 +5,11 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Blazorly.Harness.Core.Sessions;
-using Blazorly.Harness.Web.Api;
-using Blazorly.Harness.Web.Components;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Api;
+using Blazorly.Harness.Services;
 using Microsoft.Extensions.FileProviders;
 
-namespace Blazorly.Harness.Web;
+namespace Blazorly.Harness;
 
 /// <summary>The UI host, callable from the product launcher (`blazorly serve`) and the
 /// standalone web project alike. Binds http://localhost:5080 unless ASPNETCORE_URLS
@@ -92,7 +91,7 @@ public static class UiHost
         // The packaged product talks to humans on stdout, not through ASP.NET's info
         // chatter (DataProtection keys, hosting lifetime). Dev runs keep full logs.
         // Hosting errors are handled locally (see the bind-failure catch in RunAsync).
-        if (Assembly.GetEntryAssembly()?.GetName().Name != "Blazorly.Harness.Web")
+        if (Assembly.GetEntryAssembly()?.GetName().Name != "Blazorly.Harness")
         {
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
             builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.Critical);
@@ -100,14 +99,11 @@ public static class UiHost
 
         builder.Services.Configure<HostOptions>(options =>
         {
-            // Keep Ctrl+C / SIGTERM shutdown snappy even if a browser tab, Blazor circuit,
+            // Keep Ctrl+C / SIGTERM shutdown snappy even if a browser tab, WebSocket,
             // or slow HTTP request is still connected (the default is 30 seconds).
             options.ShutdownTimeout = TimeSpan.FromSeconds(5);
         });
 
-        builder.Services.AddRazorComponents()
-            .AddInteractiveServerComponents()
-            .AddHubOptions(options => options.MaximumReceiveMessageSize = WorkspaceFiles.MaxBytes * 6 + 16 * 1024);
         builder.Services.AddHttpClient();
 
         builder.Services.AddSingleton(gate);
@@ -145,13 +141,11 @@ public static class UiHost
             return new ConversationAssembler(harness.Tools, harness.Meter);
         });
         builder.Services.AddSingleton<SessionSnapshotCache>();
-        builder.Services.AddSingleton<MarkdownService>();
         builder.Services.AddSingleton<RunSupervisor>();
         builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<AppRestartService>();
         builder.Services.AddSingleton<WorkspaceDeletionService>();
         builder.Services.AddSingleton<UiHostRuntimeInfo>();
-        builder.Services.AddScoped<WorkspaceUiState>();
 
         var app = builder.Build();
 
@@ -174,14 +168,11 @@ public static class UiHost
             runSupervisor.StopAll();
         });
 
-        // Decide UI mode: React SPA (`Blazorly.Harness.App/dist` staged under `wwwroot/app`) is
-        // the default primary UI. `--legacy-ui` or `BLAZORLY_UI=blazor` opts back into Blazor
-        // Interactive Server (and bare test/dev hosts without a built SPA fall back gracefully).
-        var forceLegacy = uiArgs.LegacyUi
-            || string.Equals(Environment.GetEnvironmentVariable("BLAZORLY_UI"), "blazor", StringComparison.OrdinalIgnoreCase);
-        var reactAppRoot = forceLegacy ? null : ResolveReactAppRoot(app.Environment.WebRootPath, app.Environment.ContentRootPath);
+        // Resolve built React SPA (`Blazorly.Harness.App/dist` staged under `wwwroot/app`).
+        // Bare API-only test hosts without a built SPA still serve `/api/*` normally.
+        var reactAppRoot = ResolveReactAppRoot(app.Environment.WebRootPath, app.Environment.ContentRootPath);
         var servingReact = reactAppRoot is not null;
-        runtimeInfo.Configure(servingReact ? "react" : "blazor", reactAppRoot, uiArgs.ListenUrl, uiArgs.IsLoopbackOnly, uiArgs.Port);
+        runtimeInfo.Configure(servingReact ? "react" : "api-only", reactAppRoot, uiArgs.ListenUrl, uiArgs.IsLoopbackOnly, uiArgs.Port);
 
         app.Lifetime.ApplicationStarted.Register(() =>
         {
@@ -193,16 +184,7 @@ public static class UiHost
             relayTunnel.Start(boundPort, app.Lifetime.ApplicationStopping);
         });
 
-        if (!app.Environment.IsDevelopment() && !servingReact)
-        {
-            app.UseExceptionHandler("/Error", createScopeForErrors: true);
-        }
-        if (!servingReact)
-        {
-            app.UseStatusCodePagesWithReExecute("/not-found");
-        }
         app.UseWebSockets();
-        app.UseAntiforgery();
 
         // Cross-origin Bearer API support for Desktop, Mobile (Expo), and multi-host Web clients.
         // Credentials (cookies) are intentionally NOT allowed cross-origin so ambient browser
@@ -275,7 +257,7 @@ public static class UiHost
 
         // Static assets: React SPA serves its own hashed bundle from `reactAppRoot` (with long
         // immutable cache headers for content-hashed `/assets/*` and `/fonts/*` and `no-cache`
-        // for everything else). Legacy Blazor keeps its existing wwwroot / MapStaticAssets flow.
+        // for everything else).
         if (servingReact)
         {
             app.UseStaticFiles(new StaticFileOptions
@@ -291,24 +273,6 @@ public static class UiHost
                         : "no-cache";
                 },
             });
-        }
-        else if (Assembly.GetEntryAssembly()?.GetName().Name == "Blazorly.Harness.Web")
-        {
-            app.MapStaticAssets();
-        }
-        else
-        {
-            var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-            if (Directory.Exists(wwwroot))
-            {
-                app.UseStaticFiles(new StaticFileOptions
-                {
-                    FileProvider = new PhysicalFileProvider(wwwroot),
-                    // No fingerprint on this path: let the browser cache revalidate so
-                    // upgraded binaries ship their new app.js instead of a stale copy.
-                    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
-                });
-            }
         }
 
         // ---- Modular REST API surface ----
@@ -430,7 +394,7 @@ public static class UiHost
             return Results.Empty;
         });
 
-        // Unknown /api/* routes return JSON 404 instead of falling through to SPA or Blazor HTML.
+        // Unknown /api/* routes return JSON 404 instead of falling through to SPA HTML.
         app.Map("/api/{**unmatched}", () => Results.NotFound(new { error = "unknown API endpoint" }))
             .WithOrder(int.MaxValue);
 
@@ -455,8 +419,19 @@ public static class UiHost
         }
         else
         {
-            app.MapRazorComponents<App>()
-                .AddInteractiveServerRenderMode();
+            app.MapFallback("{*path:nonfile}", async (HttpContext http) =>
+            {
+                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                http.Response.ContentType = "text/html; charset=utf-8";
+                await http.Response.WriteAsync(
+                    "<!doctype html><meta charset=utf-8><title>Blazorly Harness</title>"
+                    + "<body style=\"font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1.5rem\">"
+                    + "<h1>UI bundle not found</h1>"
+                    + "<p>The API server is running, but the frontend app bundle (<code>Blazorly.Harness.App/dist</code>) has not been built.</p>"
+                    + "<pre style=\"background:#f4f4f5;padding:1rem;border-radius:8px\">cd src/Blazorly.Harness.App &amp;&amp; npm install &amp;&amp; npm run build</pre>"
+                    + "</body>",
+                    http.RequestAborted);
+            });
         }
 
         return app;
@@ -526,7 +501,7 @@ public static class UiHost
 
 public sealed class UiHostRuntimeInfo
 {
-    public string UiMode { get; private set; } = "blazor";
+    public string UiMode { get; private set; } = "react";
     public string? ReactAppRoot { get; private set; }
     public string ListenUrl { get; private set; } = "http://localhost:5080";
     public bool IsLoopbackOnly { get; private set; } = true;

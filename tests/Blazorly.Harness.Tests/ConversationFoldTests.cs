@@ -1,7 +1,7 @@
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Xunit;
 
 namespace Blazorly.Harness.Tests;
@@ -449,5 +449,98 @@ public class ConversationFoldTests
 
         var thinkingOnly = Assert.Single(assistantNodes[1].Blocks!);
         Assert.Equal("Inspecting files", Assert.IsType<ReasoningBlock>(thinkingOnly).Text);
+    }
+
+    [Fact]
+    public void TokenSpeed_ComputesDecodeSpeed_WeightedSessionAverage_AndResetsOnRetry()
+    {
+        var (harness, session) = Create();
+        var t = 1_700_000_000_000L;
+        Session.AppendOptions At(long time, bool surface = false)
+            => new(SurfaceOp: surface ? new SurfaceOp.Append() : null, Time: time);
+
+        // Turn 1, Step 1: 2s TTFT, then 100 tokens streamed over 2.0s decode window => 50.0 tok/s
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1), At(t));
+        session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1), At(t));
+        session.Append(SessionEventTypes.AssistantChunk, new SessionPayloads.AssistantChunk(1, 1, new TextDeltaChunk(0, "hello ")), At(t + 2_000));
+        session.Append(SessionEventTypes.AssistantChunk, new SessionPayloads.AssistantChunk(1, 1, new TextDeltaChunk(0, "world")), At(t + 4_000));
+        session.Append(SessionEventTypes.AssistantMessage,
+            new SessionPayloads.AssistantMessage(1, 1, Message.CreateAssistant("openai", "gpt-5", [new TextBlock("hello world")]),
+                new TokenUsage(InputTokens: 500, OutputTokens: 100)),
+            At(t + 4_010, surface: true));
+        session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1), At(t + 4_020));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()), At(t + 4_030));
+
+        // Turn 2, Step 1: failed attempt + retry reset, then 600 tokens streamed over 4.0s => 150.0 tok/s
+        // Weighted session avg = (100 + 600) / (2.0 + 4.0) = 700 / 6.0 = 116.7 tok/s
+        var t2 = t + 10_000;
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(2), At(t2));
+        session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(2, 1), At(t2));
+        session.Append(SessionEventTypes.AssistantChunk, new SessionPayloads.AssistantChunk(2, 1, new TextDeltaChunk(0, "bad attempt")), At(t2 + 500));
+        session.Append(SessionEventTypes.LlmRetryStarted, new { retryId = "r1", turn = 2, step = 1, attempt = 1 }, At(t2 + 5_000));
+        session.Append(SessionEventTypes.AssistantChunk, new SessionPayloads.AssistantChunk(2, 1, new TextDeltaChunk(0, "part1")), At(t2 + 6_000));
+        session.Append(SessionEventTypes.AssistantChunk, new SessionPayloads.AssistantChunk(2, 1, new TextDeltaChunk(0, "part2")), At(t2 + 10_000));
+        session.Append(SessionEventTypes.AssistantMessage,
+            new SessionPayloads.AssistantMessage(2, 1, Message.CreateAssistant("openai", "gpt-5", [new TextBlock("part1part2")]),
+                new TokenUsage(InputTokens: 600, OutputTokens: 600)),
+            At(t2 + 10_010, surface: true));
+        session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(2, 1), At(t2 + 10_020));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(2, new TurnEndReason.Completed()), At(t2 + 10_030));
+
+        var snapshot = new ConversationAssembler(harness.Tools).Fold(session, agent: null);
+        Assert.NotNull(snapshot.Speed);
+        Assert.False(snapshot.Speed!.IsStreaming);
+        Assert.Equal(150.0, snapshot.Speed.CurrentTokensPerSecond);
+        Assert.Equal(116.7, snapshot.Speed.AverageTokensPerSecond);
+        Assert.Equal(600, snapshot.Speed.LastStepOutputTokens);
+        Assert.Equal(4_000, snapshot.Speed.LastStepDurationMs);
+        Assert.Equal(1_000, snapshot.Speed.LastStepTimeToFirstTokenMs);
+        Assert.Equal(700, snapshot.Speed.TotalOutputTokens);
+        Assert.Equal(6_000, snapshot.Speed.TotalGenerationMs);
+        Assert.Equal(2, snapshot.Speed.MeasuredSteps);
+
+        var turnOks = snapshot.Nodes.Where(n => n.Kind == "turn-ok").ToList();
+        Assert.Equal(2, turnOks.Count);
+        Assert.Equal(50.0, turnOks[0].TokensPerSecond);
+        Assert.Equal(150.0, turnOks[1].TokensPerSecond);
+    }
+
+    [Fact]
+    public async Task TokenSpeed_ComputesLiveRollingSpeed_WhileStreaming()
+    {
+        await using var harness = TestHarness.Create(_ => new StreamChunk[]
+        {
+            new BlockStartChunk(0, "text"),
+            new TextDeltaChunk(0, new string('a', 80)),
+            new TextDeltaChunk(0, new string('b', 80)),
+            new TextDeltaChunk(0, new string('c', 80)),
+            new UsageChunk(new TokenUsage(InputTokens: 100, OutputTokens: 60)),
+            new FinishChunk(FinishReason.Stop),
+        });
+        harness.ScriptedLlm.ChunkDelayMs = 200;
+        var agent = harness.CreateAgent();
+        agent.Followup(Message.CreateUserText("stream please"));
+
+        await WaitForAsync(() => agent.Session.Events.Count(e =>
+            e.Type == SessionEventTypes.AssistantChunk
+            && SessionJson.FromElement<SessionPayloads.AssistantChunk>(e.Data).Chunk is TextDeltaChunk) >= 3);
+
+        var folder = new ConversationAssembler(harness.Tools).CreateFolder(agent.Session);
+        var mid = folder.Update(agent);
+        Assert.NotNull(mid.Speed);
+        Assert.True(mid.Speed!.IsStreaming);
+        Assert.NotNull(mid.Speed.CurrentTokensPerSecond);
+        Assert.True(mid.Speed.CurrentTokensPerSecond > 0);
+        Assert.NotNull(mid.Speed.AverageTokensPerSecond);
+        Assert.True(mid.Speed.AverageTokensPerSecond > 0);
+
+        await agent.WhenIdleAsync();
+        var done = folder.Update(agent);
+        Assert.NotNull(done.Speed);
+        Assert.False(done.Speed!.IsStreaming);
+        Assert.Equal(1, done.Speed.MeasuredSteps);
+        Assert.Equal(60, done.Speed.TotalOutputTokens);
+        Assert.NotNull(done.Speed.CurrentTokensPerSecond);
+        Assert.Equal(done.Speed.CurrentTokensPerSecond, done.Speed.AverageTokensPerSecond);
     }
 }

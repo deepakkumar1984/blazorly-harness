@@ -15,7 +15,7 @@ using Blazorly.Harness.Tools;
 using Microsoft.Extensions.Options;
 using Blazorly.Harness.Core.Harnessing;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>User-editable runtime settings persisted under the harness home.</summary>
 public sealed class HarnessSettings

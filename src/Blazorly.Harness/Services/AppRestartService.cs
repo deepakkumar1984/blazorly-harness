@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>
 /// Restarts the harness process in place after a self-update. The running process
@@ -140,7 +140,7 @@ public sealed class AppRestartService(IHostApplicationLifetime lifetime, ILogger
         // Where the CLI's own command starts (after a dotnet host's managed entry).
         var commandIndex = apphost || argv.Count == 0 ? 0 : 1;
 
-        if (string.Equals(entryAssemblyName, "Blazorly.Harness.Web", StringComparison.Ordinal))
+        if (string.Equals(entryAssemblyName, "Blazorly.Harness", StringComparison.Ordinal))
         {
             if (!arguments.Contains("--no-open", StringComparer.Ordinal)) arguments.Add("--no-open");
         }

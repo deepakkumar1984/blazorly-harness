@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>Update state for the Settings UI and the sidebar badge. Check hits the
 /// GitHub Releases API; install reuses the same flow as `blazorly update` by

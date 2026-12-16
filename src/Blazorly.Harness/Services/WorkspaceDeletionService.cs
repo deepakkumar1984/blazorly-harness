@@ -3,7 +3,7 @@ using Blazorly.Harness.Core.Jobs;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Tools;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 public sealed record WorkspaceDeletionPreview(Workspace Workspace, IReadOnlyList<SessionHeader> Sessions);
 

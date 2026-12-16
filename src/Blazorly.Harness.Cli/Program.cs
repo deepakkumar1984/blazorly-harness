@@ -1,5 +1,5 @@
 using Blazorly.Harness.Cli;
-using Blazorly.Harness.Web;
+using Blazorly.Harness;
 
 // blazorly — the product launcher (dsh apps/cli parity).
 //   blazorly                   the UI (same as `serve`)
@@ -39,7 +39,7 @@ static async Task<int> ServeAsync(string[] rest) => await UiHost.RunAsync(rest);
 
 static int Version()
 {
-    Console.WriteLine(Blazorly.Harness.Web.UiVersion.Text);
+    Console.WriteLine(Blazorly.Harness.UiVersion.Text);
     return 0;
 }
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Blazorly.Harness.Core.Harnessing;
 
 namespace Blazorly.Harness.Cli;

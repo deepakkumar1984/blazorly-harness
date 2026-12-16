@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.SystemPrompt;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 
@@ -152,15 +152,5 @@ public class AnswerStyleTests
         Assert.DoesNotContain(
             harness.Prompt.Assemble(agent, agent.Session.Header.Cwd).Sections,
             s => s.Name == "harness:answer-style");
-    }
-
-    [Fact]
-    public void Markdown_MermaidFenceKeepsItsClassForTheChatRenderer()
-    {
-        // app.js (blazorly.renderMermaid) finds diagrams by this exact markup, which the
-        // Markdig diagrams extension emits for mermaid fences; if Markdig ever stops
-        // emitting it, diagrams would silently go back to raw text.
-        var html = new MarkdownService().ToHtml("```mermaid\nflowchart TD\n  A --> B\n```");
-        Assert.Contains("<pre class=\"mermaid\">", html);
     }
 }

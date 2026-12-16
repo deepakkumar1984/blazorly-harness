@@ -2,7 +2,7 @@ using System.Text;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Llm.Adapters;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Session = Blazorly.Harness.Core.Sessions.Session;
 
 namespace Blazorly.Harness.Tests;

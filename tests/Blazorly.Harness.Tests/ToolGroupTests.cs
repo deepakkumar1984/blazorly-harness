@@ -1,5 +1,5 @@
 using Blazorly.Harness.Core.Tools;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 
@@ -93,6 +93,46 @@ public sealed class ToolGroupTests : BootstrapperTestBase
             Assert.Contains(picker, o => o.Name == "subagent" && o.Group.Id == "helpers");
             Assert.Contains(picker, o => o.Name == "read" && o.Group.Id == "files");
             Assert.Contains(picker, o => o.Name == "ask_user_question" && o.Group.Id == "questions");
+        }
+        finally
+        {
+            await boot.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task FeatureToolModules_MatchToolGroups_AndNormalizePendingTools()
+    {
+        var keys = SessionFacade.FeatureToolModules.Select(m => m.FeatureKey).ToList();
+        Assert.Equal(keys.Count, keys.Distinct(StringComparer.Ordinal).Count());
+        foreach (var module in SessionFacade.FeatureToolModules)
+        {
+            foreach (var tool in module.Tools)
+            {
+                Assert.Equal(module.Group.Id, ToolGroups.Of(tool.Name).Id);
+            }
+        }
+
+        var boot = new HarnessBootstrapper();
+        await boot.StartAsync(CancellationToken.None);
+        try
+        {
+            var facade = new SessionFacade(boot, new UiEventBroker());
+            var available = facade.AvailableTools().Select(t => t.Name).ToList();
+            Assert.Contains("edit", available);
+            Assert.DoesNotContain("terminal", available);
+
+            // Disabling a loaded tool ("edit") while enabling a pending module tool ("terminal")
+            // keeps the same item count as AvailableTools(), so normalization must NOT collapse to null.
+            var selection = available.Where(n => n != "edit").Append("terminal").ToList();
+            Assert.Equal(available.Count, selection.Count);
+            var normalized = facade.NormalizeToolSelection(selection);
+            Assert.NotNull(normalized);
+            Assert.DoesNotContain("edit", normalized!);
+            Assert.Contains("terminal", normalized!);
+
+            // Selecting exactly every loaded tool collapses back to null ("all tools").
+            Assert.Null(facade.NormalizeToolSelection(available));
         }
         finally
         {

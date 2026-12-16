@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Kernel;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>
 /// Live application point for per-workspace agent configuration (custom system instructions

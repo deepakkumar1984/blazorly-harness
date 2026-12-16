@@ -1,6 +1,6 @@
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
-namespace Blazorly.Harness.Web.Api;
+namespace Blazorly.Harness.Api;
 
 internal static class RunAndTerminalEndpoints
 {

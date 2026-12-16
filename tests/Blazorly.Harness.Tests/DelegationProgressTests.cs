@@ -4,13 +4,7 @@ using Blazorly.Harness.Core.Subagents;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Tools;
-using Blazorly.Harness.Web.Services;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.JSInterop;
-using SessionPage = Blazorly.Harness.Web.Components.Pages.Session;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Tests;
 
@@ -464,72 +458,31 @@ public class DelegationProgressTests
             session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-3", null, "finished", "gamma done"), new Session.AppendOptions(Time: t4 + 1000));
             session.Append(SessionEventTypes.SubagentStatus, new SessionPayloads.SubagentStatusPayload("child-1", null, "finished", "alpha done"), new Session.AppendOptions(Time: t4 + 2000));
 
-            var html = await RenderSessionAsync(boot, broker, facade, session.Id);
-            Assert.Contains("aria-label=\"Delegated agents\"", html);
-            Assert.Contains("aria-label=\"Clear all agents\"", html);
-            Assert.Contains("aria-label=\"Clear completed agents\"", html);
-            Assert.Contains("In progress", html);
-            Assert.Contains("Completed", html);
-            Assert.Contains($"Started {DelegationView.FormatStartedAt(t1)}", html);
-            Assert.Contains($"Started {DelegationView.FormatStartedAt(t2)}", html);
+            var assembler = new ConversationAssembler(boot.Tools, boot.Meter);
+            var initial = assembler.Fold(session, agent: null).Delegations;
+            var inProgress = initial.Where(d => d.IsInProgress).ToList();
+            var completed = initial.Where(d => !d.IsInProgress).ToList();
+            Assert.Equal(["child-2", "child-4"], inProgress.Select(d => d.ChildSessionId));
+            Assert.Equal(["beta worker", "delta worker"], inProgress.Select(d => d.Description));
+            Assert.Equal(["child-1", "child-3"], completed.Select(d => d.ChildSessionId));
+            Assert.Equal(["alpha worker", "gamma worker"], completed.Select(d => d.Description));
+            Assert.Equal(t1, completed[0].StartedAt);
+            Assert.Equal(t2, inProgress[0].StartedAt);
 
-            // In progress appears before Completed; items within each group stay in ascending start order.
-            var inProgressPos = html.IndexOf("aria-label=\"In progress agents\"", StringComparison.Ordinal);
-            var completedPos = html.IndexOf("aria-label=\"Completed agents\"", StringComparison.Ordinal);
-            Assert.True(inProgressPos >= 0 && completedPos > inProgressPos);
-            Assert.True(html.IndexOf("beta worker", inProgressPos, StringComparison.Ordinal) < html.IndexOf("delta worker", inProgressPos, StringComparison.Ordinal));
-            Assert.True(html.IndexOf("alpha worker", completedPos, StringComparison.Ordinal) < html.IndexOf("gamma worker", completedPos, StringComparison.Ordinal));
-
-            // Clear completed removes only completed rows; Clear all removes everything and hides the panel.
+            // Clear completed removes only completed rows; Clear all removes everything.
             Assert.Equal(2, facade.ClearSettledDelegations(session.Id));
-            var afterSettled = await RenderSessionAsync(boot, broker, facade, session.Id);
-            Assert.Contains("aria-label=\"In progress agents\"", afterSettled);
-            Assert.DoesNotContain("aria-label=\"Completed agents\"", afterSettled);
+            var afterSettled = assembler.Fold(session, agent: null).Delegations;
+            Assert.Equal(["child-2", "child-4"], afterSettled.Select(d => d.ChildSessionId));
+            Assert.All(afterSettled, d => Assert.True(d.IsInProgress));
 
             Assert.Equal(2, facade.ClearAllDelegations(session.Id));
-            var afterAll = await RenderSessionAsync(boot, broker, facade, session.Id);
-            Assert.DoesNotContain("aria-label=\"Delegated agents\"", afterAll);
+            var afterAll = assembler.Fold(session, agent: null).Delegations;
+            Assert.Empty(afterAll);
         }
         finally
         {
             try { Directory.Delete(home, recursive: true); } catch (IOException) { }
         }
-    }
-
-    private static async Task<string> RenderSessionAsync(HarnessBootstrapper boot, UiEventBroker broker, SessionFacade facade, string sessionId)
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(facade);
-        services.AddSingleton(broker);
-        services.AddSingleton(new UiInteractions(broker));
-        services.AddSingleton(new ConversationAssembler(boot.Tools, boot.Meter));
-        services.AddSingleton(new RunSupervisor());
-        services.AddSingleton(new WorkspaceUiState());
-        services.AddSingleton(new MarkdownService());
-        services.AddSingleton<NavigationManager>(new StubNavigationManager());
-        services.AddSingleton<IJSRuntime, StubJsRuntime>();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        return await renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            var parameters = ParameterView.FromDictionary(new Dictionary<string, object?> { ["SessionId"] = sessionId });
-            var component = await renderer.RenderComponentAsync<SessionPage>(parameters);
-            return component.ToHtmlString();
-        });
-    }
-
-    private sealed class StubNavigationManager : NavigationManager
-    {
-        public StubNavigationManager() => Initialize("http://localhost/", "http://localhost/");
-        protected override void NavigateToCore(string uri, bool forceLoad) { }
-    }
-
-    private sealed class StubJsRuntime : IJSRuntime
-    {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args)
-            => ValueTask.FromResult(default(TValue)!);
     }
 
     [Fact]

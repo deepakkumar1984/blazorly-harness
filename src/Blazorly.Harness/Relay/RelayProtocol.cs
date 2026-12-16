@@ -2,7 +2,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
-namespace Blazorly.Harness.Web.Relay;
+namespace Blazorly.Harness.Relay;
 
 public sealed class RelayEnvelope
 {

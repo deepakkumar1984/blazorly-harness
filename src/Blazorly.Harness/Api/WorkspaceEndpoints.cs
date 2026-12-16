@@ -1,6 +1,6 @@
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
-namespace Blazorly.Harness.Web.Api;
+namespace Blazorly.Harness.Api;
 
 internal static class WorkspaceEndpoints
 {
@@ -169,6 +169,27 @@ internal static class WorkspaceEndpoints
                 .ThenBy(g => g.label, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            var appliedPlugins = new HashSet<string>(facade.Harness.AppliedPlugins, StringComparer.OrdinalIgnoreCase);
+            var registeredByName = tools.ToDictionary(t => t.Name, StringComparer.Ordinal);
+            var featureModules = SessionFacade.FeatureToolModules.Select(m => new
+            {
+                featureKey = m.FeatureKey,
+                pluginName = m.PluginName,
+                label = m.Label,
+                hint = m.Hint,
+                groupId = m.Group.Id,
+                groupLabel = m.Group.Label,
+                groupHint = m.Group.Hint,
+                groupOrder = m.Group.Order,
+                toolPrefix = m.ToolPrefix,
+                loaded = appliedPlugins.Contains(m.PluginName),
+                tools = m.Tools.Select(t => new
+                {
+                    name = t.Name,
+                    description = registeredByName.TryGetValue(t.Name, out var live) ? live.Description : t.Description,
+                }).ToList(),
+            }).ToList();
+
             return Results.Json(new
             {
                 tools = tools.Select(t => new
@@ -181,6 +202,7 @@ internal static class WorkspaceEndpoints
                     groupOrder = t.Group.Order,
                 }),
                 groups,
+                featureModules,
                 defaultEnabledTools = facade.DefaultEnabledTools,
                 defaultSystemInstructions = facade.DefaultSystemInstructions,
             });

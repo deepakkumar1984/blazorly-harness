@@ -292,7 +292,7 @@ export function SettingsPage() {
       queryClient.setQueryData(['settings'], updated);
       setDraft(buildDraftFromSnapshot(updated));
       void queryClient.invalidateQueries({ queryKey: ['tools-list'] });
-      void queryClient.invalidateQueries({ queryKey: ['session-snapshot'] });
+      void queryClient.invalidateQueries({ queryKey: ['session'] });
 
       if (needsRestart) {
         toast.success('Settings saved — restart in Updates to apply engine changes');

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Blazorly.Harness.Tools;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
 namespace Blazorly.Harness.Cli;
 

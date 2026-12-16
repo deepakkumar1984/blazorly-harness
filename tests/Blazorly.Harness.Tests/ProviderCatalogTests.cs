@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 using Xunit;
 
 namespace Blazorly.Harness.Tests;

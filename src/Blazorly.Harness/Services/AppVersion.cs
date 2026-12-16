@@ -1,4 +1,4 @@
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>Version of the running build. Installed builds (dist archives,
 /// install.sh/ps1, `blazorly update`) carry a VERSION file beside the binary;

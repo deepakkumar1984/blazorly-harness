@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Blazorly.Harness.Web.Services;
+namespace Blazorly.Harness.Services;
 
 /// <summary>
 /// Dependency-free ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L, Versions 1–10,

@@ -7,8 +7,8 @@ using System.Text.Json;
 using Blazorly.Harness.Core;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Llm;
-using Blazorly.Harness.Web;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness;
+using Blazorly.Harness.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -51,9 +51,9 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         }
     }
 
-    private async Task<RunningHost> StartHostAsync(bool legacyUi = false)
+    private async Task<RunningHost> StartHostAsync()
     {
-        var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true, Token: "test-token", LegacyUi: legacyUi);
+        var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true, Token: "test-token");
         var gate = new UiAccessGate(uiArgs.Token);
         var app = await UiHost.BuildAppAsync([], uiArgs, gate);
         await app.StartAsync();
@@ -628,7 +628,7 @@ public class WebApiEndpointsTests : BootstrapperTestBase
     }
 
     [Fact]
-    public async Task ReactSpa_Cutover_ServesStaticAssetsClientRoutesAndLegacyFallback()
+    public async Task ReactSpa_ServesStaticAssetsAndClientRoutes()
     {
         // Point BLAZORLY_APP_DIST at a controlled fixture so this test is self-contained even without prior npm build.
         var fakeDist = CreateTempWorkspace("spa");
@@ -640,7 +640,7 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         Environment.SetEnvironmentVariable("BLAZORLY_APP_DIST", fakeDist);
         try
         {
-            await using (var host = await StartHostAsync(legacyUi: false))
+            await using (var host = await StartHostAsync())
             {
                 var info = await ReadJsonAsync(await host.Client.GetAsync("/api/system.info"));
                 Assert.Equal("react", info.GetProperty("uiMode").GetString());
@@ -673,13 +673,6 @@ public class WebApiEndpointsTests : BootstrapperTestBase
                     Assert.Equal("application/json", apiRes.Content.Headers.ContentType?.MediaType);
                 }
             }
-
-            // --legacy-ui cleanly opts back into Blazor mode
-            await using (var legacyHost = await StartHostAsync(legacyUi: true))
-            {
-                var info = await ReadJsonAsync(await legacyHost.Client.GetAsync("/api/system.info"));
-                Assert.Equal("blazor", info.GetProperty("uiMode").GetString());
-            }
         }
         finally
         {
@@ -709,6 +702,39 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         finally
         {
             await host.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ToolsList_ExposesFeatureModules_AndSessionSnapshot_ExposesSpeed()
+    {
+        var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("speed-tools");
+        try
+        {
+            var toolsPayload = await ReadJsonAsync(await host.Client.GetAsync("/api/tools.list"));
+            var modules = toolsPayload.GetProperty("featureModules").EnumerateArray().ToList();
+            Assert.NotEmpty(modules);
+            var web = modules.Single(m => m.GetProperty("featureKey").GetString() == "web");
+            Assert.True(web.GetProperty("loaded").GetBoolean());
+            Assert.Contains(web.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()),
+                n => n == "web_search");
+            var terminals = modules.Single(m => m.GetProperty("featureKey").GetString() == "terminals");
+            Assert.False(terminals.GetProperty("loaded").GetBoolean());
+
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "SpeedWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var sessionId = created.GetProperty("id").GetString()!;
+            var snapshot = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(sessionId)}"));
+            var speed = snapshot.GetProperty("speed");
+            Assert.False(speed.GetProperty("isStreaming").GetBoolean());
+            Assert.Equal(0, speed.GetProperty("measuredSteps").GetInt32());
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            CleanupTempDirs();
         }
     }
 

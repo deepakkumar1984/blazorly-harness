@@ -4,9 +4,9 @@ using Blazorly.Harness.Core;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Kernel;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
-namespace Blazorly.Harness.Web.Api;
+namespace Blazorly.Harness.Api;
 
 /// <summary>
 /// Incremental per-session ConversationFolder cache so repeated HTTP snapshot fetches during

@@ -4,9 +4,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using Blazorly.Harness.Web.Services;
+using Blazorly.Harness.Services;
 
-namespace Blazorly.Harness.Web.Relay;
+namespace Blazorly.Harness.Relay;
 
 public sealed class RelayAccountRecord
 {
