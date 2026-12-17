@@ -16,13 +16,35 @@ public sealed class RunSupervisor : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, Slot> _runs = new(StringComparer.Ordinal);
     private readonly List<string> _deletingRoots = [];
+    private readonly Func<bool, bool, string> _pathProvider;
     private int _next;
     private bool _disposed;
+
+    public RunSupervisor() : this(HostPathEnvironment.GetEffectivePath) { }
+
+    internal RunSupervisor(Func<bool, bool, string> pathProvider)
+    {
+        _pathProvider = pathProvider;
+    }
 
     public RunSnapshot Start(ProjectCommand command)
     {
         if (string.IsNullOrWhiteSpace(command.CommandLine)) throw new InvalidOperationException("Empty command.");
         if (!Directory.Exists(command.WorkingDirectory)) throw new InvalidOperationException("The working directory is missing.");
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_deletingRoots.Any(root => WorkspaceFiles.IsInside(root, command.WorkingDirectory)))
+                throw new InvalidOperationException("This workspace is being deleted.");
+            var existing = _runs.Values.FirstOrDefault(s => s.Command.Id == command.Id
+                && WorkspaceFiles.SameRoot(s.Command.WorkingDirectory, command.WorkingDirectory) && s.Snapshot().Running);
+            if (existing is not null) return existing.Snapshot();
+        }
+
+        // Resolve PATH and executable outside the lock so an on-demand shell probe never blocks Stop/Get/ForRoot.
+        var (startInfo, missingExecutable) = BuildStartInfo(command);
+
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -37,13 +59,23 @@ public sealed class RunSupervisor : IDisposable
                 _runs.Remove(old.Id);
                 old.Dispose();
             }
-            var process = new Process { StartInfo = BuildStartInfo(command) };
+            var process = new Process { StartInfo = startInfo };
             WindowsProcessJob? processJob = null;
             try
             {
                 processJob = WindowsProcessJob.Create();
                 if (!process.Start()) throw new InvalidOperationException($"Failed to start {command.CommandLine}.");
                 processJob?.Assign(process);
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (missingExecutable is { Length: > 0 })
+            {
+                processJob?.Dispose();
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                process.Dispose();
+                throw new InvalidOperationException(
+                    $"Could not start '{command.CommandLine}': '{missingExecutable}' was not found on PATH. " +
+                    $"Make sure '{missingExecutable}' is installed and available in your shell PATH.", ex);
             }
             catch
             {
@@ -139,7 +171,7 @@ public sealed class RunSupervisor : IDisposable
         foreach (var slot in slots) slot.Dispose();
     }
 
-    private static ProcessStartInfo BuildStartInfo(ProjectCommand command)
+    internal (ProcessStartInfo StartInfo, string? MissingExecutable) BuildStartInfo(ProjectCommand command)
     {
         var psi = new ProcessStartInfo
         {
@@ -150,10 +182,29 @@ public sealed class RunSupervisor : IDisposable
             RedirectStandardInput = true,
             CreateNoWindow = true,
         };
+        string? missingExecutable = null;
+        string? effectiveUnixPath = OperatingSystem.IsWindows() ? null : _pathProvider(false, false);
+
         if (command.Executable is { Length: > 0 } executable
             && !(OperatingSystem.IsWindows() && ProjectCommandDiscovery.UsesWindowsShim(executable)))
         {
-            psi.FileName = executable;
+            var fileName = executable;
+            if (!OperatingSystem.IsWindows() && IsBareExecutableName(executable))
+            {
+                var resolved = HostPathEnvironment.ResolveExecutable(executable, effectiveUnixPath);
+                if (resolved is null)
+                {
+                    // Executable may live in a user shell PATH (nvm, Homebrew, bun, etc.) not yet probed,
+                    // or may have been installed after the server started. Refresh once and retry.
+                    effectiveUnixPath = _pathProvider(true, true);
+                    resolved = HostPathEnvironment.ResolveExecutable(executable, effectiveUnixPath);
+                }
+                if (resolved is not null)
+                    fileName = resolved;
+                else
+                    missingExecutable = executable;
+            }
+            psi.FileName = fileName;
             foreach (var argument in command.Arguments ?? []) psi.ArgumentList.Add(argument);
         }
         else if (OperatingSystem.IsWindows())
@@ -169,8 +220,17 @@ public sealed class RunSupervisor : IDisposable
             psi.ArgumentList.Add("-lc");
             psi.ArgumentList.Add(command.CommandLine);
         }
-        return psi;
+
+        // Propagate the resolved PATH to the child so shebangs (e.g. `#!/usr/bin/env node` inside npm)
+        // and sub-commands (vite, tsc, dotnet, etc.) resolve tools even when launched from a GUI app.
+        if (!OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(effectiveUnixPath))
+            psi.Environment["PATH"] = effectiveUnixPath;
+
+        return (psi, missingExecutable);
     }
+
+    private static bool IsBareExecutableName(string executable) =>
+        !Path.IsPathRooted(executable) && !executable.Contains('/') && !executable.Contains('\\');
 
     private sealed class Slot : IDisposable
     {

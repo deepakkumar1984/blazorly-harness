@@ -12,6 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Logger } from './lib/logger.mjs';
+import { hydrateProcessPath } from './lib/env.mjs';
 import {
   APP_ROOT,
   DEFAULT_PORT,
@@ -103,6 +104,8 @@ async function main() {
     chrome: process.versions.chrome,
     chrome_mode: process.env.BLAZORLY_DESKTOP_CHROME ?? 'inset',
   });
+
+  await hydrateProcessPath({ logger });
 
   const binary = findServerBinary({ override: cliArgs.serverBin });
   logger.info('server.binary-resolved', {

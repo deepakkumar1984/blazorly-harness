@@ -27,6 +27,10 @@ public static class UiHost
             return 0;
         }
 
+        // GUI launchers (e.g. macOS .app bundles) and background daemons often inherit a minimal
+        // PATH that hides npm, node, dotnet, Homebrew, nvm, etc. Hydrate once from the login shell.
+        HostPathEnvironment.HydrateProcessPath();
+
         var remoteStore = new RemoteAccessStore();
         var gate = new UiAccessGate(uiArgs.Token, remoteStore);
         var app = await BuildAppAsync(args, uiArgs, gate, remoteStore);
