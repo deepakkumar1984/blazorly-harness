@@ -118,7 +118,10 @@ public sealed class AgentLoopService
     private Agent CreateForSession(Sessions.Session session, AgentOptions? options, Action<Agent>? setup, string source)
     {
         var inheritModel = options?.Provider is null || options.Provider == DefaultSelection.Provider;
-        var effective = new AgentOptions(DefaultSelection.Provider, inheritModel ? DefaultSelection.Model : "")
+        var effective = new AgentOptions(
+                DefaultSelection.Provider,
+                inheritModel ? DefaultSelection.Model : "",
+                ReasoningEffort: DefaultSelection.ReasoningEffort)
             .OverriddenBy(options ?? new AgentOptions());
         var agent = new Agent(_ctx, _llm, _tools, _systemPrompt, session, effective)
         {

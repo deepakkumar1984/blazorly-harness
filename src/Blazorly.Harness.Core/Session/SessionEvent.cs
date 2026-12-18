@@ -22,6 +22,7 @@ public static class SessionEventTypes
     public const string RequestContext = "request/context";
     public const string AgentInboxSpliced = "agent/inbox/spliced";
     public const string SessionTitle = "session/title";
+    public const string SessionRoute = "session/route";
     public const string SandboxMode = "sandbox/mode";
     public const string CommandRun = "command/run";
     public const string CommandDone = "command/done";
@@ -53,7 +54,7 @@ public static class SessionEventTypes
     {
         TurnStart, TurnEnd, StepStart, StepEnd, UserMessage, AssistantChunk, AssistantMessage,
         ToolCall, ToolResult, TodoWrite, RequestHeader, RequestContext, AgentInboxSpliced,
-        SessionTitle, SandboxMode, CommandRun, CommandDone,
+        SessionTitle, SessionRoute, SandboxMode, CommandRun, CommandDone,
         CompactionStart, CompactionSummary, CompactionEnd, CompactionPrune, GoalChange, PlanMode,
         HookInvoked, HookResult, LlmRetry, LlmRetryStarted, ScheduleChange,
         TeamMember, TeamTask, TeamMessageQueued, TeamMessageDelivered,

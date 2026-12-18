@@ -785,6 +785,80 @@ public class SessionReattachTests : BootstrapperTestBase
             await second.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task EffortSelection_PersistsBeforeFirstTurn_AndRemembersGlobalDefaultForNewSessions()
+    {
+        File.WriteAllText(Path.Combine(Home, "settings.json"), JsonSerializer.Serialize(new
+        {
+            provider = "deepseek",
+            model = "deepseek-v4-pro",
+            discoveredModels = new Dictionary<string, object>
+            {
+                ["deepseek"] = new object[]
+                {
+                    new { id = "deepseek-v4-pro" },
+                    new { id = "deepseek-v4-flash" },
+                },
+            },
+            workspaceRoot = Path.Combine(Path.GetTempPath(), "ws-" + Guid.NewGuid().ToString("N")[..8]),
+        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+        string sessionId;
+        var first = new HarnessBootstrapper();
+        await first.StartAsync(CancellationToken.None);
+        try
+        {
+            first.Workspaces.Ensure(Home);
+            var facade = new SessionFacade(first, new UiEventBroker());
+            var session = facade.CreateSession();
+            sessionId = session.Id;
+
+            // Set effort via /effort before any turn runs, then switch model via /model.
+            var effortOutcome = facade.TryCommand(sessionId, "/effort max");
+            Assert.NotNull(effortOutcome);
+            Assert.True(effortOutcome!.Ok);
+            Assert.Equal("max", facade.EnsureAgent(session).Options.ReasoningEffort);
+
+            var modelOutcome = facade.TryCommand(sessionId, "/model deepseek/deepseek-v4-flash");
+            Assert.NotNull(modelOutcome);
+            Assert.True(modelOutcome!.Ok);
+            Assert.Equal("max", facade.EnsureAgent(session).Options.ReasoningEffort);
+
+            await facade.FlushAsync(sessionId);
+        }
+        finally
+        {
+            await first.DisposeAsync();
+        }
+
+        // Restart: existing session must keep "max" (and deepseek-v4-flash) even with zero turns,
+        // and a brand-new session must inherit the remembered "max" default from settings.json.
+        var second = new HarnessBootstrapper();
+        await second.StartAsync(CancellationToken.None);
+        try
+        {
+            var facade = new SessionFacade(second, new UiEventBroker());
+            var reopened = await facade.OpenSessionAsync(sessionId);
+            var reopenedAgent = facade.EnsureAgent(reopened);
+            Assert.Equal("deepseek-v4-flash", reopenedAgent.Options.Model);
+            Assert.Equal("max", reopenedAgent.Options.ReasoningEffort);
+
+            var fresh = facade.CreateSession();
+            Assert.Equal("max", facade.EnsureAgent(fresh).Options.ReasoningEffort);
+
+            // Resetting back to default clears the remembered preference for subsequent chats.
+            var reset = facade.TryCommand(fresh.Id, "/effort default");
+            Assert.NotNull(reset);
+            Assert.True(reset!.Ok);
+            var afterReset = facade.CreateSession();
+            Assert.Null(facade.EnsureAgent(afterReset).Options.ReasoningEffort);
+        }
+        finally
+        {
+            await second.DisposeAsync();
+        }
+    }
 }
 
 /// <summary>Fork boundaries: the store refuses cuts inside an open turn, and branching

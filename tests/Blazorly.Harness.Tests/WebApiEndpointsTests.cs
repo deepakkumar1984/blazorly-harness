@@ -333,6 +333,21 @@ public class WebApiEndpointsTests : BootstrapperTestBase
             Assert.Equal("high", snap.GetProperty("route").GetProperty("reasoningEffort").GetString());
             Assert.Equal(1, snap.GetProperty("queue").GetProperty("nextTurn").GetArrayLength());
 
+            // Switching models with reasoningEffort omitted must preserve the current effort,
+            // and the remembered effort must appear in settings and apply to newly created chats.
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.setModel", new { sessionId, provider = "openai", model = "gpt-5.4" })).StatusCode);
+            var afterModelReselect = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={sessionId}&take=50"));
+            Assert.Equal("high", afterModelReselect.GetProperty("route").GetProperty("reasoningEffort").GetString());
+
+            var settingsAfterEffort = await ReadJsonAsync(await host.Client.GetAsync("/api/settings"));
+            Assert.Equal("high", settingsAfterEffort.GetProperty("activeReasoningEffort").GetString());
+
+            var secondChat = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var secondChatId = secondChat.GetProperty("id").GetString()!;
+            var secondSnap = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={secondChatId}&take=50"));
+            Assert.Equal("high", secondSnap.GetProperty("route").GetProperty("reasoningEffort").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.delete", new { sessionId = secondChatId })).StatusCode);
+
             Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.queue.edit", new { sessionId, messageId = queuedMsg.Id, content = "edited queued" })).StatusCode);
             var editedId = agent.Inbox.NextTurn[0].Id;
             Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/session.queue.steer", new { sessionId, messageId = editedId })).StatusCode);

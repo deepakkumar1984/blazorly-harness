@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting';
@@ -12,6 +13,7 @@ interface EventEnvelope {
     type?: string;
     Seq?: number;
     seq?: number;
+    data?: Record<string, unknown>;
   };
 }
 
@@ -135,11 +137,36 @@ export function useEventStream(activeSessionId?: string) {
             evType === 'turn/start' ||
             evType === 'turn/end' ||
             evType === 'session/title' ||
+            evType === 'session/route' ||
             evType === 'sandbox/mode' ||
+            evType === 'llm/retry' ||
             evType === 'command/done';
 
           if (sid === activeSessionRef.current) {
             scheduleSessionRefresh(sid, isUrgent);
+            if (evType === 'llm/retry') {
+              const data = msg.event?.data;
+              const fromEffort = typeof data?.reasoningEffortFrom === 'string' ? data.reasoningEffortFrom : null;
+              if (fromEffort) {
+                const toEffort = typeof data?.reasoningEffortTo === 'string' && data.reasoningEffortTo.length > 0
+                  ? data.reasoningEffortTo
+                  : null;
+                const temporary = data?.temporary === true;
+                if (temporary) {
+                  toast.warning(
+                    `Provider rejected reasoning effort "${fromEffort}" on this step; retried at ${toEffort ? `"${toEffort}"` : 'provider default'} and kept "${fromEffort}" for later steps.`,
+                  );
+                } else if (toEffort) {
+                  toast.warning(
+                    `Provider rejected reasoning effort "${fromEffort}"; stepped down to "${toEffort}" for this chat.`,
+                  );
+                } else {
+                  toast.warning(
+                    `Provider rejected reasoning effort "${fromEffort}"; fell back to provider default for this chat.`,
+                  );
+                }
+              }
+            }
           }
 
           if (

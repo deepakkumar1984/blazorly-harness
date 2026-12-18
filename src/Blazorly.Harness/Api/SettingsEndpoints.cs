@@ -131,6 +131,9 @@ internal static class SettingsEndpoints
                 s.Model = body.ActiveModel.Trim();
             }
 
+            if (body.ActiveReasoningEffort is not null)
+                s.ReasoningEffort = HarnessBootstrapper.NormalizeReasoningEffort(body.ActiveReasoningEffort);
+
             if (body.AnswerStyle is { Length: > 0 } style)
                 s.AnswerStyle = AnswerStyle.Normalize(style);
 
@@ -478,6 +481,7 @@ internal static class SettingsEndpoints
             settingsLoadError = harness.SettingsLoadError,
             activeProvider = s.Provider,
             activeModel = s.Model,
+            activeReasoningEffort = s.ReasoningEffort,
             activeModels = activeModels.Select(m => MapModel(m, activeManual.Contains(m.Id))).ToList(),
             providers = orderedProviders,
             catalog = new
@@ -683,6 +687,7 @@ internal static class SettingsEndpoints
     public sealed record UpdateSettingsRequest(
         string? ActiveProvider,
         string? ActiveModel,
+        string? ActiveReasoningEffort,
         string? AnswerStyle,
         TokenSaverUpdate? TokenSaver,
         ContextUpdate? Context,

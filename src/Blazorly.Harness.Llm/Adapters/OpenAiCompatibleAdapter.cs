@@ -29,6 +29,8 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
     private readonly string _userAgent;
     private readonly Func<string, (byte[] Data, string MimeType)?>? _attachmentResolver;
     private readonly ConcurrentDictionary<string, string> _tokenLimitParameters = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _responsesModels = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _nestedReasoningModels = new(StringComparer.Ordinal);
     private readonly ResponsesApiAdapter _responses;
     private readonly bool _responsesEndpoint;
     private readonly string? _upstreamBaseUrl;
@@ -70,8 +72,84 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
         if (string.IsNullOrWhiteSpace(_apiKey) && _requireApiKey)
             throw new LlmException(LlmErrorCodes.MissingCredential, $"api key for provider '{_provider}' is not configured");
 
-        using var response = await SendWithTokenLimitFallback(options, ct).ConfigureAwait(false);
-        var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        HttpResponseMessage? response = null;
+        IAsyncEnumerator<StreamChunk>? responsesEnumerator = null;
+        var hasFirstResponsesChunk = false;
+        try
+        {
+            response = await SendWithTokenLimitFallback(options, ct).ConfigureAwait(false);
+        }
+        catch (LlmException ex) when (ex.Failure.Code == LlmErrorCodes.InvalidRequest
+            && OpenAiProtocol.MovedToResponsesApi(ex.Failure.Message))
+        {
+            // Chat Completions hit a Responses-backed upstream (e.g. a gateway routing az1/gpt-6.3
+            // to Azure /openai/v1/responses and leaking flat reasoning_effort). Try /responses first
+            // so nested reasoning.effort works natively; if /responses is unavailable or still leaks
+            // reasoning_effort, also try nested reasoning.effort on /chat/completions once before
+            // letting RetryService fall back.
+            var candidate = _responses.Stream(options, ct).GetAsyncEnumerator(ct);
+            LlmException? responsesFailure = null;
+            try
+            {
+                hasFirstResponsesChunk = await candidate.MoveNextAsync().ConfigureAwait(false);
+                responsesEnumerator = candidate;
+                _responsesModels[options.Model] = 0;
+            }
+            catch (LlmException rEx)
+            {
+                await candidate.DisposeAsync().ConfigureAwait(false);
+                responsesFailure = rEx;
+            }
+            catch
+            {
+                await candidate.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            if (responsesEnumerator is null && responsesFailure is not null)
+            {
+                if (AcceptedResponsesEndpoint(responsesFailure))
+                {
+                    _responsesModels[options.Model] = 0;
+                    throw responsesFailure;
+                }
+
+                if (options.ReasoningEffort is not null
+                    && !OpenAiProtocol.RequiresResponsesApi(ex.Failure.Message)
+                    && ex.Failure.Message.Contains("reasoning.effort", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        response = await SendWithTokenLimitFallback(options, ct, nestedReasoningOverride: true).ConfigureAwait(false);
+                    }
+                    catch (LlmException)
+                    {
+                        throw ex;
+                    }
+                }
+                else
+                {
+                    throw responsesFailure.Failure.Status is 404 or 405 ? ex : responsesFailure;
+                }
+            }
+        }
+
+        if (responsesEnumerator is not null)
+        {
+            await using (responsesEnumerator)
+            {
+                if (hasFirstResponsesChunk)
+                {
+                    yield return responsesEnumerator.Current;
+                    while (await responsesEnumerator.MoveNextAsync().ConfigureAwait(false))
+                        yield return responsesEnumerator.Current;
+                }
+            }
+            yield break;
+        }
+
+        using var ownedResponse = response!;
+        var stream = await ownedResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         var fold = new AdapterFold();
@@ -126,16 +204,33 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
         foreach (var chunk in fold.ToChunks()) yield return chunk;
     }
 
-    private async Task<HttpResponseMessage> SendWithTokenLimitFallback(GenerateOptions options, CancellationToken ct)
+    private static bool AcceptedResponsesEndpoint(LlmException ex)
+    {
+        if (ex.Failure.Code != LlmErrorCodes.InvalidRequest) return false;
+        if (ex.Failure.Status is 404 or 405) return false;
+        var lower = ex.Failure.Message.ToLowerInvariant();
+        return !lower.Contains("reasoning_effort")
+            && !lower.Contains("not found")
+            && !lower.Contains("no route")
+            && !lower.Contains("unknown path")
+            && !lower.Contains("not implemented")
+            && !lower.Contains("unavailable")
+            && !lower.Contains("not supported on this")
+            && !lower.Contains("does not support /responses");
+    }
+
+    private async Task<HttpResponseMessage> SendWithTokenLimitFallback(GenerateOptions options, CancellationToken ct, bool? nestedReasoningOverride = null)
     {
         var parameter = TokenLimitParameter(options.Model);
+        var nestedReasoning = nestedReasoningOverride ?? _nestedReasoningModels.ContainsKey(options.Model);
         for (var attempt = 0; ; attempt++)
         {
-            var body = JsonSerializer.Serialize(BuildWireBody(options, parameter), WireOptions);
+            var body = JsonSerializer.Serialize(BuildWireBody(options, parameter, nestedReasoning), WireOptions);
             var response = await Send(body, ct).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 if (options.MaxTokens is not null) _tokenLimitParameters[options.Model] = parameter;
+                if (nestedReasoning) _nestedReasoningModels[options.Model] = 0;
                 return response;
             }
 
@@ -222,13 +317,18 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
     /// some OpenAI-compatible servers reject argument-less tools whose schema omits <c>properties</c>.
     /// </summary>
     public object BuildWireBody(GenerateOptions options)
-        => UseResponses(options) ? _responses.BuildWireBody(options) : BuildWireBody(options, TokenLimitParameter(options.Model));
+        => UseResponses(options)
+            ? _responses.BuildWireBody(options)
+            : BuildWireBody(options, TokenLimitParameter(options.Model), _nestedReasoningModels.ContainsKey(options.Model));
 
-    private bool UseResponses(GenerateOptions options) => _responsesEndpoint || OpenAiProtocol.UsesResponsesForModel(options.Model);
+    private bool UseResponses(GenerateOptions options)
+        => _responsesEndpoint
+            || OpenAiProtocol.UsesResponsesForModel(options.Model)
+            || _responsesModels.ContainsKey(options.Model);
 
     private string TokenLimitParameter(string model) => _tokenLimitParameters.GetValueOrDefault(model, "max_tokens");
 
-    private object BuildWireBody(GenerateOptions options, string tokenLimitParameter)
+    private object BuildWireBody(GenerateOptions options, string tokenLimitParameter, bool nestedReasoning = false)
     {
         // Absent fields are omitted, never null: System.Text.Json writes null dictionary
         // values through, and strict gateways 400 on them.
@@ -251,7 +351,7 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
         if (options.Temperature is not null) body["temperature"] = options.Temperature;
         if (options.MaxTokens is not null) body[tokenLimitParameter] = options.MaxTokens;
         if (options.Stop is { Count: > 0 }) body["stop"] = options.Stop.ToList();
-        foreach (var (key, value) in BuildThinkingFields(options)) body[key] = value;
+        foreach (var (key, value) in BuildThinkingFields(options, nestedReasoning)) body[key] = value;
         return body;
     }
 
@@ -265,6 +365,9 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
     /// else passes the effort through OpenAI-style. Title requests always run thinking-disabled.
     /// </summary>
     public IReadOnlyDictionary<string, object?> BuildThinkingFields(GenerateOptions options)
+        => BuildThinkingFields(options, _nestedReasoningModels.ContainsKey(options.Model));
+
+    private static IReadOnlyDictionary<string, object?> BuildThinkingFields(GenerateOptions options, bool nestedReasoning)
     {
         var effort = options.ReasoningEffort;
         if (options.Provider is "zai" or "zai-coding" or "zai-coding-cn" or "mimo")
@@ -285,9 +388,15 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
                         ["reasoning_effort"] = effort,
                     };
         }
-        return effort is null
-            ? NoThinkingFields
-            : new Dictionary<string, object?> { ["reasoning_effort"] = effort };
+        if (effort is null) return NoThinkingFields;
+        if (nestedReasoning)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["reasoning"] = new Dictionary<string, object?> { ["effort"] = effort },
+            };
+        }
+        return new Dictionary<string, object?> { ["reasoning_effort"] = effort };
     }
 
     private static readonly IReadOnlyDictionary<string, object?> NoThinkingFields = new Dictionary<string, object?>();
@@ -394,7 +503,12 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
             var error = doc.RootElement.TryGetProperty("error", out var nested) && nested.ValueKind == JsonValueKind.Object
                 ? nested
                 : doc.RootElement;
-            return (ReadText(error, "code"), ReadText(error, "message"));
+            var code = ReadText(error, "code");
+            var message = ReadText(error, "message");
+            var param = ReadText(error, "param");
+            if (message.Length > 0 && param.Length > 0 && !message.Contains(param, StringComparison.OrdinalIgnoreCase))
+                message = $"{message} (param: {param})";
+            return (code, message);
         }
         catch (JsonException)
         {

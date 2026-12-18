@@ -22,6 +22,8 @@ public sealed class HarnessSettings
 {
     public string Provider { get; set; } = "";
     public string Model { get; set; } = "";
+    /// <summary>Remembered default reasoning effort for new sessions (null = model/provider default).</summary>
+    public string? ReasoningEffort { get; set; }
     public string? ApiKey { get; set; }
     /// <summary>API key stash per provider id so switching providers keeps each key typed once.</summary>
     public Dictionary<string, string> ProviderKeys { get; set; } = new(StringComparer.Ordinal);
@@ -1138,9 +1140,46 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         if (ToolOutputCompression is not null) ToolOutputCompression.Enabled = Settings.TokenSaverToolOutput;
     }
 
+    /// <summary>Normalizes a reasoning effort string: empty / default / reset become null.</summary>
+    public static string? NormalizeReasoningEffort(string? effort)
+    {
+        if (string.IsNullOrWhiteSpace(effort)) return null;
+        var trimmed = effort.Trim().ToLowerInvariant();
+        return trimmed is "" or "default" or "reset" ? null : trimmed;
+    }
+
+    /// <summary>Remembered global reasoning effort validated against the target model's allowed levels.</summary>
+    public string? ResolveDefaultReasoningEffort(string? provider, string? model)
+    {
+        var effort = NormalizeReasoningEffort(Settings.ReasoningEffort);
+        if (effort is null) return null;
+        if (!string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(model))
+        {
+            var modelInfo = RuntimeModels(provider).FirstOrDefault(m => m.Id == model);
+            if (modelInfo is not null && !modelInfo.EffectiveReasoningEfforts.Contains(effort, StringComparer.Ordinal))
+                return null;
+        }
+        return effort;
+    }
+
+    /// <summary>Remembers the user's explicit reasoning effort choice in settings.json for future sessions.</summary>
+    public void RememberReasoningEffort(string? effort)
+    {
+        var normalized = NormalizeReasoningEffort(effort);
+        if (string.Equals(Settings.ReasoningEffort, normalized, StringComparison.Ordinal)) return;
+        Settings.ReasoningEffort = normalized;
+        ApplyDefaultSelection();
+        if (SettingsLoadError is null) SaveSettings();
+    }
+
     public void ApplyDefaultSelection()
     {
-        Loop.DefaultSelection = new LlmCallConfig { Provider = Settings.Provider, Model = Settings.Model };
+        Loop.DefaultSelection = new LlmCallConfig
+        {
+            Provider = Settings.Provider,
+            Model = Settings.Model,
+            ReasoningEffort = ResolveDefaultReasoningEffort(Settings.Provider, Settings.Model),
+        };
         Sandbox.DefaultMode = Settings.SandboxMode;
         Sandbox.AllowUnconfinedFallback = !Settings.SandboxFailClosedWhenUnsupported;
         if (Compaction is not null)

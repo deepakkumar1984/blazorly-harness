@@ -280,6 +280,31 @@ public sealed class Session
         }
     }
 
+    /// <summary>
+    /// Latest durable model/effort route for this session: prefers explicit <c>session/route</c>
+    /// updates (which may happen outside a turn) and falls back to the latest non-temporary
+    /// <c>request/header</c> so existing sessions keep reattaching identically.
+    /// </summary>
+    public LlmCallConfig? LatestRoute()
+    {
+        lock (_gate)
+        {
+            for (var i = _log.Count - 1; i >= 0; i--)
+            {
+                var type = _log[i].Type;
+                if (type == SessionEventTypes.SessionRoute)
+                    return SessionEventRead.SessionRouteOf(_log[i]).Route;
+                if (type == SessionEventTypes.RequestHeader)
+                {
+                    var header = SessionJson.FromElement<SessionPayloads.RequestHeaderPayload>(_log[i].Data);
+                    if (!string.Equals(header.Reason, "retry-override", StringComparison.Ordinal))
+                        return header.Header;
+                }
+            }
+            return null;
+        }
+    }
+
     /// <summary>Latest todo list (whole-snapshot, latest wins). A <c>todo/clear</c> after the
     /// newest snapshot resets the list: the panel hides until the next snapshot arrives.</summary>
     public IReadOnlyList<TodoItem>? LatestTodos()

@@ -28,4 +28,19 @@ public static class OpenAiProtocol
             && (lower.Contains("/chat/completions") || lower.Contains("chat completions"))
             && (lower.Contains("use ") || lower.Contains("require") || lower.Contains("not supported"));
     }
+
+    /// <summary>
+    /// True when a Chat Completions 400 indicates the upstream actually speaks the Responses API
+    /// (for example, Azure rejecting flat <c>reasoning_effort</c> with "In the Responses API,
+    /// this parameter has moved to 'reasoning.effort'.").
+    /// </summary>
+    public static bool MovedToResponsesApi(string message)
+    {
+        if (RequiresResponsesApi(message)) return true;
+        var lower = message.ToLowerInvariant();
+        return lower.Contains("responses api")
+            && (lower.Contains("reasoning.effort")
+                || lower.Contains("max_output_tokens")
+                || lower.Contains("moved to"));
+    }
 }

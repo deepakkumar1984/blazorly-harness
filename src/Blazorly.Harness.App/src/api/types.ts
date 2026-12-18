@@ -387,6 +387,7 @@ export interface SettingsSnapshot {
   settingsLoadError?: string | null;
   activeProvider: string;
   activeModel: string;
+  activeReasoningEffort?: string | null;
   activeModels: ModelInfoDto[];
   providers: ProviderSummaryDto[];
   catalog: {

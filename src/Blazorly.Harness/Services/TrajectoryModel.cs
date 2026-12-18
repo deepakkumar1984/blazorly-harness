@@ -239,6 +239,7 @@ public sealed class RawTrajectoryPage
         SessionEventTypes.RequestContext => "Model selected",
         SessionEventTypes.AgentInboxSpliced => "Message queue",
         SessionEventTypes.SessionTitle => "Chat titled",
+        SessionEventTypes.SessionRoute => "Model & effort",
         SessionEventTypes.SandboxMode => "Permission mode",
         SessionEventTypes.CommandRun => "Command started",
         SessionEventTypes.CommandDone => "Command finished",
@@ -300,6 +301,7 @@ public sealed class RawTrajectoryPage
                 SessionEventTypes.TodoWrite => DescribeTodoWrite(data),
                 SessionEventTypes.TodoClear => "Cleared task list",
                 SessionEventTypes.SessionTitle => StringProp(data, "title") is { Length: > 0 } title ? $"“{Truncate(title, 120)}”" : null,
+                SessionEventTypes.SessionRoute => DescribeSessionRoute(data),
                 SessionEventTypes.SandboxMode => StringProp(data, "mode") is { Length: > 0 } mode ? mode : null,
                 SessionEventTypes.PlanMode => data.TryGetProperty("active", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False
                     ? (active.GetBoolean() ? "Plan mode enabled" : "Plan mode exited")
@@ -417,8 +419,19 @@ public sealed class RawTrajectoryPage
         if (!data.TryGetProperty("header", out var header) || header.ValueKind != JsonValueKind.Object) return null;
         var route = DescribeModelRoute(StringProp(header, "provider"), StringProp(header, "model"));
         if (route is null) return null;
+        var effort = StringProp(header, "reasoningEffort");
+        var withEffort = effort is { Length: > 0 } ? $"{route} · {effort}" : route;
         var reason = StringProp(data, "reason");
-        return reason is { Length: > 0 } ? $"{route} ({reason})" : route;
+        return reason is { Length: > 0 } ? $"{withEffort} ({reason})" : withEffort;
+    }
+
+    private static string? DescribeSessionRoute(JsonElement data)
+    {
+        if (!data.TryGetProperty("route", out var routeObj) || routeObj.ValueKind != JsonValueKind.Object) return null;
+        var route = DescribeModelRoute(StringProp(routeObj, "provider"), StringProp(routeObj, "model"));
+        if (route is null) return null;
+        var effort = StringProp(routeObj, "reasoningEffort");
+        return effort is { Length: > 0 } ? $"{route} · {effort}" : $"{route} · default";
     }
 
     private static string? DescribeModelRoute(string? provider, string? model)
@@ -691,7 +704,9 @@ public static class TrajectoryBuilder
             : "";
         var source = e.Data.TryGetProperty("retryAfterMs", out _) ? " (provider retry-after)" : "";
         var effort = e.Data.TryGetProperty("reasoningEffortFrom", out var fromEffort) && fromEffort.ValueKind == JsonValueKind.String
-            ? $"reasoning effort {fromEffort.GetString()} → provider default, "
+            ? e.Data.TryGetProperty("reasoningEffortTo", out var toEffort) && toEffort.ValueKind == JsonValueKind.String && toEffort.GetString() is { Length: > 0 } toStr
+                ? $"reasoning effort {fromEffort.GetString()} → {toStr}{(e.Data.TryGetProperty("temporary", out var temp1) && temp1.ValueKind == JsonValueKind.True ? " (this step only)" : "")}, "
+                : $"reasoning effort {fromEffort.GetString()} → provider default{(e.Data.TryGetProperty("temporary", out var temp2) && temp2.ValueKind == JsonValueKind.True ? " (this step only)" : "")}, "
             : "";
         var adapt = e.Data.TryGetProperty("maxTokensFrom", out var from) && e.Data.TryGetProperty("maxTokensTo", out var to)
             ? $"max_tokens {from.GetInt64():N0} → {to.GetInt64():N0}, "

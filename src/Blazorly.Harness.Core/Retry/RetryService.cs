@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Kernel;
@@ -51,11 +53,14 @@ public sealed record RetryOptions
 /// without jitter), appends llm/retry-started, and returns a BackoffHandled retry so the
 /// driver does not delay again. Everything else falls through to the next policy.
 /// </summary>
-public sealed class RetryService
+public sealed partial class RetryService
 {
     public const string ServiceKey = "llmRetry";
 
+    private sealed record StepEffortOverride(int Turn, int Step, string? Effort);
+
     private readonly HarnessContext _ctx;
+    private readonly ConcurrentDictionary<string, StepEffortOverride> _stepOverrides = new(StringComparer.Ordinal);
     private RetryOptions _options;
     private int _counter;
 
@@ -69,6 +74,18 @@ public sealed class RetryService
     {
         var service = new RetryService(ctx, options ?? new RetryOptions());
         ctx.Provide(ServiceKey, service);
+        ctx.OnWaterfall<RequestEvent, LlmCallConfig, LlmCallConfig>("agent/request",
+            async (payload, value, next, ct) =>
+            {
+                if (service._stepOverrides.TryGetValue(payload.Agent.Id, out var stepOverride))
+                {
+                    if (stepOverride.Turn == payload.Turn && stepOverride.Step == payload.Step)
+                        value = value with { ReasoningEffort = stepOverride.Effort };
+                    else
+                        service._stepOverrides.TryRemove(payload.Agent.Id, out _);
+                }
+                return await next(value).ConfigureAwait(false);
+            });
         ctx.OnWaterfall<RequestErrorEvent, RequestErrorAction?, RequestErrorAction?>("agent/request-error",
             async (payload, value, next, ct) =>
             {
@@ -91,8 +108,12 @@ public sealed class RetryService
     {
         var policy = PolicyFor(payload.Agent.Options.Provider);
         var reduceTokens = TryReduceMaxTokens(payload.Failure, payload.Agent.Options.MaxTokens, out var reduced);
-        var dropEffort = TryDropReasoningEffort(payload.Failure, payload.Agent.Options.ReasoningEffort);
-        var adaptable = reduceTokens || dropEffort;
+        var activeEffort = _stepOverrides.TryGetValue(payload.Agent.Id, out var stepOverride)
+            && stepOverride.Turn == payload.Turn && stepOverride.Step == payload.Step
+            ? stepOverride.Effort
+            : payload.Agent.Options.ReasoningEffort;
+        var adaptEffort = TryAdaptReasoningEffort(payload.Failure, activeEffort, out var nextEffort);
+        var adaptable = reduceTokens || adaptEffort;
         if (policy.Mode != "always")
         {
             if (payload.Attempts >= policy.MaxRetries) return null;
@@ -108,17 +129,29 @@ public sealed class RetryService
         if (payload.Failure.Code == LlmErrorCodes.ContextWindowExceeded) return null;
         if (providerDelay is { } ask && ask > RetryAfterCap(policy) && policy.Mode != "always") return null;
 
-        // A rejected reasoning field cannot be repaired by changing its value: some gateways
-        // rewrite reasoning.effort back to reasoning_effort, and Azure then rejects the field
-        // even when the request is otherwise valid. Retry once without effort and record the
-        // downgrade so the trajectory shows the model ran at its provider default.
-        if (dropEffort)
+        // When the provider blames the reasoning field, prefer stepping down to the highest
+        // supported level it named rather than jumping straight to provider default. If this
+        // exact (provider, model, effort) already succeeded earlier in the session, keep the
+        // fallback scoped to this step so a transient gateway hiccup does not erase the user's
+        // chosen effort for the rest of the chat.
+        if (adaptEffort)
         {
-            var from = payload.Agent.Options.ReasoningEffort!;
-            payload.Agent.Options = payload.Agent.Options with { ReasoningEffort = null };
+            var from = activeEffort!;
+            var alreadyProven = HasProvenEffort(payload.Agent.Session,
+                payload.Agent.Options.Provider, payload.Agent.Options.Model, from);
+            if (alreadyProven)
+            {
+                _stepOverrides[payload.Agent.Id] = new StepEffortOverride(payload.Turn, payload.Step, nextEffort);
+            }
+            else
+            {
+                payload.Agent.Options = payload.Agent.Options with { ReasoningEffort = nextEffort };
+            }
             var adaptId = $"retry_{++_counter}";
             AppendRetryScheduled(payload, policy, adaptId, delayMs: 0, retryAfterMs: null,
-                reasoningEffortFrom: from);
+                reasoningEffortFrom: from,
+                reasoningEffortTo: nextEffort,
+                temporary: alreadyProven ? true : null);
             AppendRetryStarted(payload, adaptId);
             return RequestErrorAction.Retry(backoffHandled: true);
         }
@@ -157,7 +190,7 @@ public sealed class RetryService
 
     private static void AppendRetryScheduled(RequestErrorEvent payload, RetryPolicyConfig policy, string retryId,
         long delayMs, long? retryAfterMs, int? maxTokensFrom = null, int? maxTokensTo = null,
-        string? reasoningEffortFrom = null)
+        string? reasoningEffortFrom = null, string? reasoningEffortTo = null, bool? temporary = null)
     {
         payload.Agent.Session.Append(SessionEventTypes.LlmRetry, new
         {
@@ -173,6 +206,8 @@ public sealed class RetryService
             maxTokensFrom,
             maxTokensTo,
             reasoningEffortFrom,
+            reasoningEffortTo,
+            temporary,
         });
     }
 
@@ -238,22 +273,135 @@ public sealed class RetryService
         return colon >= 0 && message[(colon + 1)..].Trim(' ', ')').Length > 0;
     }
 
+    private static readonly string[] EffortLadder = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
     /// <summary>
     /// Whether an invalid-request failure blamed the reasoning field. Some gateways translate
     /// the Responses <c>reasoning.effort</c> object back to Chat's <c>reasoning_effort</c> and
-    /// then send it to Azure's Responses endpoint, which rejects both spellings. Omitting the
-    /// field is the only value-independent repair; the retry event records the downgrade.
-    /// Token-limit rejections stay with the adapter's wire-name negotiation.
+    /// then send it to Azure's Responses endpoint, which rejects both spellings. Upstream
+    /// dependency failures, wrong-protocol errors, token-limit rejections, and echoed request
+    /// payloads are excluded so unrelated 400s never drop the user's chosen effort.
     /// </summary>
     public static bool TryDropReasoningEffort(LlmFailure failure, string? effort)
     {
         if (failure.Code != LlmErrorCodes.InvalidRequest || string.IsNullOrWhiteSpace(effort)) return false;
+        if (ProviderErrorSignals.IsUpstreamDependencyFailure(failure.Message)) return false;
+        if (OpenAiProtocol.RequiresResponsesApi(failure.Message)) return false;
         if (TokenLimitErrors.UnsupportedParameter(failure.Message) is not null) return false;
-        var lower = failure.Message.ToLowerInvariant();
-        return lower.Contains("reasoning_effort")
-            || lower.Contains("reasoning.effort")
-            || lower.Contains("reasoning effort");
+        var detail = StripRejectWrapper(failure.Message).ToLowerInvariant();
+        if (detail.Contains("\"messages\"") || detail.Contains("\"tools\"")) return false;
+        var namesEffort = detail.Contains("reasoning_effort")
+            || detail.Contains("reasoning.effort")
+            || detail.Contains("reasoning effort");
+        if (!namesEffort) return false;
+        return HasEffortRejectionCue(detail);
     }
+
+    /// <summary>
+    /// Decides how to adapt a rejected reasoning effort: if the provider's error names the
+    /// supported effort levels, steps down to the highest supported level below the current
+    /// one (e.g. max → xhigh → high) rather than dropping straight to provider default.
+    /// </summary>
+    public static bool TryAdaptReasoningEffort(LlmFailure failure, string? effort, out string? nextEffort)
+    {
+        nextEffort = null;
+        if (!TryDropReasoningEffort(failure, effort)) return false;
+        nextEffort = TryExtractStepDownEffort(failure.Message, effort!);
+        return true;
+    }
+
+    private static string StripRejectWrapper(string message)
+    {
+        const string prefix = "provider rejected request (";
+        var idx = message.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return message;
+        var colon = message.IndexOf(':', idx + prefix.Length);
+        return colon >= 0 ? message[(colon + 1)..] : message[(idx + prefix.Length)..];
+    }
+
+    private static bool HasEffortRejectionCue(string detail)
+        => detail.Contains("unsupported")
+            || detail.Contains("not supported")
+            || detail.Contains("does not support")
+            || detail.Contains("doesn't support")
+            || detail.Contains("invalid")
+            || detail.Contains("unknown")
+            || detail.Contains("unrecognized")
+            || detail.Contains("not allowed")
+            || detail.Contains("not valid")
+            || detail.Contains("disallowed")
+            || detail.Contains("unexpected")
+            || detail.Contains("forbidden")
+            || detail.Contains("rejected")
+            || detail.Contains("moved to")
+            || detail.Contains("must be")
+            || detail.Contains("only support")
+            || detail.Contains("supported values")
+            || detail.Contains("allowed values")
+            || detail.Contains("allowed:")
+            || detail.Contains("valid values")
+            || detail.Contains("expected")
+            || detail.Contains("not one of")
+            || detail.Contains("cannot")
+            || detail.Contains("can't")
+            || detail.Contains("out of range")
+            || detail.Contains("failed to parse")
+            || detail.Contains("bad parameter")
+            || detail.Contains("extra");
+
+    internal static string? TryExtractStepDownEffort(string message, string currentEffort)
+    {
+        var current = currentEffort.Trim().ToLowerInvariant();
+        var currentIndex = Array.IndexOf(EffortLadder, current);
+        if (currentIndex <= 2) return null; // minimal/none/off cannot step down to a lower active tier
+
+        var match = SupportedEffortClausePattern().Match(message);
+        if (!match.Success) return null;
+        var clause = match.Groups["values"].Value;
+        string? best = null;
+        var bestIndex = -1;
+        for (var i = 2; i < currentIndex; i++) // minimal..below current
+        {
+            var level = EffortLadder[i];
+            if (Regex.IsMatch(clause, $@"(?<![a-z0-9_-]){Regex.Escape(level)}(?![a-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                best = level;
+                bestIndex = i;
+            }
+        }
+        return bestIndex >= 2 ? best : null;
+    }
+
+    /// <summary>
+    /// True when this session has already completed at least one non-interrupted assistant
+    /// message using this exact (provider, model, reasoningEffort) tuple.
+    /// </summary>
+    internal static bool HasProvenEffort(Session session, string? provider, string? model, string effort)
+    {
+        LlmCallConfig? active = null;
+        foreach (var e in session.Events)
+        {
+            if (e.Type == SessionEventTypes.RequestHeader)
+            {
+                active = SessionJson.FromElement<SessionPayloads.RequestHeaderPayload>(e.Data).Header;
+            }
+            else if (e.Type == SessionEventTypes.AssistantMessage && active is not null)
+            {
+                var msg = SessionEventRead.AssistantMessageOf(e);
+                if (msg.Interrupted == true) continue;
+                if (string.Equals(active.Provider, provider, StringComparison.Ordinal)
+                    && string.Equals(active.Model, model, StringComparison.Ordinal)
+                    && string.Equals(active.ReasoningEffort, effort, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"(?:(?:supported|allowed|valid)\s+values(?:\s+(?:are|is))?\s*:?|(?:must\s+be|expected)\s+(?:one\s+of\s*)?:?|only\s+supports?\s*:?|(?<!\bnot\s+)(?:supported|allowed)\s*:)\s*(?<values>[^.\n\r()]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SupportedEffortClausePattern();
 
     /// <summary>Longest provider Retry-After waited out verbatim; never below MaxDelayMs.</summary>
     public static long RetryAfterCap(RetryPolicyConfig policy) => Math.Max(policy.MaxDelayMs, policy.MaxRetryAfterMs);

@@ -226,16 +226,17 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
             session,
             new AgentOptions(harness.Settings.Provider, harness.Settings.Model,
                 HarnessBootstrapper.ResolveMaxOutputTokens(harness.Settings,
-                    harness.RuntimeModels(harness.Settings.Provider), harness.Settings.Model)));
+                    harness.RuntimeModels(harness.Settings.Provider), harness.Settings.Model),
+                harness.ResolveDefaultReasoningEffort(harness.Settings.Provider, harness.Settings.Model)));
         agent.RetryLimit = harness.Loop.RetryLimit;
         agent.Driver.MaxParallelToolCalls = harness.Loop.MaxParallelToolCalls;
-        var header = session.LatestRequestHeader();
-        if (header is not null)
+        var savedRoute = session.LatestRoute();
+        if (savedRoute is not null)
         {
-            agent.Options = new AgentOptions(header.Header.Provider, header.Header.Model,
-                header.Header.MaxTokens ?? HarnessBootstrapper.ResolveMaxOutputTokens(harness.Settings,
-                    harness.RuntimeModels(header.Header.Provider), header.Header.Model),
-                header.Header.ReasoningEffort);
+            agent.Options = new AgentOptions(savedRoute.Provider, savedRoute.Model,
+                savedRoute.MaxTokens ?? HarnessBootstrapper.ResolveMaxOutputTokens(harness.Settings,
+                    harness.RuntimeModels(savedRoute.Provider), savedRoute.Model),
+                savedRoute.ReasoningEffort);
         }
         harness.Agents.Publish(agent);
         _ = harness.Context.Events.EmitAsync("agent/session-start", new SessionStartEvent(agent, "startup"), agent);
@@ -537,11 +538,34 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         session.Append(SessionEventTypes.SandboxMode, new SessionPayloads.SandboxModePayload(canonical));
     }
 
+    /// <summary>Persists a session's model/effort choice immediately so restarts restore it even before a turn runs.</summary>
+    public void RecordSessionRoute(Core.Sessions.Session session, AgentOptions options, string source = "user")
+    {
+        if (string.IsNullOrWhiteSpace(options.Provider) || string.IsNullOrWhiteSpace(options.Model)) return;
+        var route = new LlmCallConfig
+        {
+            Provider = options.Provider,
+            Model = options.Model,
+            MaxTokens = options.MaxTokens,
+            ReasoningEffort = options.ReasoningEffort,
+        };
+        if (session.LatestRoute() is { } existing && existing.ValueEquals(route)) return;
+        session.Append(SessionEventTypes.SessionRoute, new SessionPayloads.SessionRoutePayload(route, source));
+    }
+
     public void SetSessionModel(string sessionId, string provider, string model)
     {
         var agent = harness.Agents.Get(sessionId) ?? throw new InvalidOperationException("unknown session");
+        var models = harness.RuntimeModels(provider);
+        var modelInfo = models.FirstOrDefault(m => m.Id == model);
+        var preservedEffort = agent.Options.ReasoningEffort is { Length: > 0 } current
+            && (modelInfo is null || modelInfo.EffectiveReasoningEfforts.Contains(current, StringComparer.Ordinal))
+            ? current
+            : null;
         agent.Options = new AgentOptions(provider, model,
-            HarnessBootstrapper.ResolveMaxOutputTokens(harness.Settings, harness.RuntimeModels(provider), model));
+            HarnessBootstrapper.ResolveMaxOutputTokens(harness.Settings, models, model),
+            preservedEffort);
+        RecordSessionRoute(agent.Session, agent.Options, "user");
     }
 
     public bool IsArchived(string sessionId) => harness.Workspaces.IsArchived(sessionId);
@@ -619,11 +643,15 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         if (requested is "default" or "reset")
         {
             agent.Options = agent.Options with { ReasoningEffort = null };
+            RecordSessionRoute(agent.Session, agent.Options, "user");
+            harness.RememberReasoningEffort(null);
             return ($"reasoning effort reset to the model default ({model.EffectiveDefaultEffort ?? "provider default"})", true);
         }
         if (!efforts.Contains(requested, StringComparer.Ordinal))
             return ($"unknown effort '{requested}' for {agent.Options.Model} — choose one of: {string.Join(", ", efforts)}", false);
         agent.Options = agent.Options with { ReasoningEffort = requested };
+        RecordSessionRoute(agent.Session, agent.Options, "user");
+        harness.RememberReasoningEffort(requested);
         return ($"reasoning effort set to {requested}", true);
     }
 

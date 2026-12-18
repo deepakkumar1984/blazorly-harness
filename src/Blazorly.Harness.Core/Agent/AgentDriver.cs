@@ -331,13 +331,16 @@ public sealed class AgentDriver
             ct).ConfigureAwait(false);
 
         var latest = session.LatestRequestHeader();
+        var isRetryOverride = !string.Equals(proposal.ReasoningEffort, config.ReasoningEffort, StringComparison.Ordinal)
+            && string.Equals(proposal.Provider, config.Provider, StringComparison.Ordinal)
+            && string.Equals(proposal.Model, config.Model, StringComparison.Ordinal);
         if (latest is null)
         {
-            session.Append(SessionEventTypes.RequestHeader, new SessionPayloads.RequestHeaderPayload(config, "initial"));
+            session.Append(SessionEventTypes.RequestHeader, new SessionPayloads.RequestHeaderPayload(config, isRetryOverride ? "retry-override" : "initial"));
         }
         else if (!latest.Header.ValueEquals(config))
         {
-            session.Append(SessionEventTypes.RequestHeader, new SessionPayloads.RequestHeaderPayload(config, "change"));
+            session.Append(SessionEventTypes.RequestHeader, new SessionPayloads.RequestHeaderPayload(config, isRetryOverride ? "retry-override" : "change"));
         }
         if (latest is null || latest.Header.Provider != config.Provider || latest.Header.Model != config.Model)
         {

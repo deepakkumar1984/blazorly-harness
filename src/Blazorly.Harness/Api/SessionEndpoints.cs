@@ -409,6 +409,10 @@ internal static class SessionEndpoints
                     ReasoningEffort = requestedEffort,
                     MaxTokens = maxTokens,
                 };
+                facade.RecordSessionRoute(session, agent.Options, "user");
+                await facade.FlushAsync(session.Id);
+                if (body.ReasoningEffort is not null)
+                    facade.Harness.RememberReasoningEffort(requestedEffort);
                 cache.InvalidateContext(session.Id);
                 return Results.Json(new
                 {

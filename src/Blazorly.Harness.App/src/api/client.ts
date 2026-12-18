@@ -218,7 +218,9 @@ export const api = {
   setSessionModel: (sessionId: string, provider: string, model: string, reasoningEffort?: string | null) =>
     postJson<{ ok: boolean; provider: string; model: string; reasoningEffort?: string | null; maxTokens: number }>(
       '/api/session.setModel',
-      { sessionId, provider, model, reasoningEffort: reasoningEffort ?? '' },
+      reasoningEffort === undefined
+        ? { sessionId, provider, model }
+        : { sessionId, provider, model, reasoningEffort },
     ),
   setSessionSandbox: (sessionId: string, mode: string) =>
     postJson<{ ok: boolean; mode: string }>('/api/session.setSandbox', { sessionId, mode }),

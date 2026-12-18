@@ -23,6 +23,7 @@ public static class SessionPayloads
     public sealed record RequestContextPayload(string Provider, string Model, int? ContextWindow);
     public sealed record InboxSpliced(string Target, int Start, int? RemovedCount, IReadOnlyList<Message> Inserted, string? Outcome);
     public sealed record SessionTitlePayload(string Title, IReadOnlyList<int> MessageSeqs, string Source);
+    public sealed record SessionRoutePayload(LlmCallConfig Route, string? Source = null);
     public sealed record SandboxModePayload(string Mode, string? Source = null);
     public sealed record CommandRunPayload(string Name, string? Args);
     public sealed record CommandDonePayload(string Kind, string? Text);
@@ -107,6 +108,9 @@ public static class SessionEventRead
 
     public static SessionPayloads.SandboxModePayload SandboxModeOf(SessionEvent e)
         => SessionJson.FromElement<SessionPayloads.SandboxModePayload>(e.Data);
+
+    public static SessionPayloads.SessionRoutePayload SessionRouteOf(SessionEvent e)
+        => SessionJson.FromElement<SessionPayloads.SessionRoutePayload>(e.Data);
 
     public static SessionPayloads.CommandRunPayload CommandRunOf(SessionEvent e)
         => SessionJson.FromElement<SessionPayloads.CommandRunPayload>(e.Data);

@@ -183,9 +183,10 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
 
   const handleSelectModel = async (provider: string, model: string, effort?: string | null) => {
     try {
-      await api.setSessionModel(snapshot.id, provider, model, effort);
+      const updated = await api.setSessionModel(snapshot.id, provider, model, effort);
       onRefresh();
-      toast.success(`Switched to ${provider}/${model}${effort ? ` (${effort})` : ''}`);
+      const effectiveEffort = updated.reasoningEffort;
+      toast.success(`Switched to ${provider}/${model}${effectiveEffort ? ` (${effectiveEffort})` : ''}`);
       setModelOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not switch model');
@@ -200,6 +201,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
         snapshot.route.model,
         effort === 'default' ? '' : effort,
       );
+      void queryClient.invalidateQueries({ queryKey: ['settings'] });
       onRefresh();
       toast.success(`Reasoning effort set to ${effort}`);
     } catch (err) {

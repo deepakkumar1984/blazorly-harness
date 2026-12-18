@@ -599,6 +599,10 @@ public sealed class SubagentService
 
     private Agent.Agent ConstructChild(Agent.Agent parent, Session childSession, SessionPayloads.SubagentDescriptorPayload? descriptor, bool runSetups)
     {
+        var childProvider = NonEmpty(descriptor?.Provider) ?? parent.Options.Provider;
+        var childModel = NonEmpty(descriptor?.Model) ?? parent.Options.Model;
+        var inheritEffort = string.Equals(childProvider, parent.Options.Provider, StringComparison.Ordinal)
+            && string.Equals(childModel, parent.Options.Model, StringComparison.Ordinal);
         var child = new Agent.Agent(
             _ctx,
             _ctx.Get<LlmRuntime>("llm"),
@@ -608,9 +612,10 @@ public sealed class SubagentService
             new AgentOptions(
                 // A persisted descriptor can already carry "" (written before this
                 // guard existed); inheriting the parent's route is the only sane read.
-                NonEmpty(descriptor?.Provider) ?? parent.Options.Provider,
-                NonEmpty(descriptor?.Model) ?? parent.Options.Model,
-                parent.Options.MaxTokens));
+                childProvider,
+                childModel,
+                parent.Options.MaxTokens,
+                inheritEffort ? parent.Options.ReasoningEffort : null));
         child.RetryLimit = parent.RetryLimit;
         child.Driver.MaxParallelToolCalls = parent.Driver.MaxParallelToolCalls;
         if (childSession.Header.DelegationDepth > 0)

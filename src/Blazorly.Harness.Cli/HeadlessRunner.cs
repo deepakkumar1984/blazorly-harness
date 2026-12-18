@@ -84,13 +84,22 @@ public static class HeadlessRunner
             bootstrapper.ApplyDefaultSelection();
 
             var workspace = bootstrapper.Workspaces.Ensure(root);
+            var defaultEffort = bootstrapper.ResolveDefaultReasoningEffort(bootstrapper.Settings.Provider, bootstrapper.Settings.Model);
             var route = new AgentOptions(bootstrapper.Settings.Provider, bootstrapper.Settings.Model,
                 HarnessBootstrapper.ResolveMaxOutputTokens(bootstrapper.Settings,
-                    bootstrapper.RuntimeModels(bootstrapper.Settings.Provider), bootstrapper.Settings.Model));
+                    bootstrapper.RuntimeModels(bootstrapper.Settings.Provider), bootstrapper.Settings.Model),
+                options.ResumeSessionId is null ? defaultEffort : null);
 
             var agent = options.ResumeSessionId is { } resume
                 ? await bootstrapper.Loop.ResumeAsync(resume, route).ConfigureAwait(false)
                 : bootstrapper.Loop.Create(new SessionMeta(Cwd: workspace.Root), route);
+            if (options.ResumeSessionId is not null && string.IsNullOrWhiteSpace(options.Effort))
+            {
+                var resumedEffort = agent.Session.LatestRoute() is { } savedRoute
+                    ? savedRoute.ReasoningEffort
+                    : defaultEffort;
+                agent.Options = agent.Options with { ReasoningEffort = resumedEffort };
+            }
             agent.Ctx.Effect(bootstrapper.Tools.Restrict(agent.ScopeKey, deny: HeadlessDeniedTools).Dispose);
             if (!string.IsNullOrWhiteSpace(options.Effort))
                 agent.Options = agent.Options with { ReasoningEffort = options.Effort };
