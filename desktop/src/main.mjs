@@ -114,7 +114,11 @@ async function main() {
   });
 
   const userData = app.getPath('userData');
-  const desktopConfig = loadDesktopConfig(userData, logger);
+  let desktopConfig = loadDesktopConfig(userData, logger);
+  const updateDesktopConfig = (patch) => {
+    desktopConfig = { ...desktopConfig, ...patch };
+    saveDesktopConfig(userData, desktopConfig, logger);
+  };
   const preferredPorts = cliArgs.port
     ? [cliArgs.port]
     : [DEFAULT_PORT, desktopConfig.lastPort].filter((p) => Number.isInteger(p));
@@ -125,10 +129,11 @@ async function main() {
     preferredPorts,
     cwd: userData,
     attachUrl: cliArgs.attach ?? process.env.BLAZORLY_DESKTOP_URL ?? null,
+    host: desktopConfig.remoteAccess === true ? '0.0.0.0' : '127.0.0.1',
   });
   server.on('status-changed', (status) => {
     if (status.status === 'running' && status.port) {
-      saveDesktopConfig(userData, { ...desktopConfig, lastPort: status.port }, logger);
+      updateDesktopConfig({ lastPort: status.port });
     }
   });
   server.on('crashed', (diagnostics) => onServerCrashed(diagnostics));
@@ -148,6 +153,41 @@ async function main() {
       if (logger.filePath) shell.showItemInFolder(logger.filePath);
     },
     copyDiagnostics: () => clipboard.writeText(JSON.stringify(server.diagnostics(), null, 2)),
+    enableRemote: async () => {
+      if (server.attachMode) {
+        return {
+          ok: false,
+          error:
+            'This window is attached to an external Blazorly server. Start that server with --host 0.0.0.0 or use its own Remote Access controls.',
+        };
+      }
+      if (server.host === '0.0.0.0') {
+        return { ok: true, restarting: false };
+      }
+
+      updateDesktopConfig({ remoteAccess: true });
+      server.setHost('0.0.0.0');
+      // Let the IPC response reach the renderer before replacing the page with the
+      // restarted token-protected LAN engine.
+      setTimeout(() => void restartServer(), 50);
+      return { ok: true, restarting: true };
+    },
+    disableRemote: async () => {
+      if (server.attachMode) {
+        return {
+          ok: false,
+          error: 'This window is attached to an external Blazorly server; change its own host setting instead.',
+        };
+      }
+      if (server.host === '127.0.0.1') {
+        return { ok: true, restarting: false };
+      }
+
+      updateDesktopConfig({ remoteAccess: false });
+      server.setHost('127.0.0.1');
+      setTimeout(() => void restartServer(), 50);
+      return { ok: true, restarting: true };
+    },
     quit: () => app.quit(),
   };
   installAppMenu({ actions, isDev });

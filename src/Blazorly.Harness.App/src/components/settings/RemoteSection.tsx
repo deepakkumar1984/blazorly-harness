@@ -34,6 +34,7 @@ import { CopyButton, DepthOutlineButton, SegmentedToggleButton, ThreeDButton } f
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { getDesktopBridge } from '@/lib/desktop';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
 type ConnectionPath = 'wifi' | 'domain' | 'sync';
@@ -73,6 +74,13 @@ export function RemoteSection() {
   const [invite, setInvite] = useState<PairingInviteResponse | null>(null);
   const [inviteUrlKey, setInviteUrlKey] = useState<string | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [remoteEnabling, setRemoteEnabling] = useState(false);
+  const desktopBridge = getDesktopBridge();
+  // Older desktop shells don't have the remote-listener IPC yet; fall back to the
+  // background-service path rather than offering a button that cannot work.
+  const desktopCanManageRemote =
+    typeof desktopBridge?.enableRemote === 'function' && typeof desktopBridge?.disableRemote === 'function';
 
   // Multi-PC Sync (Relay) state
   const [relayRole, setRelayRole] = useState<'connect' | 'host'>('connect');
@@ -135,25 +143,84 @@ export function RemoteSection() {
   const generateQrFor = useCallback(async (targetUrl: string) => {
     if (!targetUrl) return;
     setLoadingInvite(true);
+    setInviteError(null);
+    // Mark the URL as attempted before the request. If it fails, the auto-generation effect
+    // must not immediately retry in a loop, and an invite for a previous URL must not remain
+    // on screen. A changed URL or the explicit refresh button can try again.
+    setInviteUrlKey(targetUrl);
+    setInvite(null);
     try {
       const created = await api.createPairingInvite(targetUrl);
       setInvite(created);
-      setInviteUrlKey(targetUrl);
-    } catch {
-      // ignore initial auto-gen errors; user can click Refresh
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not generate a pairing code.';
+      setInvite(null);
+      setInviteError(message);
     } finally {
       setLoadingInvite(false);
     }
   }, []);
 
+  // A loopback-only listener can never be reached at the LAN URL in the QR code — even when a
+  // separately installed background service is running. In that case the QR is intentionally
+  // withheld instead of handing out an invite that can only fail.
+  const wifiNeedsRemoteEnable = path === 'wifi' && Boolean(status?.isLoopbackOnly);
+
+  // Drop any invite/error from before the listener changed. When Wi-Fi access is later enabled
+  // (possibly without a full page reload), the auto-generation effect can start fresh.
+  useEffect(() => {
+    if (!wifiNeedsRemoteEnable) return;
+    setInvite(null);
+    setInviteUrlKey(null);
+    setInviteError(null);
+  }, [wifiNeedsRemoteEnable]);
+
   // Automatically generate a fresh QR whenever user views Wi-Fi or a connected Domain!
   useEffect(() => {
     if (!qrTargetUrl) return;
     if (path !== 'wifi' && !(path === 'domain' && status?.domain.publicUrl)) return;
+    if (wifiNeedsRemoteEnable) return;
     if (inviteUrlKey !== qrTargetUrl && !loadingInvite) {
       void generateQrFor(qrTargetUrl);
     }
-  }, [qrTargetUrl, path, status?.domain.publicUrl, inviteUrlKey, loadingInvite, generateQrFor]);
+  }, [
+    qrTargetUrl,
+    path,
+    status?.domain.publicUrl,
+    wifiNeedsRemoteEnable,
+    inviteUrlKey,
+    loadingInvite,
+    generateQrFor,
+  ]);
+
+  // Enabling Wi-Fi access rebinds this app's own engine to the LAN. The desktop shell
+  // restarts the engine with the same persisted host token, so existing sessions stay valid.
+  const handleRemoteAccessToggle = async (enable: boolean) => {
+    if (!desktopBridge || !desktopCanManageRemote || remoteEnabling) return;
+    setRemoteEnabling(true);
+    setInviteError(null);
+    try {
+      const res = enable ? await desktopBridge.enableRemote() : await desktopBridge.disableRemote();
+      if (!res.ok) {
+        const message =
+          res.error ?? (enable ? 'Could not enable Wi-Fi access.' : 'Could not turn off Wi-Fi access.');
+        setInviteError(message);
+        toast.error(message);
+        setRemoteEnabling(false);
+        return;
+      }
+      // A restart replaces this page with the splash screen. Only refresh when no restart is needed.
+      if (!res.restarting) {
+        setRemoteEnabling(false);
+        await refetch();
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not change Wi-Fi access.';
+      setInviteError(message);
+      toast.error(message);
+      setRemoteEnabling(false);
+    }
+  };
 
   // ---- Background Service Actions ----
   const handleDaemonAction = async (action: 'install' | 'uninstall' | 'start' | 'stop' | 'restart' | 'logs') => {
@@ -384,7 +451,8 @@ export function RemoteSection() {
   const daemon = status?.daemon;
   const domain = status?.domain;
   const wifiEndpoints = (status?.endpoints ?? []).filter((e) => e.kind === 'lan' || e.kind === 'tailscale');
-  const qrDataUri = invite ? `data:image/svg+xml;utf8,${encodeURIComponent(invite.qrSvg)}` : null;
+  const displayInvite = !wifiNeedsRemoteEnable && inviteUrlKey === qrTargetUrl ? invite : null;
+  const qrDataUri = displayInvite ? `data:image/svg+xml;utf8,${encodeURIComponent(displayInvite.qrSvg)}` : null;
   const hasActiveDomain = Boolean(domain?.publicUrl) && !editingDomain;
 
   return (
@@ -393,8 +461,8 @@ export function RemoteSection() {
       <div>
         <h2 className="text-base font-semibold tracking-tight text-neutral-900">Remote Access</h2>
         <p className="mt-0.5 text-xs text-neutral-500">
-          Use Blazorly from your phone or another computer. Turn on background mode, then choose <strong>one</strong> way
-          to connect below.
+          Use Blazorly from your phone or another computer. Turn on Wi-Fi access or background mode, then choose{' '}
+          <strong>one</strong> way to connect below.
         </p>
       </div>
 
@@ -617,22 +685,80 @@ export function RemoteSection() {
          * FOCUSED PANEL FOR THE CHOSEN OPTION ONLY
          * =================================================================== */}
         <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-5">
+          {inviteError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800"
+            >
+              <span>
+                <strong>Pairing code not created.</strong> {inviteError}
+              </span>
+            </div>
+          )}
+
           {/* ---------------- OPTION 1: SAME WI-FI (ZERO CONFIG) ---------------- */}
           {path === 'wifi' && (
             <div className="space-y-4">
-              {status?.isLoopbackOnly && !daemon?.running && (
+              {wifiNeedsRemoteEnable && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3 text-xs">
                   <div className="min-w-0 flex-1 text-[var(--warning-text)]">
-                    <strong>One quick step first:</strong> Blazorly is only listening on this computer right now. Turn on
-                    Background Mode so your phone on Wi-Fi can connect.
+                    {desktopCanManageRemote && !daemon?.running ? (
+                      <>
+                        <strong>One quick step first:</strong> Blazorly is only listening on this computer right now.
+                        Enable Wi-Fi access so your phone on the same network can reach it.
+                      </>
+                    ) : daemon?.running ? (
+                      <>
+                        <strong>Not reachable on Wi-Fi yet:</strong> this Blazorly instance only listens on this
+                        computer, while your background service runs separately. Open the background service&apos;s
+                        address on your phone, or restart this server with <code>--host 0.0.0.0</code>.
+                      </>
+                    ) : (
+                      <>
+                        <strong>One quick step first:</strong> Blazorly is only listening on this computer right now.
+                        Turn on Background Mode so your phone on Wi-Fi can connect.
+                      </>
+                    )}
                   </div>
-                  <ThreeDButton
+                  {desktopCanManageRemote && !daemon?.running ? (
+                    <ThreeDButton
+                      size="xs"
+                      disabled={remoteEnabling}
+                      onClick={() => void handleRemoteAccessToggle(true)}
+                    >
+                      {remoteEnabling ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Wifi className="h-3 w-3" />
+                      )}
+                      {remoteEnabling ? 'Enabling Wi-Fi access…' : 'Enable Wi-Fi access'}
+                    </ThreeDButton>
+                  ) : !daemon?.running ? (
+                    <ThreeDButton
+                      size="xs"
+                      disabled={daemonBusy !== null}
+                      onClick={() => void handleDaemonAction('install')}
+                    >
+                      Turn On Now
+                    </ThreeDButton>
+                  ) : null}
+                </div>
+              )}
+
+              {desktopCanManageRemote && status && !status.isLoopbackOnly && !daemon?.running && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs">
+                  <div className="min-w-0 flex-1 text-neutral-700">
+                    <strong className="text-neutral-900">Wi-Fi access is on.</strong> This app is reachable from your
+                    phone on the same network. Access still requires your pairing code or token.
+                  </div>
+                  <DepthOutlineButton
                     size="xs"
-                    disabled={daemonBusy !== null}
-                    onClick={() => void handleDaemonAction('install')}
+                    disabled={remoteEnabling}
+                    onClick={() => void handleRemoteAccessToggle(false)}
                   >
-                    Turn On Now
-                  </ThreeDButton>
+                    {remoteEnabling ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    {remoteEnabling ? 'Turning off…' : 'Turn off'}
+                  </DepthOutlineButton>
                 </div>
               )}
 
@@ -650,7 +776,7 @@ export function RemoteSection() {
                   </div>
                   <button
                     type="button"
-                    disabled={loadingInvite}
+                    disabled={loadingInvite || wifiNeedsRemoteEnable || remoteEnabling}
                     onClick={() => void generateQrFor(qrTargetUrl)}
                     className="inline-flex cursor-pointer items-center gap-1 text-[0.6875rem] font-medium text-neutral-500 hover:text-neutral-900"
                   >
@@ -674,19 +800,24 @@ export function RemoteSection() {
                     </ol>
                   </div>
 
-                  {invite && (
+                  {displayInvite && (
                     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5">
                       <div>
                         <span className="block text-[0.625rem] font-medium text-neutral-400 uppercase">
                           Or enter pairing code
                         </span>
                         <span className="font-mono text-lg font-bold tracking-widest text-neutral-900">
-                          {invite.code}
+                          {displayInvite.code}
                         </span>
                       </div>
-                      <CopyButton value={invite.code} label="Copy code" copiedLabel="Copied" size="xs" />
+                      <CopyButton value={displayInvite.code} label="Copy code" copiedLabel="Copied" size="xs" />
                       <div className="ml-auto">
-                        <CopyButton value={invite.webPairUrl} label="Copy link" copiedLabel="Copied" size="xs" />
+                        <CopyButton
+                          value={displayInvite.webPairUrl}
+                          label="Copy link"
+                          copiedLabel="Copied"
+                          size="xs"
+                        />
                       </div>
                     </div>
                   )}
@@ -782,12 +913,17 @@ export function RemoteSection() {
                         This QR code points directly to <code className="font-mono">{domain.publicUrl}</code> and works
                         from mobile data, hotel Wi-Fi, or another laptop.
                       </p>
-                      {invite && (
+                      {displayInvite && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <span className="font-mono text-base font-bold tracking-widest text-neutral-900">
-                            {invite.code}
+                            {displayInvite.code}
                           </span>
-                          <CopyButton value={invite.webPairUrl} label="Copy pairing link" copiedLabel="Copied" size="xs" />
+                          <CopyButton
+                            value={displayInvite.webPairUrl}
+                            label="Copy pairing link"
+                            copiedLabel="Copied"
+                            size="xs"
+                          />
                         </div>
                       )}
                     </div>

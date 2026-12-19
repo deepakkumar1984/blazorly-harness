@@ -108,7 +108,19 @@ internal static class RemoteCliCommands
             using var res = await http.PostAsJsonAsync($"http://127.0.0.1:{port}/api/remote.pair.create", new { baseUrl = explicitBaseUrl });
             if (!res.IsSuccessStatusCode)
             {
-                Console.Error.WriteLine($"Local daemon on port {port} returned {(int)res.StatusCode}. Is `blazorly` running?");
+                string? detail = null;
+                try
+                {
+                    using var errorDoc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+                    if (errorDoc.RootElement.TryGetProperty("error", out var errorProp))
+                        detail = errorProp.GetString();
+                }
+                catch (JsonException)
+                {
+                    // Not a Blazorly JSON response; fall back to the status-code message below.
+                }
+                Console.Error.WriteLine(detail
+                    ?? $"Local daemon on port {port} returned {(int)res.StatusCode}. Is `blazorly` running?");
                 return 1;
             }
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());

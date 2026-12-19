@@ -23,6 +23,12 @@ public sealed record RelayConnectionConfig(
     bool Enabled,
     long LinkedAtMs);
 
+public sealed record PairingInviteRecord(
+    string CodeHash,
+    string BaseUrl,
+    long CreatedAtMs,
+    long ExpiresAtMs);
+
 public sealed class RemoteAccessState
 {
     public string EnvironmentId { get; set; } = "";
@@ -30,6 +36,7 @@ public sealed class RemoteAccessState
     public string HostToken { get; set; } = "";
     public bool RequireApproval { get; set; }
     public List<PairedDeviceRecord> PairedDevices { get; set; } = [];
+    public List<PairingInviteRecord> PairingInvites { get; set; } = [];
     public RelayConnectionConfig? Relay { get; set; }
 }
 
@@ -74,7 +81,6 @@ public sealed class RemoteAccessStore
     private readonly Lock _gate = new();
     private readonly string _filePath;
     private RemoteAccessState _state;
-    private readonly Dictionary<string, PairingInvite> _invites = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PendingDeviceApproval> _approvals = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastSeenFlush = DateTimeOffset.MinValue;
 
@@ -83,7 +89,10 @@ public sealed class RemoteAccessStore
         HomeDirectory = ResolveHomeDirectory(homeDirectory);
         Directory.CreateDirectory(HomeDirectory);
         _filePath = Path.Combine(HomeDirectory, "remote.json");
-        _state = LoadOrInitialize(_filePath);
+        using (AcquireStateLock())
+        {
+            _state = LoadOrInitialize(_filePath);
+        }
     }
 
     public string HomeDirectory { get; }
@@ -111,8 +120,8 @@ public sealed class RemoteAccessStore
     {
         lock (_gate)
         {
-            if (File.Exists(_filePath))
-                _state = LoadOrInitialize(_filePath);
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
         }
     }
 
@@ -120,6 +129,7 @@ public sealed class RemoteAccessStore
     {
         lock (_gate)
         {
+            ReloadFromDiskLocked();
             return _state.PairedDevices
                 .OrderByDescending(d => d.LastSeenAtMs)
                 .ToList();
@@ -143,6 +153,8 @@ public sealed class RemoteAccessStore
     {
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             if (!string.IsNullOrWhiteSpace(machineName))
                 _state.MachineName = machineName.Trim();
             if (requireApproval.HasValue)
@@ -157,6 +169,8 @@ public sealed class RemoteAccessStore
         string token;
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             token = GenerateRandomToken();
             _state.HostToken = token;
             SaveLocked();
@@ -169,6 +183,8 @@ public sealed class RemoteAccessStore
     {
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             _state.Relay = config;
             SaveLocked();
         }
@@ -182,6 +198,8 @@ public sealed class RemoteAccessStore
         var trimmed = candidate.Trim();
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             if (FixedEquals(trimmed, _state.HostToken))
                 return true;
 
@@ -211,25 +229,28 @@ public sealed class RemoteAccessStore
         var cleanBase = string.IsNullOrWhiteSpace(baseUrl) ? "http://localhost:5080" : baseUrl.TrimEnd('/');
         var digits = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
         var formatted = $"{digits[..3]}-{digits[3..]}";
-        var expiresAt = DateTimeOffset.UtcNow.Add(ttl ?? TimeSpan.FromMinutes(10)).ToUnixTimeMilliseconds();
+        var now = DateTimeOffset.UtcNow;
+        var expiresAt = now.Add(ttl ?? TimeSpan.FromMinutes(10)).ToUnixTimeMilliseconds();
 
         string machineName;
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             PruneExpiredLocked();
             machineName = _state.MachineName;
+            _state.PairingInvites.Add(new PairingInviteRecord(
+                CodeHash: HashSecret(digits),
+                BaseUrl: cleanBase,
+                CreatedAtMs: now.ToUnixTimeMilliseconds(),
+                ExpiresAtMs: expiresAt));
+            SaveLocked();
         }
 
         var webPairUrl = $"{cleanBase}/?pair={digits}";
         var deepLink = $"blazorly://pair?url={Uri.EscapeDataString(cleanBase)}&code={digits}&name={Uri.EscapeDataString(machineName)}";
         var qrSvg = QrCodeGenerator.ToSvg(webPairUrl);
-        var invite = new PairingInvite(formatted, digits, cleanBase, webPairUrl, deepLink, qrSvg, expiresAt);
-
-        lock (_gate)
-        {
-            _invites[digits] = invite;
-        }
-        return invite;
+        return new PairingInvite(formatted, digits, cleanBase, webPairUrl, deepLink, qrSvg, expiresAt);
     }
 
     /// <summary>Redeems a 6-digit pairing code and registers a revocable paired device token.</summary>
@@ -240,16 +261,20 @@ public sealed class RemoteAccessStore
         if (string.IsNullOrEmpty(normalized))
             return (false, null, null, "Pairing code is required.");
 
+        var codeHash = HashSecret(normalized);
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             PruneExpiredLocked();
-            if (!_invites.TryGetValue(normalized, out var invite))
+            var invite = _state.PairingInvites.FirstOrDefault(candidate =>
+                FixedEquals(candidate.CodeHash, codeHash));
+            if (invite is null)
                 return (false, null, null, "Invalid or expired pairing code. Generate a fresh code and try again.");
 
-            _invites.Remove(normalized);
+            _state.PairingInvites.Remove(invite);
             var (token, record) = CreateDeviceLocked(deviceName, platform);
             SaveLocked();
-            _ = invite;
             Changed?.Invoke();
             return (true, token, record, null);
         }
@@ -261,6 +286,8 @@ public sealed class RemoteAccessStore
         (string Token, PairedDeviceRecord Record) created;
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             created = CreateDeviceLocked(deviceName, platform);
             SaveLocked();
         }
@@ -274,6 +301,8 @@ public sealed class RemoteAccessStore
         bool removed;
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             removed = _state.PairedDevices.RemoveAll(d => string.Equals(d.Id, deviceId.Trim(), StringComparison.OrdinalIgnoreCase)) > 0;
             if (removed) SaveLocked();
         }
@@ -321,6 +350,8 @@ public sealed class RemoteAccessStore
 
         lock (_gate)
         {
+            using var stateLock = AcquireStateLock();
+            ReloadFromDiskLocked();
             PruneExpiredLocked();
             target = _approvals.Values.FirstOrDefault(a =>
                 a.Status == "pending" &&
@@ -513,10 +544,15 @@ public sealed class RemoteAccessStore
     private void PruneExpiredLocked()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var k in _invites.Where(kv => kv.Value.ExpiresAtMs <= now).Select(kv => kv.Key).ToList())
-            _invites.Remove(k);
+        _state.PairingInvites.RemoveAll(invite => invite.ExpiresAtMs <= now);
         foreach (var k in _approvals.Where(kv => kv.Value.ExpiresAtMs <= now).Select(kv => kv.Key).ToList())
             _approvals.Remove(k);
+    }
+
+    private void ReloadFromDiskLocked()
+    {
+        if (File.Exists(_filePath))
+            _state = LoadOrInitialize(_filePath);
     }
 
     private static RemoteAccessState LoadOrInitialize(string filePath)
@@ -552,6 +588,7 @@ public sealed class RemoteAccessStore
             changed = true;
         }
         loaded.PairedDevices ??= [];
+        loaded.PairingInvites ??= [];
 
         if (changed || !File.Exists(filePath))
             WriteAtomically(filePath, loaded);
@@ -560,6 +597,28 @@ public sealed class RemoteAccessStore
     }
 
     private void SaveLocked() => WriteAtomically(_filePath, _state);
+
+    /// <summary>
+    /// Serializes read-modify-write cycles that touch remote.json across all Blazorly processes
+    /// sharing this home. The in-process <see cref="_gate"/> cannot protect a desktop window and
+    /// its background daemon from overwriting each other's fresh pairing invites/devices.
+    /// </summary>
+    private FileStream AcquireStateLock()
+    {
+        var lockPath = _filePath + ".lock";
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
 
     private static void WriteAtomically(string filePath, RemoteAccessState state)
     {

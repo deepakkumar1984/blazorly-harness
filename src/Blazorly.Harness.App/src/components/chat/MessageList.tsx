@@ -31,10 +31,16 @@ interface MessageListProps {
   onForkAt?: (seq: number) => void;
 }
 
-const BOTTOM_SNAP_PX = 24;
+// The transcript has 40px of bottom padding, so a reader can be visually at the bottom while
+// still sitting a few pixels above the true maximum scroll offset.
+const BOTTOM_SNAP_PX = 48;
 
 function isOverflowing(el: HTMLElement): boolean {
   return el.scrollHeight > el.clientHeight + 1;
+}
+
+function distanceFromBottom(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
 /**
@@ -70,20 +76,121 @@ export function MessageList({
   const contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
+  const scrollIntentUntilRef = useRef(0);
+  const pointerDragRef = useRef<{ x: number; y: number } | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const lastUserKeyRef = useRef<string | null>(null);
+  const userKeyInitializedRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
+
+  let lastUserKey: string | null = null;
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    if (nodes[i].kind === 'user') {
+      lastUserKey = nodes[i].key;
+      break;
+    }
+  }
 
   const pinToBottom = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     lastScrollTopRef.current = el.scrollTop;
+    setShowJump(false);
   }, []);
 
   const unpin = useCallback(() => {
     pinnedRef.current = false;
-    setShowJump(true);
+    const el = scrollRef.current;
+    setShowJump(Boolean(el && isOverflowing(el) && distanceFromBottom(el) > BOTTOM_SNAP_PX));
   }, []);
+
+  // Following the live edge is the default. Only real reader input may switch it off:
+  // a bare upward scroll event can also be caused by the page shrinking under a pinned
+  // viewport (a reasoning panel collapsing, a pending question closing, an image loading).
+  // Wheel and touch already unpin in their own handlers; these listeners cover keyboard,
+  // scrollbar drags, and text-selection drags (which can auto-scroll).
+  useEffect(() => {
+    const noteIntent = (windowMs: number) => {
+      scrollIntentUntilRef.current = Math.max(scrollIntentUntilRef.current, performance.now() + windowMs);
+    };
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const scrollsUp =
+        e.key === 'PageUp' || e.key === 'Home' || e.key === 'ArrowUp' || (e.key === ' ' && e.shiftKey);
+      if (!scrollsUp || isEditable(e.target)) return;
+      const el = scrollRef.current;
+      const active = document.activeElement;
+      if (!el || el.scrollTop <= 0) return;
+      if (!(active === el || (active && el.contains(active)))) return;
+      noteIntent(1_000);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const el = scrollRef.current;
+      if (!el || e.button !== 0 || !(e.target instanceof Node) || !el.contains(e.target)) return;
+      pointerDragRef.current = { x: e.clientX, y: e.clientY };
+      if (e.target === el) {
+        // Native scrollbar drags do not emit pointermove to the page. Recognize the gutter
+        // at pointer-down and keep intent while the button is held.
+        const rect = el.getBoundingClientRect();
+        const gutter = Math.max(el.offsetWidth - el.clientWidth, 14);
+        if (e.clientX >= rect.right - gutter) scrollIntentUntilRef.current = Infinity;
+      }
+    };
+    const onPointerEnd = () => {
+      pointerDragRef.current = null;
+      if (scrollIntentUntilRef.current === Infinity) {
+        // Let the trailing scroll event from the drag arrive before intent expires.
+        scrollIntentUntilRef.current = performance.now() + 250;
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const down = pointerDragRef.current;
+      if (!down) return;
+      if ((e.buttons & 1) === 0) {
+        onPointerEnd();
+        return;
+      }
+      // A drag inside the transcript may be selecting text, which auto-scrolls the view.
+      if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) {
+        pointerDragRef.current = null;
+        scrollIntentUntilRef.current = Infinity;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    window.addEventListener('blur', onPointerEnd);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', onPointerEnd, true);
+      window.removeEventListener('pointercancel', onPointerEnd, true);
+      window.removeEventListener('blur', onPointerEnd);
+    };
+  }, []);
+
+  // Sending a new prompt should always bring the transcript back to the live edge, even if the
+  // reader had scrolled up into earlier history while composing. Never do this for history
+  // nodes being prepended by "Load earlier": only a genuinely new user message changes this key.
+  useLayoutEffect(() => {
+    if (lastUserKey !== null) {
+      if (userKeyInitializedRef.current && lastUserKey !== lastUserKeyRef.current) {
+        pinnedRef.current = true;
+        pinToBottom();
+      }
+      lastUserKeyRef.current = lastUserKey;
+    }
+    userKeyInitializedRef.current = true;
+  }, [lastUserKey, pinToBottom]);
 
   // Follow the live edge on actual rendered size changes (streamed tokens, images, diagrams,
   // a pending question shrinking the viewport), not on a hand-picked list of props. Content
@@ -98,8 +205,7 @@ export function MessageList({
         pinToBottom();
         return;
       }
-      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      setShowJump(isOverflowing(el) && distFromBottom > BOTTOM_SNAP_PX);
+      setShowJump(isOverflowing(el) && distanceFromBottom(el) > BOTTOM_SNAP_PX);
     };
 
     sync();
@@ -145,12 +251,18 @@ export function MessageList({
       return;
     }
 
-    const distFromBottom = el.scrollHeight - top - el.clientHeight;
+    const distFromBottom = distanceFromBottom(el);
     if (top < prev - 1) {
-      // Any upward movement means the reader deliberately left the live edge: wheel,
-      // touch, keyboard, or scrollbar drag. Check this before the near-bottom snap so
-      // a stream of tiny trackpad deltas cannot be re-pinned before it accumulates.
-      pinnedRef.current = false;
+      if (pinnedRef.current) {
+        // A bare upward position change is not proof of reader intent: content shrinking
+        // (reasoning panel closing, viewport growing) clamps scrollTop while we are still
+        // following. Keep the live edge unless the reader actually scrolled.
+        if (performance.now() > scrollIntentUntilRef.current) {
+          pinToBottom();
+          return;
+        }
+        pinnedRef.current = false;
+      }
       setShowJump(distFromBottom > BOTTOM_SNAP_PX);
     } else if (distFromBottom <= BOTTOM_SNAP_PX) {
       pinnedRef.current = true;

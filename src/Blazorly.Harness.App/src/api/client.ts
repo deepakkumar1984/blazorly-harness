@@ -87,6 +87,20 @@ export function resolveApiTarget(path: string, explicitBaseUrl?: string, explici
   };
 }
 
+/**
+ * URL for media loaded directly by the browser (`<img>`, anchors). Those requests cannot
+ * carry the Authorization header used by JSON API calls, so a remote environment gets the
+ * same token the unlock flow already accepts through `?token=`.
+ */
+export function resolveMediaUrl(path: string): string {
+  const target = getActiveEnvironmentTarget();
+  if (!target.isRemote) return path;
+  const withToken = target.token
+    ? `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(target.token)}`
+    : path;
+  return `${target.baseUrl}${withToken}`;
+}
+
 async function requestJson<T>(
   url: string,
   init?: RequestInit & { explicitBaseUrl?: string; explicitToken?: string | null },

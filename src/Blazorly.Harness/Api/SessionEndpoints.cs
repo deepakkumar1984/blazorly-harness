@@ -726,6 +726,44 @@ internal static class SessionEndpoints
             }
             catch (Exception ex) { return ApiHelpers.MapError(ex); }
         });
+
+        // Markdown responses routinely reference workspace files relatively (for example a
+        // screenshot at docs/evidence/shot.png). The chat page lives at /session/<id>, so the
+        // browser would otherwise resolve those paths against the page URL and get the SPA
+        // instead of the image. Serve images from the session's own workspace here.
+        app.MapGet("/api/session.file", async (string? sessionId, string? path, HttpContext http, SessionFacade facade) =>
+        {
+            if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(path))
+                return Results.BadRequest(new { error = "sessionId and path are required" });
+            try
+            {
+                var session = await facade.OpenSessionAsync(sessionId);
+                var root = session.Header.Cwd;
+                if (string.IsNullOrWhiteSpace(root))
+                    root = facade.WorkspaceOf(session)?.Root;
+                if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                    return Results.NotFound(new { error = "This session has no workspace folder." });
+
+                var full = WorkspaceFiles.Resolve(root, path);
+                if (!File.Exists(full))
+                    return Results.NotFound(new { error = "File not found." });
+                var mime = GuessMime(full);
+                if (!mime.StartsWith("image/", StringComparison.Ordinal))
+                    return Results.Json(
+                        new { error = "Only image files can be displayed inline." },
+                        statusCode: StatusCodes.Status415UnsupportedMediaType);
+                const long maxImageBytes = 64L * 1024 * 1024;
+                if (new FileInfo(full).Length > maxImageBytes)
+                    return Results.Json(
+                        new { error = "Image exceeds the 64 MB display limit." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+
+                http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                http.Response.Headers["Cache-Control"] = "private, no-cache";
+                return Results.File(full, mime);
+            }
+            catch (Exception ex) { return ApiHelpers.MapError(ex); }
+        });
     }
 
     private static Llm.Message? FindQueuedMessage(Agent agent, string messageId)
@@ -748,6 +786,7 @@ internal static class SessionEndpoints
         ".jpg" or ".jpeg" => "image/jpeg",
         ".gif" => "image/gif",
         ".webp" => "image/webp",
+        ".avif" => "image/avif",
         _ => "application/octet-stream",
     };
 

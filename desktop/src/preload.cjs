@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('blazorlyDesktop', {
     return () => ipcRenderer.removeListener('desktop:server-status-changed', listener);
   },
   restartServer: () => ipcRenderer.invoke('desktop:restart-server'),
+  enableRemote: () => ipcRenderer.invoke('desktop:enable-remote'),
+  disableRemote: () => ipcRenderer.invoke('desktop:disable-remote'),
   openLogs: () => ipcRenderer.invoke('desktop:open-logs'),
   copyDiagnostics: () => ipcRenderer.invoke('desktop:copy-diagnostics'),
   openExternal: (url) => ipcRenderer.invoke('desktop:open-external', url),

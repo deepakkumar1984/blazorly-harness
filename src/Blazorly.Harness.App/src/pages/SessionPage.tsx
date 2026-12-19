@@ -8,6 +8,7 @@ import { ChatStatusBar } from '@/components/chat/ChatStatusBar';
 import { Composer } from '@/components/chat/Composer';
 import { InteractionPanel } from '@/components/chat/InteractionPanel';
 import { MessageList } from '@/components/chat/MessageList';
+import { MarkdownWorkspaceScope } from '@/components/chat/MarkdownView';
 import { QueueBar } from '@/components/chat/QueueBar';
 import { SessionHeader } from '@/components/chat/SessionHeader';
 import { SessionRightRail } from '@/components/chat/SessionRightRail';
@@ -167,19 +168,20 @@ export function SessionPage() {
       {sessionView === 'chat' ? (
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <MessageList
-              key={snapshot.id}
-              nodes={snapshot.nodes}
-              hiddenCount={snapshot.hiddenCount}
-              running={snapshot.running}
-              workspaceName={snapshot.workspaceName}
-              onLoadEarlier={() => setTake((t) => t + 150)}
-              onForkAt={snapshot.running ? undefined : (seq) => void handleForkAt(seq)}
-            />
+            <MarkdownWorkspaceScope sessionId={snapshot.id} workspaceId={snapshot.workspaceId}>
+              <MessageList
+                key={snapshot.id}
+                nodes={snapshot.nodes}
+                hiddenCount={snapshot.hiddenCount}
+                running={snapshot.running}
+                workspaceName={snapshot.workspaceName}
+                onLoadEarlier={() => setTake((t) => t + 150)}
+                onForkAt={snapshot.running ? undefined : (seq) => void handleForkAt(seq)}
+              />
+              <ChatStatusBar snapshot={snapshot} onRefresh={refresh} />
 
-            <ChatStatusBar snapshot={snapshot} onRefresh={refresh} />
-
-            <InteractionPanel interactions={snapshot.pendingInteractions} onAnswered={refresh} />
+              <InteractionPanel interactions={snapshot.pendingInteractions} onAnswered={refresh} />
+            </MarkdownWorkspaceScope>
 
             <QueueBar
               sessionId={snapshot.id}

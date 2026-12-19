@@ -16,6 +16,10 @@ const PROBE_TIMEOUT_MS = 1_500;
 const SHUTDOWN_GRACE_MS = 5_000;
 const LOG_TAIL_LINES = 200;
 
+export function buildEngineArgs(port, host = '127.0.0.1') {
+  return ['serve', '--no-open', '--host', host, '--port', String(port)];
+}
+
 async function probe(baseUrl, token = null) {
   try {
     const headers = token ? { authorization: `Bearer ${token}` } : undefined;
@@ -75,12 +79,13 @@ export class ServerManager extends EventEmitter {
    * @param {string} opts.cwd
    * @param {string|null} [opts.attachUrl]  explicit engine URL; spawn is disabled
    */
-  constructor({ logger, binary, preferredPorts, cwd, attachUrl = null }) {
+  constructor({ logger, binary, preferredPorts, cwd, attachUrl = null, host = '127.0.0.1' }) {
     super();
     this.logger = logger;
     this.binary = binary;
     this.preferredPorts = [...new Set(preferredPorts)].filter((p) => Number.isInteger(p) && p > 0);
     this.cwd = cwd;
+    this.host = host;
     this.attach = attachUrl ? parseAttachUrl(attachUrl) : null;
     /** Access token presented to a remote engine; applied as a session cookie. */
     this.authToken = null;
@@ -96,6 +101,7 @@ export class ServerManager extends EventEmitter {
   diagnostics() {
     return {
       status: this.status,
+      host: this.host,
       port: this.port,
       baseUrl: this.baseUrl,
       attachMode: this.attachMode,
@@ -105,6 +111,14 @@ export class ServerManager extends EventEmitter {
       failure: this.failure,
       logTail: [...this.#logTail],
     };
+  }
+
+  setHost(host) {
+    if (host !== '127.0.0.1' && host !== '0.0.0.0') {
+      throw new Error(`Unsupported engine host: ${host}`);
+    }
+    this.host = host;
+    return this.diagnostics();
   }
 
   #setStatus(status, extra = {}) {
@@ -191,7 +205,7 @@ export class ServerManager extends EventEmitter {
   async #spawn(port) {
     this.#setStatus('starting');
     this.failure = null;
-    const args = ['serve', '--no-open', '--port', String(port)];
+    const args = buildEngineArgs(port, this.host);
     this.logger.info('server.spawn', {
       binary: this.binary.file,
       source: this.binary.source,

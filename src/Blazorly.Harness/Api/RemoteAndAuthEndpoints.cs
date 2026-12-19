@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Blazorly.Harness.Services;
@@ -216,12 +217,10 @@ internal static class RemoteAndAuthEndpoints
             DomainAndTunnelManager domainMgr,
             UiHostRuntimeInfo runtime) =>
         {
-            RemotePairCreateRequest? body = null;
-            if (http.Request.ContentLength is > 0)
-            {
-                var (parsed, _) = await ApiHelpers.ReadJsonAsync<RemotePairCreateRequest>(http);
-                body = parsed;
-            }
+            // The body is optional. Read it through the shared helper so chunked JSON bodies
+            // (HttpClient's PostAsJsonAsync, and some proxies) are honored too.
+            var (body, bodyError) = await ApiHelpers.ReadJsonAsync<RemotePairCreateRequest>(http, optional: true);
+            if (bodyError is not null) return bodyError;
 
             var port = runtime.BoundPort > 0 ? runtime.BoundPort : (http.Connection.LocalPort > 0 ? http.Connection.LocalPort : 5080);
             var preferredBase = body?.BaseUrl;
@@ -240,6 +239,21 @@ internal static class RemoteAndAuthEndpoints
                 }
             }
 
+            // A LAN-IP invite on a loopback-only listener can never be redeemed: the phone would
+            // dial a port that is not listening. Refuse to mint a QR that looks valid but is
+            // guaranteed to fail. Hostnames are allowed because they may be reverse proxied.
+            if (runtime.IsLoopbackOnly
+                && Uri.TryCreate(preferredBase, UriKind.Absolute, out var baseUri)
+                && IPAddress.TryParse(baseUri.Host.Trim('[', ']'), out var baseAddress)
+                && !IPAddress.IsLoopback(baseAddress))
+            {
+                return Results.Json(new
+                {
+                    error = "This server is only listening on this computer. Turn on Wi-Fi access (or start it with --host 0.0.0.0) before creating a pairing code for a local network address.",
+                    code = "REMOTE_LISTENER_LOOPBACK_ONLY",
+                }, statusCode: StatusCodes.Status409Conflict);
+            }
+
             var invite = store.CreatePairingInvite(preferredBase);
             return Results.Json(new
             {
@@ -253,7 +267,10 @@ internal static class RemoteAndAuthEndpoints
         });
 
         app.MapPost("/api/remote.token.show", (RemoteAccessStore store) =>
-            Results.Json(new { token = store.HostToken }));
+        {
+            store.ReloadFromDisk();
+            return Results.Json(new { token = store.HostToken });
+        });
 
         app.MapPost("/api/remote.token.rotate", (HttpContext http, UiAccessGate gate, RemoteAccessStore store) =>
         {

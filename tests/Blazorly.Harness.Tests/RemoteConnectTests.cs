@@ -59,7 +59,9 @@ public class RemoteConnectTests : BootstrapperTestBase
             // QR 6-digit pairing invite mints a dedicated revocable device token
             var invite = store.CreatePairingInvite("http://100.64.0.9:5080");
             Assert.Contains("?pair=", invite.WebPairUrl);
-            var (ok, devToken, devRecord, _) = store.RedeemPairingCode(invite.Code, "Test iPhone", "ios");
+            // A desktop window and background daemon can be different server processes sharing
+            // ~/.blazorly. The fresh invite must therefore survive the handoff between instances.
+            var (ok, devToken, devRecord, _) = reloaded.RedeemPairingCode(invite.Code, "Test iPhone", "ios");
             Assert.True(ok);
             Assert.NotNull(devToken);
             Assert.StartsWith("blz_dev_", devToken);
@@ -71,7 +73,7 @@ public class RemoteConnectTests : BootstrapperTestBase
             Assert.True(gate.IsAuthorized(ctx));
 
             // One-time code cannot be redeemed twice
-            var replay = store.RedeemPairingCode(invite.Code, "Attacker", "web");
+            var replay = new RemoteAccessStore(dir).RedeemPairingCode(invite.Code, "Attacker", "web");
             Assert.False(replay.Ok);
 
             // Revoking the device immediately blocks its token while keeping HostToken valid
@@ -92,6 +94,51 @@ public class RemoteConnectTests : BootstrapperTestBase
             Assert.Equal("approved", polled.Status);
             Assert.NotNull(polled.Token);
             Assert.True(store.ValidateToken(polled.Token));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task RemoteAccessStore_HandedOffInvite_RedeemsExactlyOnceUnderConcurrency()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "blazorly-remote-race-" + Guid.NewGuid().ToString("N")[..10]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var creator = new RemoteAccessStore(dir);
+            var invite = creator.CreatePairingInvite("http://192.168.1.42:5080");
+
+            // A desktop window and its daemon (or two engines started at once) share one home.
+            // They serialize through remote.json.lock, so only one may consume the invite.
+            var attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+                new RemoteAccessStore(dir).RedeemPairingCode(invite.Code, $"Phone {i}", "ios"))));
+
+            Assert.Single(attempts, attempt => attempt.Ok);
+            var devices = new RemoteAccessStore(dir).ListDevices();
+            Assert.Single(devices);
+            Assert.Equal("Phone " + Array.FindIndex(attempts, attempt => attempt.Ok), devices[0].Name);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RemoteAccessStore_ExpiredHandedOffInvite_IsRejected()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "blazorly-remote-expired-" + Guid.NewGuid().ToString("N")[..10]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var invite = new RemoteAccessStore(dir).CreatePairingInvite("http://192.168.1.42:5080", TimeSpan.Zero);
+            var (ok, _, _, error) = new RemoteAccessStore(dir).RedeemPairingCode(invite.Code, "Late Phone", "ios");
+            Assert.False(ok);
+            Assert.Contains("expired", error, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(new RemoteAccessStore(dir).ListDevices());
         }
         finally
         {
@@ -376,6 +423,75 @@ public class RemoteConnectTests : BootstrapperTestBase
             using var pairDoc = JsonDocument.Parse(await pairRes.Content.ReadAsStringAsync());
             var webPairUrl = pairDoc.RootElement.GetProperty("webPairUrl").GetString()!;
             Assert.StartsWith("https://code.example.com/?pair=", webPairUrl);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task LoopbackOnlyServer_RejectsLanPairingUrl_AndAcceptsLoopbackUrl()
+    {
+        var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true);
+        var remoteStore = new RemoteAccessStore(Home);
+        var gate = new UiAccessGate(null, remoteStore);
+        await using var app = await UiHost.BuildAppAsync([], uiArgs, gate, remoteStore, enableAutoUpdateCheck: false);
+        await app.StartAsync();
+        try
+        {
+            var baseUri = new Uri(app.Urls.First());
+            using var client = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(15) };
+
+            // A loopback listener cannot be reached at the LAN address the QR would contain.
+            var lan = await client.PostAsJsonAsync("/api/remote.pair.create", new { baseUrl = "http://192.168.1.42:5080" });
+            Assert.Equal(HttpStatusCode.Conflict, lan.StatusCode);
+            using (var lanDoc = JsonDocument.Parse(await lan.Content.ReadAsStringAsync()))
+                Assert.Contains("only listening on this computer",
+                    lanDoc.RootElement.GetProperty("error").GetString());
+
+            // The same feature still works for an address that can reach a loopback listener.
+            var local = await client.PostAsJsonAsync("/api/remote.pair.create", new { baseUrl = "http://localhost:5080" });
+            Assert.Equal(HttpStatusCode.OK, local.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task PairingInvite_IsRedeemableBySecondServerInstanceSharingHome()
+    {
+        var firstProcess = new RemoteAccessStore(Home);
+        var invite = firstProcess.CreatePairingInvite("http://192.168.1.42:5080");
+
+        // Stand up a fresh engine with its own store over the same home, as happens when the
+        // desktop window hands over to a background daemon.
+        var uiArgs = new UiArgs(Port: 0, NoOpen: true, PortExplicit: true, Host: "127.0.0.1", HostExplicit: true);
+        var secondProcess = new RemoteAccessStore(Home);
+        var gate = new UiAccessGate(null, secondProcess);
+        await using var app = await UiHost.BuildAppAsync([], uiArgs, gate, secondProcess, enableAutoUpdateCheck: false);
+        await app.StartAsync();
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromSeconds(15) };
+            var res = await client.PostAsJsonAsync("/api/auth.unlock", new
+            {
+                pairingCode = invite.Code,
+                deviceName = "Handoff Phone",
+                platform = "ios",
+            });
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var token = doc.RootElement.GetProperty("token").GetString();
+            Assert.StartsWith("blz_dev_", token);
+
+            // The first process must also honor the token minted by the second one.
+            var ctx = new DefaultHttpContext();
+            ctx.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.99");
+            ctx.Request.Headers.Authorization = $"Bearer {token}";
+            Assert.True(new UiAccessGate(null, firstProcess).IsAuthorized(ctx));
         }
         finally
         {

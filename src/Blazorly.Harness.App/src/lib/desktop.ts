@@ -5,6 +5,8 @@ export interface BlazorlyDesktopBridge {
   getServerStatus: () => Promise<unknown>;
   onServerStatus: (cb: (status: unknown) => void) => () => void;
   restartServer: () => Promise<void>;
+  enableRemote: () => Promise<{ ok: boolean; restarting?: boolean; error?: string }>;
+  disableRemote: () => Promise<{ ok: boolean; restarting?: boolean; error?: string }>;
   openLogs: () => Promise<void>;
   copyDiagnostics: () => Promise<void>;
   openExternal: (url: string) => Promise<void>;

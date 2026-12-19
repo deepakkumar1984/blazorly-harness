@@ -45,6 +45,8 @@ export function registerIpc({ logger, server, getWindow, actions }) {
     await actions.restartServer();
     return server.diagnostics();
   });
+  handle('desktop:enable-remote', () => actions.enableRemote());
+  handle('desktop:disable-remote', () => actions.disableRemote());
   handle('desktop:open-logs', () => {
     if (logger.filePath) shell.showItemInFolder(logger.filePath);
     return true;

@@ -920,6 +920,49 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         return doc.RootElement.Clone();
     }
 
+    [Fact]
+    public async Task SessionFile_ServesWorkspaceImages_ButNotOtherFilesOrEscapes()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("session-file");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "Images", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var sessionId = created.GetProperty("id").GetString()!;
+
+            var imageDir = Path.Combine(wsDir, "docs", "phase-7-evidence");
+            Directory.CreateDirectory(imageDir);
+            var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03 };
+            await File.WriteAllBytesAsync(Path.Combine(imageDir, "before-hq.png"), png);
+            await File.WriteAllTextAsync(Path.Combine(wsDir, "notes.md"), "# not an image");
+            var outsideDir = CreateTempWorkspace("session-file-outside");
+            await File.WriteAllBytesAsync(Path.Combine(outsideDir, "escape.png"), png);
+            var escapePath = Path.GetRelativePath(wsDir, Path.Combine(outsideDir, "escape.png")).Replace('\\', '/');
+
+            // Relative markdown image targets in a final answer resolve to this route.
+            var imageUrl = $"/api/session.file?sessionId={Uri.EscapeDataString(sessionId)}&path={Uri.EscapeDataString("docs/phase-7-evidence/before-hq.png")}";
+            var imageRes = await host.Client.GetAsync(imageUrl);
+            Assert.Equal(HttpStatusCode.OK, imageRes.StatusCode);
+            Assert.Equal("image/png", imageRes.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("nosniff", Assert.Single(imageRes.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal(png, await imageRes.Content.ReadAsByteArrayAsync());
+
+            var markdownRes = await host.Client.GetAsync(
+                $"/api/session.file?sessionId={Uri.EscapeDataString(sessionId)}&path=notes.md");
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, markdownRes.StatusCode);
+
+            var escapeRes = await host.Client.GetAsync(
+                $"/api/session.file?sessionId={Uri.EscapeDataString(sessionId)}&path={Uri.EscapeDataString(escapePath)}");
+            Assert.Equal(HttpStatusCode.BadRequest, escapeRes.StatusCode);
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
     private void CleanupTempDirs()
     {
         foreach (var dir in _tempDirs)
