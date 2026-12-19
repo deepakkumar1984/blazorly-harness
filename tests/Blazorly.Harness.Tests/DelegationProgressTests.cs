@@ -486,6 +486,101 @@ public class DelegationProgressTests
     }
 
     [Fact]
+    public void ConversationFold_ChildActivityFollowsLiveChild_AndRestartClearsStaleFailure()
+    {
+        var harness = TestHarness.Create();
+        var parent = new Session(new SessionHeader { Id = "session-parent-child-state", CreatedAt = 1, Cwd = "/tmp" });
+        var child = harness.Sessions.Create("session-sub-child-state",
+            new SessionMeta(Cwd: "/tmp", ParentSession: parent.Id, DelegationDepth: 1));
+
+        // The parent recorded a failed delegation.
+        parent.Append(SessionEventTypes.SubagentStatus,
+            new SessionPayloads.SubagentStatusPayload(child.Id, "worker", "error", "old failure"));
+        child.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+        child.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1));
+        child.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1));
+        child.Append(SessionEventTypes.TurnEnd,
+            new SessionPayloads.TurnEnd(1, new TurnEndReason.Error("provider down", "QUOTA")));
+
+        var assembler = new ConversationAssembler(harness.Tools, meter: null, harness.Sessions, harness.Agents);
+        var failed = Assert.Single(assembler.Fold(parent, agent: null).Delegations);
+        Assert.Equal("error", failed.Status);
+        Assert.Equal("(the subagent failed: provider down)", failed.Summary);
+        Assert.Equal("Thinking", failed.Activity);
+
+        // The human opens the child and restarts it: its new turn is open and thinking.
+        child.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(2));
+        child.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(2, 1));
+        child.Append(SessionEventTypes.AssistantChunk,
+            new SessionPayloads.AssistantChunk(2, 1, new ReasoningDeltaChunk(0, "re-planning")));
+
+        var thinking = Assert.Single(assembler.Fold(parent, agent: null).Delegations);
+        Assert.Equal("running", thinking.Status);
+        Assert.True(thinking.IsInProgress);
+        Assert.Null(thinking.Summary); // stale failure reason is cleared while restarting
+        Assert.Equal("Thinking", thinking.Activity);
+
+        // A tool call in flight becomes the current activity.
+        child.Append(SessionEventTypes.ToolCall,
+            new SessionPayloads.ToolCall(2, 1, "call-1", "bash", "{\"command\":\"dotnet test\"}"));
+        var runningTool = Assert.Single(assembler.Fold(parent, agent: null).Delegations);
+        Assert.Equal("running", runningTool.Status);
+        Assert.Contains("bash", runningTool.Activity);
+        Assert.Contains("dotnet test", runningTool.Activity);
+
+        // The restarted turn completes: status and summary flip to the fresh outcome.
+        var surfaceAppend = new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append());
+        child.Append(SessionEventTypes.ToolResult,
+            new SessionPayloads.ToolResult(2, 1, Message.CreateToolResult("call-1", [new TextBlock("ok")])), surfaceAppend);
+        child.Append(SessionEventTypes.AssistantMessage,
+            new SessionPayloads.AssistantMessage(2, 1, Message.CreateAssistant("scripted", "test", [new TextBlock("fixed on restart")])), surfaceAppend);
+        child.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(2, 1));
+        child.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(2, new TurnEndReason.Completed()));
+
+        var finished = Assert.Single(assembler.Fold(parent, agent: null).Delegations);
+        Assert.Equal("finished", finished.Status);
+        Assert.False(finished.IsInProgress);
+        Assert.Equal("fixed on restart", finished.Summary);
+        Assert.Contains("bash", finished.Activity);
+        Assert.Contains("dotnet test", finished.Activity);
+    }
+
+    [Fact]
+    public void ProbeDelegation_TracksStreamingChunkAndSettledAssistantActivity()
+    {
+        var harness = TestHarness.Create();
+        var child = harness.Sessions.Create("session-sub-probe",
+            new SessionMeta(Cwd: "/tmp", ParentSession: "parent", DelegationDepth: 1));
+
+        child.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+        child.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1));
+        child.Append(SessionEventTypes.AssistantChunk,
+            new SessionPayloads.AssistantChunk(1, 1, new TextDeltaChunk(0, "hello")));
+
+        var streaming = child.ProbeDelegation();
+        Assert.True(streaming.IsOpen);
+        Assert.Equal("text-delta", streaming.LatestChunkType);
+        Assert.True(streaming.PendingToolCount == 0);
+
+        // Once the step's assistant message settles, stale chunks must not read as streaming.
+        child.Append(SessionEventTypes.AssistantMessage,
+            new SessionPayloads.AssistantMessage(1, 1, Message.CreateAssistant("scripted", "test", [new TextBlock("hello there")])),
+            new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append()));
+        var betweenSteps = child.ProbeDelegation();
+        Assert.True(betweenSteps.IsOpen);
+        Assert.Null(betweenSteps.LatestChunkType);
+        Assert.True(betweenSteps.HasAssistantMessageInTurn);
+        Assert.Equal("hello there", betweenSteps.LastAssistantText);
+
+        child.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1));
+        child.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+        var settled = child.ProbeDelegation();
+        Assert.False(settled.IsOpen);
+        Assert.Equal("completed", SubagentService.FinishKindOf(settled.EndReason!));
+        Assert.Equal("finished", SubagentService.StatusOf(SubagentService.FinishKindOf(settled.EndReason!)));
+    }
+
+    [Fact]
     public async Task AskUserQuestion_FromDelegatedChild_NeverBlocksAndAnswersAutonomously()
     {
         await using var harness = TestHarness.Create(options =>

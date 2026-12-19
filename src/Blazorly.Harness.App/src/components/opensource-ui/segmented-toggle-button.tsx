@@ -136,6 +136,8 @@ export const SegmentedToggleButton = forwardRef<
             key={option.value}
             type="button"
             role="tab"
+            aria-label={option.label}
+            title={option.label}
             aria-selected={safeActive === index}
             tabIndex={safeActive === index ? 0 : -1}
             onClick={() => select(index)}

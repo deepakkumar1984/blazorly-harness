@@ -94,6 +94,7 @@ export interface DelegationView {
   startedAt: number;
   startedSeq: number;
   isInProgress: boolean;
+  activity?: string | null;
 }
 
 export interface ContextMeterReading {

@@ -244,68 +244,18 @@ public class SwarmTests
     }
 
     [Fact]
-    public async Task ReviewTool_FreshReviewerReturnsStructuredVerdict()
+    public async Task WorkflowPlugin_DoesNotExposeIndependentReviewerTool()
     {
-        await using var harness = TestHarness.Create(options =>
-        {
-            var text = Flatten(options);
-            if (text.Contains("Review the completed work"))
-                return Scripted.Text("""{"verdict":"concerns","notes":"build passes, one test skipped","issues":[{"severity":"minor","location":"tests/Foo.cs:42","description":"skipped assertion"}],"followups":["unskip the test"]}""");
-            return Scripted.Text("lead turn done");
-        });
-        var subagents = SubagentService.Mount(harness.Ctx);
-        new WorkflowPlugin().Apply(harness.Ctx);
-        var lead = harness.CreateAgent();
-
-        // the reviewer forks the lead's log: settle one turn first so the fork has a boundary
-        lead.Followup(Message.CreateUserText("do some work"));
-        await lead.WhenIdleAsync();
-
-        var result = await harness.Tools.Execute(Input(lead, "review", new { scope = "the feature branch changes", focus = "tests" }));
-        Assert.False(result.IsError);
-
-        var value = result.Value.GetValueOrDefault();
-        Assert.Equal("concerns", value.GetProperty("verdict").GetString());
-        Assert.Contains("skipped", value.GetProperty("notes").GetString());
-        var issue = Assert.Single(value.GetProperty("issues").EnumerateArray());
-        Assert.Equal("minor", issue.GetProperty("severity").GetString());
-        Assert.Equal("tests/Foo.cs:42", issue.GetProperty("location").GetString());
-        Assert.Equal("unskip the test", Assert.Single(value.GetProperty("followups").EnumerateArray()).GetString());
-
-        // the reviewer starts fresh: a child session with no seeded conversation
-        var reviewerId = value.GetProperty("session_id").GetString();
-        var reviewer = subagents.GetChild(reviewerId!);
-        Assert.NotNull(reviewer);
-        Assert.Equal(lead.Id, reviewer!.Session.Header.ParentSession);
-        Assert.Equal(0, reviewer.Session.Header.SeedLength);
-        Assert.Contains("Reviewer verdict: concerns", Rendered(result));
-
-        // one completed review per session: a second call is refused, not re-run
-        var second = await harness.Tools.Execute(Input(lead, "review", new { scope = "the same work again" }));
-        Assert.True(second.IsError);
-        Assert.Contains("already used its independent review", Rendered(second));
-    }
-
-    [Fact]
-    public async Task ReviewTool_UnparseableVerdict_ReportsDiagnostic()
-    {
-        await using var harness = TestHarness.Create(options =>
-            Flatten(options).Contains("Review the completed work")
-                ? Scripted.Text("looks fine to me")
-                : Scripted.Text("lead turn done"));
+        await using var harness = TestHarness.Create(_ => Scripted.Text("lead turn done"));
         SubagentService.Mount(harness.Ctx);
         new WorkflowPlugin().Apply(harness.Ctx);
         var lead = harness.CreateAgent();
-        lead.Followup(Message.CreateUserText("do some work"));
-        await lead.WhenIdleAsync();
 
-        var result = await harness.Tools.Execute(Input(lead, "review", new { scope = "the work" }));
-        Assert.False(result.IsError);
-
-        var value = result.Value.GetValueOrDefault();
-        Assert.Equal("concerns", value.GetProperty("verdict").GetString());
-        Assert.NotNull(value.GetProperty("diagnostic").GetString());
-        Assert.Contains("diagnostic", Rendered(result));
+        var tools = harness.Tools.Schemas(lead.ScopeKey).Select(s => s.Name).ToHashSet();
+        Assert.Contains("swarm", tools);
+        Assert.Contains("workflow", tools);
+        Assert.Contains("ralph", tools);
+        Assert.DoesNotContain("review", tools);
     }
 }
 

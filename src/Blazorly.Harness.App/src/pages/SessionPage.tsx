@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, MessageSquarePlus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/api/client';
+import { ChatStatusBar } from '@/components/chat/ChatStatusBar';
 import { Composer } from '@/components/chat/Composer';
 import { InteractionPanel } from '@/components/chat/InteractionPanel';
 import { MessageList } from '@/components/chat/MessageList';
@@ -63,7 +64,11 @@ export function SessionPage() {
     queryFn: () => api.getSessionSnapshot(sessionId, take),
     enabled: sessionId.length > 0,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
-    refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      return data.running || data.delegations.some((d) => d.isInProgress) ? 1500 : false;
+    },
   });
 
   useEffect(() => {
@@ -163,6 +168,7 @@ export function SessionPage() {
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <MessageList
+              key={snapshot.id}
               nodes={snapshot.nodes}
               hiddenCount={snapshot.hiddenCount}
               running={snapshot.running}
@@ -170,6 +176,8 @@ export function SessionPage() {
               onLoadEarlier={() => setTake((t) => t + 150)}
               onForkAt={snapshot.running ? undefined : (seq) => void handleForkAt(seq)}
             />
+
+            <ChatStatusBar snapshot={snapshot} onRefresh={refresh} />
 
             <InteractionPanel interactions={snapshot.pendingInteractions} onAnswered={refresh} />
 

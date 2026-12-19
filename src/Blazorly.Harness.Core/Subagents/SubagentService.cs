@@ -464,12 +464,24 @@ public sealed class SubagentService
             : "You are a delegated subagent: complete the task you are given autonomously, then stop.";
 
     /// <summary>Maps a child's turn outcome onto the delegations-panel status vocabulary.</summary>
-    private static string StatusOf(string finishKind) => finishKind switch
+    public static string StatusOf(string finishKind) => finishKind switch
     {
         "completed" => "finished",
         "error" => "error",
         "aborted" => "aborted",
         _ => "finished",
+    };
+
+    /// <summary>Maps a settled turn's end reason onto the finish-kind vocabulary used above.</summary>
+    public static string FinishKindOf(TurnEndReason reason) => reason switch
+    {
+        TurnEndReason.Aborted => "aborted",
+        // An interrupt landing mid-request surfaces as a cancelled request, not a
+        // model failure: the panel should read "aborted", not "error".
+        TurnEndReason.Error error when error.Code == LlmErrorCodes.Aborted => "aborted",
+        TurnEndReason.Error => "error",
+        TurnEndReason.MaxTokens => "max-tokens",
+        _ => "completed",
     };
 
     /// <summary>
@@ -701,16 +713,7 @@ public sealed class SubagentService
             if (e.Type != SessionEventTypes.TurnEnd) continue;
             var reason = SessionEventRead.TurnEndReasonOf(e);
             if (reason is TurnEndReason.Error failure) errorMessage = failure.Message;
-            finishKind = reason switch
-            {
-                TurnEndReason.Aborted => "aborted",
-                // An interrupt landing mid-request surfaces as a cancelled request, not a
-                // model failure: the panel should read "aborted", not "error".
-                TurnEndReason.Error error when error.Code == LlmErrorCodes.Aborted => "aborted",
-                TurnEndReason.Error => "error",
-                TurnEndReason.MaxTokens => "max-tokens",
-                _ => "completed",
-            };
+            finishKind = FinishKindOf(reason);
         }
         for (var i = session.Events.Count - 1; i >= 0; i--)
         {

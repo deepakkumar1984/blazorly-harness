@@ -22,7 +22,7 @@ public sealed class ToolGroupTests : BootstrapperTestBase
         Assert.Single(new[] { "subagent", "team", "team_task", "report", "subagent_start", "spawn_teammate", "team_task_create" }.Select(Group).Distinct());
         Assert.Single(new[] { "bash", "run_code", "terminal", "terminal_open", "terminal_send" }.Select(Group).Distinct());
         Assert.Single(new[] { "read", "write", "edit", "grep", "glob", "spill_read", "read_image" }.Select(Group).Distinct());
-        Assert.Single(new[] { "ralph", "swarm", "workflow", "review" }.Select(Group).Distinct());
+        Assert.Single(new[] { "ralph", "swarm", "workflow" }.Select(Group).Distinct());
         Assert.Single(new[] { "session_history", "session_search", "session_trace", "session_event_read" }.Select(Group).Distinct());
         // Distinct families stay distinct — grouping everything together would be no grouping at all.
         Assert.NotEqual(Group("read"), Group("bash"));

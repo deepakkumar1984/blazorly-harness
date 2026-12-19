@@ -523,10 +523,12 @@ public static class AcpServer
             }
             case SessionEventTypes.TodoClear:
             {
+                var clear = SessionEventRead.TodoClearOf(@event);
+                var remaining = clear.Todos ?? [];
                 yield return new
                 {
                     sessionUpdate = "plan",
-                    entries = Array.Empty<object>(),
+                    entries = remaining.Select(t => new { content = t.Content, priority = "medium", status = t.Status }).ToArray(),
                 };
                 break;
             }

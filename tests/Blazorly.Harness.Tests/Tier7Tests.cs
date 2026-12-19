@@ -197,7 +197,7 @@ public class SubagentToolPipelineTests
     }
 
     [Fact]
-    public async Task SubagentStart_RolesAndSlimPrompt_EnforceReadOnlyAndVerdictGate()
+    public async Task SubagentStart_RolesAndSlimPrompt_EnforceReadOnlyAndRejectReviewerRole()
     {
         var seenSchemas = new Dictionary<string, HashSet<string>>();
         var seenPrompts = new Dictionary<string, string>();
@@ -208,7 +208,7 @@ public class SubagentToolPipelineTests
             {
                 seenSchemas[sid] = (options.Tools ?? []).Select(t => t.Name).ToHashSet();
                 seenPrompts[sid] = options.System ?? "";
-                return Scripted.Text("""{"verdict":"pass","notes":"clean diff","issues":[],"followups":[]}""");
+                return Scripted.Text("child report");
             }
             return Scripted.Text("lead done");
         });
@@ -242,35 +242,17 @@ public class SubagentToolPipelineTests
         Assert.Contains("delegated Senior Software Engineering subagent", seenPrompts[expId]);
         Assert.DoesNotContain("## 7. Response Format", seenPrompts[expId]);
 
-        // Reviewer role: read-only tools, structured verdict, once per parent session.
+        // The independent reviewer role was removed from model tools; reviews are slash-command only.
         var review = await harness.Tools.Execute(new ToolExecutionInput
         {
             Name = "subagent",
             Arguments = JsonSerializer.SerializeToElement(new { action = "start", prompt = "review patch", role = "reviewer" }),
-            CallId = "call_rev1",
+            CallId = "call_rev",
             Signal = CancellationToken.None,
             Agent = lead,
         });
-        Assert.False(review.IsError, review.Error?.Message ?? "no error");
-        var revId = review.Value!.Value.GetProperty("session_id").GetString()!;
-        Assert.Contains("read", seenSchemas[revId]);
-        Assert.DoesNotContain("write", seenSchemas[revId]);
-        Assert.Equal("pass", review.Value!.Value.GetProperty("verdict").GetString());
-        Assert.Contains("Reviewer verdict: pass", LastText(review));
-
-        var secondReview = await harness.Tools.Execute(new ToolExecutionInput
-        {
-            Name = "subagent",
-            Arguments = JsonSerializer.SerializeToElement(new { action = "start", prompt = "review again", role = "reviewer" }),
-            CallId = "call_rev2",
-            Signal = CancellationToken.None,
-            Agent = lead,
-        });
-        Assert.True(secondReview.IsError);
-        Assert.Equal("REVIEW_LIMIT", secondReview.Error!.Info!.Code);
-
-        static string LastText(ToolExecutionResult r)
-            => string.Join("\n", r.Content.OfType<TextBlock>().Select(b => b.Text));
+        Assert.True(review.IsError);
+        Assert.Equal("INVALID_ARGS", review.Error!.Info!.Code);
     }
 }
 

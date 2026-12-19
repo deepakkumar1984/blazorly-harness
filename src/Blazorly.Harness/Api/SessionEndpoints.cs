@@ -21,6 +21,8 @@ internal static class SessionEndpoints
         new("/plan", "", "toggle plan mode (restricts mutations until approved)"),
         new("/goal", "<objective>", "set a persistent goal"),
         new("/compact", "", "summarize older context, keep the recent tail"),
+        new("/review", "[focus]", "review the work done in this session (read-only)"),
+        new("/security-audit", "[scope]", "run a full read-only security audit"),
         new("/help", "", "list commands"),
     ];
 
@@ -512,15 +514,15 @@ internal static class SessionEndpoints
 
         app.MapPost("/api/session.todos.clear", async (HttpContext http, SessionFacade facade) =>
         {
-            var (body, error) = await ApiHelpers.ReadJsonAsync<SessionIdRequest>(http);
+            var (body, error) = await ApiHelpers.ReadJsonAsync<ClearTodosRequest>(http);
             if (error is not null) return error;
             if (body is null || string.IsNullOrWhiteSpace(body.SessionId)) return Results.BadRequest(new { error = "sessionId is required" });
             try
             {
                 await facade.OpenSessionAsync(body.SessionId);
-                facade.ClearTodos(body.SessionId);
+                var cleared = facade.ClearTodos(body.SessionId, body.Mode);
                 await facade.FlushAsync(body.SessionId);
-                return Results.Json(new { ok = true });
+                return Results.Json(new { ok = true, cleared });
             }
             catch (Exception ex) { return ApiHelpers.MapError(ex); }
         });
@@ -754,6 +756,7 @@ internal static class SessionEndpoints
     public sealed record SetModelRequest(string? SessionId, string? Provider, string? Model, string? ReasoningEffort);
     public sealed record SetSandboxRequest(string? SessionId, string? Mode);
     public sealed record GenerateDocsRequest(string? SessionId, int? Depth, string? Provider, string? Model, string? ReasoningEffort);
+    public sealed record ClearTodosRequest(string? SessionId, string? Mode = null);
     public sealed record DismissDelegationRequest(string? SessionId, string? ChildSessionId);
     public sealed record ClearDelegationsRequest(string? SessionId, string? Mode);
     public sealed record QueueItemRequest(string? SessionId, string? MessageId);

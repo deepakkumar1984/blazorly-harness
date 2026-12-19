@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -31,6 +31,33 @@ interface MessageListProps {
   onForkAt?: (seq: number) => void;
 }
 
+const BOTTOM_SNAP_PX = 24;
+
+function isOverflowing(el: HTMLElement): boolean {
+  return el.scrollHeight > el.clientHeight + 1;
+}
+
+/**
+ * True when a nested scroller under the pointer will consume an upward scroll before it
+ * chains to the chat. Without this, wheeling inside an expanded tool result would unpin
+ * the transcript and flash "Jump to latest" even though the chat itself never moved.
+ */
+function innerConsumesUpScroll(target: EventTarget | null, root: HTMLElement): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== root) {
+    const el = node as HTMLElement;
+    if (el.clientHeight > 0 && isOverflowing(el)) {
+      const style = getComputedStyle(el);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+        if (el.scrollTop > 0) return true;
+        if (style.overscrollBehaviorY === 'contain' || style.overscrollBehaviorY === 'none') return true;
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
 export function MessageList({
   nodes,
   hiddenCount,
@@ -40,30 +67,97 @@ export function MessageList({
   onForkAt,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const touchStartYRef = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
 
-  const lastNode = nodes[nodes.length - 1];
-  const lastKey = lastNode?.key;
-  const lastBlocksLen = lastNode?.blocks?.length ?? 0;
-  const lastBlocksTextLen = (lastNode?.blocks ?? []).reduce(
-    (sum, b) => sum + ('text' in b ? b.text.length : 0),
-    0,
-  );
-
-  useEffect(() => {
+  const pinToBottom = useCallback(() => {
     const el = scrollRef.current;
-    if (!el || !pinnedRef.current) return;
+    if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [nodes.length, lastKey, lastBlocksLen, lastBlocksTextLen, running]);
+    lastScrollTopRef.current = el.scrollTop;
+  }, []);
+
+  const unpin = useCallback(() => {
+    pinnedRef.current = false;
+    setShowJump(true);
+  }, []);
+
+  // Follow the live edge on actual rendered size changes (streamed tokens, images, diagrams,
+  // a pending question shrinking the viewport), not on a hand-picked list of props. Content
+  // growth alone never fires a scroll event, so this is the reliable source of truth.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+
+    const sync = () => {
+      if (pinnedRef.current) {
+        pinToBottom();
+        return;
+      }
+      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setShowJump(isOverflowing(el) && distFromBottom > BOTTOM_SNAP_PX);
+    };
+
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [pinToBottom]);
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY >= 0 || e.ctrlKey) return;
+    const el = scrollRef.current;
+    if (!el || !isOverflowing(el) || el.scrollTop <= 0) return;
+    if (innerConsumesUpScroll(e.target, el)) return;
+    unpin();
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartYRef.current = e.touches.item(0)?.clientY ?? null;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const startY = touchStartYRef.current;
+    const touch = e.touches.item(0);
+    if (startY === null || !touch || touch.clientY - startY <= 2) return;
+    const el = scrollRef.current;
+    if (!el || !isOverflowing(el) || el.scrollTop <= 0) return;
+    if (innerConsumesUpScroll(e.target, el)) return;
+    touchStartYRef.current = null;
+    unpin();
+  };
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const isNearBottom = distFromBottom < 96;
-    pinnedRef.current = isNearBottom;
-    setShowJump(!isNearBottom && nodes.length > 0);
+    const top = el.scrollTop;
+    const prev = lastScrollTopRef.current;
+    lastScrollTopRef.current = top;
+
+    if (!isOverflowing(el)) {
+      pinnedRef.current = true;
+      setShowJump(false);
+      return;
+    }
+
+    const distFromBottom = el.scrollHeight - top - el.clientHeight;
+    if (top < prev - 1) {
+      // Any upward movement means the reader deliberately left the live edge: wheel,
+      // touch, keyboard, or scrollbar drag. Check this before the near-bottom snap so
+      // a stream of tiny trackpad deltas cannot be re-pinned before it accumulates.
+      pinnedRef.current = false;
+      setShowJump(distFromBottom > BOTTOM_SNAP_PX);
+    } else if (distFromBottom <= BOTTOM_SNAP_PX) {
+      pinnedRef.current = true;
+      setShowJump(false);
+    } else if (!pinnedRef.current) {
+      setShowJump(true);
+    }
   };
 
   const jumpToBottom = () => {
@@ -79,9 +173,18 @@ export function MessageList({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="h-full overflow-y-auto px-4 pt-6 pb-10"
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={() => {
+          touchStartYRef.current = null;
+        }}
+        onTouchCancel={() => {
+          touchStartYRef.current = null;
+        }}
+        className="absolute inset-0 overflow-y-auto px-4 pt-6 pb-10 [overflow-anchor:none]"
       >
-        <div className="mx-auto w-full max-w-[76ch] space-y-2.5">
+        <div ref={contentRef} className="mx-auto w-full max-w-[76ch] space-y-2.5">
           {hiddenCount > 0 && (
             <div className="flex justify-center pb-2">
               <DepthOutlineButton size="xs" onClick={onLoadEarlier}>

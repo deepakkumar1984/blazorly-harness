@@ -124,7 +124,8 @@ public class DelegationGuardTests
         var leadTools = harness.Tools.Schemas(lead.ScopeKey).Select(s => s.Name).ToHashSet();
         Assert.Contains("subagent", leadTools);
         Assert.Contains("team", leadTools);
-        Assert.Contains("review", leadTools);
+        Assert.DoesNotContain("review", leadTools);
+        Assert.Contains("swarm", leadTools);
     }
 
     [Fact]

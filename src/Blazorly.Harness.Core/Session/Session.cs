@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Blazorly.Harness.Llm;
 
 namespace Blazorly.Harness.Core.Sessions;
@@ -305,22 +306,102 @@ public sealed class Session
         }
     }
 
-    /// <summary>Latest todo list (whole-snapshot, latest wins). A <c>todo/clear</c> after the
-    /// newest snapshot resets the list: the panel hides until the next snapshot arrives.</summary>
+    /// <summary>Latest todo list (whole-snapshot, latest wins). A full <c>todo/clear</c> resets the
+    /// list until the next snapshot arrives; a completed-only <c>todo/clear</c> drops completed
+    /// entries while preserving pending and in-progress tasks (and keeps those cleared completed
+    /// items hidden if a later <c>todo/write</c> echoes them back still completed).</summary>
     public IReadOnlyList<TodoItem>? LatestTodos()
     {
         lock (_gate)
         {
             for (var i = _log.Count - 1; i >= 0; i--)
             {
-                if (_log[i].Type == SessionEventTypes.TodoWrite)
-                    return SessionEventRead.TodosOf(_log[i]);
-                if (_log[i].Type == SessionEventTypes.TodoClear)
-                    return [];
+                var e = _log[i];
+                if (e.Type == SessionEventTypes.TodoWrite)
+                    return ApplyCompletedClears(SessionEventRead.TodosOf(e), i - 1);
+                if (e.Type == SessionEventTypes.TodoClear)
+                {
+                    var clear = SessionEventRead.TodoClearOf(e);
+                    if (!IsCompletedOnlyClear(clear))
+                        return [];
+                    if (clear.Todos is not null)
+                        return clear.Todos;
+                    return LatestTodosStrippingCompleted(i - 1);
+                }
             }
             return null;
         }
     }
+
+    private IReadOnlyList<TodoItem> ApplyCompletedClears(IReadOnlyList<TodoItem> latestTodos, int scanFrom)
+    {
+        if (latestTodos.Count == 0) return latestTodos;
+
+        HashSet<string>? candidates = null;
+        foreach (var item in latestTodos)
+        {
+            if (item.Status == TodoItem.Completed)
+                (candidates ??= new HashSet<string>(StringComparer.Ordinal)).Add(item.Content);
+        }
+        if (candidates is null) return latestTodos;
+
+        HashSet<string>? suppressed = null;
+        for (var i = scanFrom; i >= 0 && candidates.Count > 0; i--)
+        {
+            var prev = _log[i];
+            if (prev.Type == SessionEventTypes.TodoWrite)
+            {
+                var prevTodos = SessionEventRead.TodosOf(prev);
+                if (prevTodos.Count == 0) break;
+                foreach (var item in prevTodos)
+                {
+                    // If the task was open (pending or in_progress) after an earlier clear, it is
+                    // newer work rather than an echo of an already-cleared completed task.
+                    if (item.Status != TodoItem.Completed)
+                        candidates.Remove(item.Content);
+                }
+            }
+            else if (prev.Type == SessionEventTypes.TodoClear)
+            {
+                var clear = SessionEventRead.TodoClearOf(prev);
+                if (!IsCompletedOnlyClear(clear)) break;
+                if (clear.ClearedContents is { Count: > 0 })
+                {
+                    foreach (var content in clear.ClearedContents)
+                    {
+                        if (candidates.Remove(content))
+                            (suppressed ??= new HashSet<string>(StringComparer.Ordinal)).Add(content);
+                    }
+                }
+            }
+        }
+
+        if (suppressed is null) return latestTodos;
+        return latestTodos
+            .Where(t => !(t.Status == TodoItem.Completed && suppressed.Contains(t.Content)))
+            .ToList();
+    }
+
+    private IReadOnlyList<TodoItem> LatestTodosStrippingCompleted(int scanFrom)
+    {
+        for (var i = scanFrom; i >= 0; i--)
+        {
+            var prev = _log[i];
+            if (prev.Type == SessionEventTypes.TodoWrite)
+                return SessionEventRead.TodosOf(prev).Where(t => t.Status != TodoItem.Completed).ToList();
+            if (prev.Type == SessionEventTypes.TodoClear)
+            {
+                var clear = SessionEventRead.TodoClearOf(prev);
+                if (!IsCompletedOnlyClear(clear)) return [];
+                if (clear.Todos is not null)
+                    return clear.Todos.Where(t => t.Status != TodoItem.Completed).ToList();
+            }
+        }
+        return [];
+    }
+
+    private static bool IsCompletedOnlyClear(SessionPayloads.TodoClearPayload clear)
+        => string.Equals(clear.Mode, SessionPayloads.TodoClearModeCompleted, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Steps and compaction activity since the newest todo update or todo reminder, scanned
@@ -335,7 +416,9 @@ public sealed class Session
             for (var i = _log.Count - 1; i >= 0; i--)
             {
                 var e = _log[i];
-                if (e.Type is SessionEventTypes.TodoWrite or SessionEventTypes.TodoClear)
+                if (e.Type == SessionEventTypes.TodoWrite)
+                    break;
+                if (e.Type == SessionEventTypes.TodoClear && !IsCompletedOnlyClear(SessionEventRead.TodoClearOf(e)))
                     break;
                 if (e.Type == SessionEventTypes.UserMessage && IsTodoReminderEvent(e))
                     break;
@@ -399,6 +482,175 @@ public sealed class Session
             return null;
         }
     }
+
+    /// <summary>
+    /// Compact state of the newest turn for a delegation row (current activity or last activity,
+    /// outcome, and latest assistant text). Scans backward under the session lock without copying
+    /// the log, so a parent page can refresh its agents rail while a child is streaming.
+    /// </summary>
+    public SessionDelegationProbe ProbeDelegation()
+    {
+        lock (_gate)
+        {
+            var count = _log.Count;
+            var latestBoundary = -1;
+            var openTurn = false;
+            SessionEvent? latestTurnEnd = null;
+            for (var i = count - 1; i >= 0; i--)
+            {
+                if (_log[i].Type == SessionEventTypes.TurnStart)
+                {
+                    latestBoundary = i;
+                    openTurn = true;
+                    break;
+                }
+                if (_log[i].Type == SessionEventTypes.TurnEnd)
+                {
+                    latestBoundary = i;
+                    latestTurnEnd = _log[i];
+                    break;
+                }
+            }
+            if (latestBoundary < 0)
+                return new SessionDelegationProbe(false, false, null, null, null, null, null, 0, null, null, null, false, null);
+
+            var turnStart = openTurn ? latestBoundary : -1;
+            if (!openTurn)
+            {
+                for (var i = latestBoundary - 1; i >= 0; i--)
+                {
+                    if (_log[i].Type != SessionEventTypes.TurnStart) continue;
+                    turnStart = i;
+                    break;
+                }
+            }
+
+            // Events belonging to the newest turn: after its turn/start and before the latest
+            // turn/end when settled. A chunk older than a settled assistant/message is stale.
+            var rangeStart = turnStart >= 0 ? turnStart + 1 : 0;
+            var rangeEnd = openTurn ? count : latestBoundary;
+            string? pendingName = null, pendingArgs = null;
+            var pendingCount = 0;
+            string? lastToolName = null, lastToolArgs = null;
+            string? latestChunkType = null;
+            var hasAssistantInTurn = false;
+            var passedSettledAssistant = false;
+            HashSet<string>? respondedCalls = openTurn ? new HashSet<string>(StringComparer.Ordinal) : null;
+            for (var i = rangeEnd - 1; i >= rangeStart; i--)
+            {
+                var e = _log[i];
+                switch (e.Type)
+                {
+                    case SessionEventTypes.ToolResult:
+                        if (ToolResultCallIdOf(e) is { Length: > 0 } callId) respondedCalls?.Add(callId);
+                        break;
+                    case SessionEventTypes.ToolCall:
+                        if (!TryReadToolCall(e, out var call)) break;
+                        lastToolName ??= call.Name;
+                        lastToolArgs ??= call.Arguments;
+                        if (!openTurn) break;
+                        if (call.CallId is { Length: > 0 } pendingId && respondedCalls!.Remove(pendingId)) break;
+                        pendingCount++;
+                        if (pendingName is null)
+                        {
+                            pendingName = call.Name;
+                            pendingArgs = call.Arguments;
+                        }
+                        break;
+                    case SessionEventTypes.AssistantChunk:
+                        if (!passedSettledAssistant && latestChunkType is null)
+                            latestChunkType = ChunkTypeOf(e);
+                        break;
+                    case SessionEventTypes.AssistantMessage:
+                        hasAssistantInTurn = true;
+                        passedSettledAssistant = true;
+                        break;
+                }
+            }
+
+            TurnEndReason? endReason = null;
+            string? errorMessage = null;
+            if (latestTurnEnd is not null)
+            {
+                try { endReason = SessionEventRead.TurnEndReasonOf(latestTurnEnd); }
+                catch (Exception ex) when (IsMalformedPayload(ex)) { }
+                if (endReason is TurnEndReason.Error error) errorMessage = error.Message;
+            }
+
+            string? lastAssistantText = null;
+            for (var i = count - 1; i >= 0; i--)
+            {
+                if (_log[i].Type != SessionEventTypes.AssistantMessage) continue;
+                lastAssistantText = AssistantTextOf(_log[i]);
+                if (lastAssistantText is not null) break;
+            }
+
+            return new SessionDelegationProbe(
+                HasTurn: true,
+                IsOpen: openTurn,
+                EndReason: endReason,
+                ErrorMessage: errorMessage,
+                LastAssistantText: lastAssistantText,
+                PendingToolName: pendingName,
+                PendingToolArguments: pendingArgs,
+                PendingToolCount: pendingCount,
+                LastToolName: lastToolName,
+                LastToolArguments: lastToolArgs,
+                LatestChunkType: latestChunkType,
+                HasAssistantMessageInTurn: hasAssistantInTurn,
+                TurnStartedAt: turnStart >= 0 ? _log[turnStart].Time : null);
+        }
+    }
+
+    private static bool IsMalformedPayload(Exception ex)
+        => ex is JsonException or InvalidOperationException or KeyNotFoundException or NotSupportedException or ArgumentException;
+
+    private static bool TryReadToolCall(SessionEvent e, out SessionPayloads.ToolCall call)
+    {
+        try
+        {
+            call = SessionEventRead.ToolCallOf(e);
+            return true;
+        }
+        catch (Exception ex) when (IsMalformedPayload(ex))
+        {
+            call = null!;
+            return false;
+        }
+    }
+
+    private static string? ToolResultCallIdOf(SessionEvent e)
+    {
+        try
+        {
+            return SessionEventRead.ToolResultOf(e).Message.Content.OfType<ToolResultBlock>().FirstOrDefault()?.ToolCallId;
+        }
+        catch (Exception ex) when (IsMalformedPayload(ex))
+        {
+            return null;
+        }
+    }
+
+    private static string? AssistantTextOf(SessionEvent e)
+    {
+        try
+        {
+            var payload = SessionEventRead.AssistantMessageOf(e);
+            var text = string.Join("\n", payload.Message.Content.OfType<TextBlock>().Select(b => b.Text)).Trim();
+            return text.Length > 0 ? text : null;
+        }
+        catch (Exception ex) when (IsMalformedPayload(ex))
+        {
+            return null;
+        }
+    }
+
+    private static string? ChunkTypeOf(SessionEvent e)
+        => e.Data.TryGetProperty("chunk", out var chunk)
+            && chunk.TryGetProperty("type", out var type)
+            && type.ValueKind == JsonValueKind.String
+            ? type.GetString()
+            : null;
 
     /// <summary>Latest user/provider title (latest wins), or null when untitled.</summary>
     public string? LatestTitle()

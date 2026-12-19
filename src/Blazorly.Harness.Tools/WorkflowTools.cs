@@ -295,7 +295,7 @@ public sealed class RalphTool(SubagentService subagents) : ToolDefinition<RalphA
     };
 }
 
-/// <summary>Mounts the delegation workflows: the fixed-step pipeline, the ralph loop, the swarm fan-out, and the reviewer.</summary>
+/// <summary>Mounts the delegation workflows: the fixed-step pipeline, the ralph loop, and the swarm fan-out.</summary>
 public sealed class WorkflowPlugin : HarnessPlugin
 {
     public override string Name => "workflows";
@@ -308,14 +308,13 @@ public sealed class WorkflowPlugin : HarnessPlugin
         ctx.Effect(tools.Register(new WorkflowTool(subagents)).Dispose);
         ctx.Effect(tools.Register(new RalphTool(subagents)).Dispose);
         ctx.Effect(tools.Register(new SwarmTool(subagents)).Dispose);
-        ctx.Effect(tools.Register(new ReviewTool(subagents)).Dispose);
 
         var prompt = ctx.Get<SystemPromptService>(SystemPromptService.ServiceKey);
         var section = prompt.RegisterSection("delegation-workflows", 108, c =>
-            c.HasTool("workflow") || c.HasTool("ralph") || c.HasTool("swarm") || c.HasTool("review")
+            c.HasTool("workflow") || c.HasTool("ralph") || c.HasTool("swarm")
                 ? "Delegation workflows: swarm fans out wide independent work with review, workflow runs fixed sequential steps, "
-                    + "ralph loops fresh subagents toward an objective, and review spawns a one-shot independent reviewer. "
-                    + "Children cannot delegate or review further. Reserve delegation for large or parallelizable work; handle small tasks inline."
+                    + "ralph loops fresh subagents toward an objective. "
+                    + "Children cannot delegate further. Reserve delegation for large or parallelizable work; handle small tasks inline."
                 : "");
         ctx.Effect(section.Dispose);
         return Task.CompletedTask;

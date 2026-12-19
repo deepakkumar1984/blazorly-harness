@@ -143,7 +143,7 @@ public static class UiHost
         builder.Services.AddSingleton(sp =>
         {
             var harness = sp.GetRequiredService<HarnessBootstrapper>();
-            return new ConversationAssembler(harness.Tools, harness.Meter);
+            return new ConversationAssembler(harness.Tools, harness.Meter, harness.Sessions, harness.Agents);
         });
         builder.Services.AddSingleton<SessionSnapshotCache>();
         builder.Services.AddSingleton<RunSupervisor>();
@@ -165,6 +165,34 @@ public static class UiHost
         var runtimeInfo = app.Services.GetRequiredService<UiHostRuntimeInfo>();
         var eventBroker = app.Services.GetRequiredService<UiEventBroker>();
         var updateService = app.Services.GetRequiredService<UpdateService>();
+
+        // Child agents log to their own sessions but are not attached to the UI broker. Forward
+        // their turn/tool activity to the parent session's stream so the parent's agents rail
+        // refreshes live while a background child runs or a failed child is restarted manually
+        // from its own chat. Chunks are skipped to avoid a refresh per streamed token.
+        bootstrapper.Context.Events.On<SessionEventNotification>("session/event", (notification, ct) =>
+        {
+            var child = notification.Session;
+            if (child.Header.ParentSession is not { Length: > 0 } parentId) return Task.CompletedTask;
+            var type = notification.Event.Type;
+            if (type is not (SessionEventTypes.TurnStart or SessionEventTypes.TurnEnd
+                or SessionEventTypes.StepStart or SessionEventTypes.StepEnd
+                or SessionEventTypes.ToolCall or SessionEventTypes.ToolResult
+                or SessionEventTypes.AssistantMessage or SessionEventTypes.UserMessage))
+                return Task.CompletedTask;
+            _ = eventBroker.PublishAsync(new UiEventBroker.Frame(parentId, new SessionEvent
+            {
+                Type = "ui/subagent-activity",
+                Seq = -1,
+                Time = notification.Event.Time,
+                Data = JsonSerializer.SerializeToElement(new
+                {
+                    childSessionId = child.Id,
+                    eventType = type,
+                }),
+            }));
+            return Task.CompletedTask;
+        });
 
         // Broadcast update-status transitions so desktop/browser clients show update notifications live.
         Action onUpdateChanged = () =>

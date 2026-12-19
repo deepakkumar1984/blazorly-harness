@@ -523,3 +523,94 @@ public class UserQuestionsTests : BootstrapperTestBase
         }
     }
 }
+
+[Collection("BlazorlyHome")]
+public class ReviewSlashCommandTests : BootstrapperTestBase
+{
+    [Fact]
+    public async Task ReviewAndSecurityAuditCommands_QueueReadOnlyPromptsAndHideInstructions()
+    {
+        using var llm = new FakeOpenAiServer();
+        ScriptedSettings.WriteFakeRoute(Home, llm.BaseUrl);
+        var bootstrapper = new HarnessBootstrapper();
+        await bootstrapper.StartAsync(CancellationToken.None);
+        try
+        {
+            bootstrapper.Workspaces.Ensure(Home);
+            var facade = new SessionFacade(bootstrapper, new UiEventBroker());
+            var session = facade.CreateSession();
+
+            var review = facade.TryCommand(session.Id, "/review timing");
+            Assert.NotNull(review);
+            Assert.True(review!.Ok, review.Text);
+            Assert.Contains("review started", review.Text);
+            Assert.Contains("timing", review.Text);
+            for (var i = 0; i < 150 && session.Events.Count(e => e.Type == SessionEventTypes.TurnEnd) < 1; i++)
+                await Task.Delay(100);
+            Assert.Single(session.Events, e => e.Type == SessionEventTypes.TurnEnd);
+
+            var reviewPrompt = session.Events
+                .Where(e => e.Type == SessionEventTypes.UserMessage)
+                .Select(SessionEventRead.MessageOf)
+                .Single(m => m.Source.Plugin == "review");
+            var reviewText = reviewPrompt.FlattenText();
+            Assert.Contains("Review the work done so far in this session", reviewText);
+            Assert.Contains("read-only review", reviewText);
+            Assert.Contains("do not modify files", reviewText);
+            Assert.Contains("Focus especially on: timing", reviewText);
+
+            // The command card is visible, but the long instruction is a hidden plugin prompt.
+            var snapshot = new ConversationAssembler(bootstrapper.Tools, bootstrapper.Meter)
+                .Fold(session, bootstrapper.Agents.Get(session.Id));
+            Assert.Contains(snapshot.Nodes, n => n.Kind == "command" && n.CommandName == "/review");
+            Assert.DoesNotContain(snapshot.Nodes,
+                n => n.Kind == "user" && n.Message is not null && n.Message.FlattenText().Contains("Review the work done so far"));
+
+            var audit = facade.TryCommand(session.Id, "/security-audit storage and auth");
+            Assert.NotNull(audit);
+            Assert.True(audit!.Ok, audit.Text);
+            Assert.Contains("security audit started", audit.Text);
+            Assert.Contains("storage and auth", audit.Text);
+            for (var i = 0; i < 150 && session.Events.Count(e => e.Type == SessionEventTypes.TurnEnd) < 2; i++)
+                await Task.Delay(100);
+            Assert.Equal(2, session.Events.Count(e => e.Type == SessionEventTypes.TurnEnd));
+
+            var auditPrompt = session.Events
+                .Where(e => e.Type == SessionEventTypes.UserMessage)
+                .Select(SessionEventRead.MessageOf)
+                .Single(m => m.Source.Plugin == "security-audit");
+            var auditText = auditPrompt.FlattenText();
+            Assert.Contains("full security audit", auditText);
+            Assert.Contains("read-only audit", auditText);
+            Assert.Contains("Authentication", auditText);
+            Assert.Contains("Focus this audit on: storage and auth", auditText);
+        }
+        finally
+        {
+            await bootstrapper.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ReviewCommand_RejectsWhenNoModelRouteIsConfigured()
+    {
+        var bootstrapper = new HarnessBootstrapper();
+        await bootstrapper.StartAsync(CancellationToken.None);
+        try
+        {
+            bootstrapper.Workspaces.Ensure(Home);
+            var facade = new SessionFacade(bootstrapper, new UiEventBroker());
+            var session = facade.CreateSession();
+
+            var outcome = facade.TryCommand(session.Id, "/review");
+            Assert.NotNull(outcome);
+            Assert.False(outcome!.Ok);
+            Assert.Contains("no model route configured", outcome.Text);
+            Assert.DoesNotContain(session.Events, e => e.Type == SessionEventTypes.TurnStart);
+        }
+        finally
+        {
+            await bootstrapper.DisposeAsync();
+        }
+    }
+}

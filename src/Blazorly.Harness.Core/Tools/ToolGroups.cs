@@ -37,7 +37,7 @@ public static class ToolGroups
         "Spawn child agents and teammates, message them, and share a task list.", 60);
 
     public static readonly ToolGroup Workflows = new("workflows", "Multi-step routines",
-        "Bigger patterns: an open-ended loop, a parallel swarm, a fixed pipeline, an independent review.", 70);
+        "Bigger patterns: an open-ended loop, a parallel swarm, and a fixed pipeline.", 70);
 
     public static readonly ToolGroup Web = new("web", "Web",
         "Search the web and read pages.", 80);
@@ -95,7 +95,6 @@ public static class ToolGroups
         ["ralph"] = Workflows,
         ["swarm"] = Workflows,
         ["workflow"] = Workflows,
-        ["review"] = Workflows,
         ["session_history"] = History,
         ["skill"] = Skills,
         ["search_skills"] = Skills,

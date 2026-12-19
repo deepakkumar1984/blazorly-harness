@@ -238,7 +238,8 @@ export const api = {
     form.append('file', file, file.name || 'pasted-file');
     return requestJson<UploadedFile>('/api/session.uploadFile', { method: 'POST', body: form });
   },
-  clearTodos: (sessionId: string) => postJson<{ ok: boolean }>('/api/session.todos.clear', { sessionId }),
+  clearTodos: (sessionId: string, mode: 'completed' | 'all' = 'completed') =>
+    postJson<{ ok: boolean; cleared: number }>('/api/session.todos.clear', { sessionId, mode }),
   dismissDelegation: (sessionId: string, childSessionId: string) =>
     postJson<{ ok: boolean }>('/api/session.delegations.dismiss', { sessionId, childSessionId }),
   clearDelegations: (sessionId: string, mode: 'settled' | 'all' = 'settled') =>

@@ -299,7 +299,7 @@ public sealed class RawTrajectoryPage
                 SessionEventTypes.RequestHeader => DescribeRequestHeader(data),
                 SessionEventTypes.RequestContext => DescribeModelRoute(StringProp(data, "provider"), StringProp(data, "model")),
                 SessionEventTypes.TodoWrite => DescribeTodoWrite(data),
-                SessionEventTypes.TodoClear => "Cleared task list",
+                SessionEventTypes.TodoClear => DescribeTodoClear(data),
                 SessionEventTypes.SessionTitle => StringProp(data, "title") is { Length: > 0 } title ? $"“{Truncate(title, 120)}”" : null,
                 SessionEventTypes.SessionRoute => DescribeSessionRoute(data),
                 SessionEventTypes.SandboxMode => StringProp(data, "mode") is { Length: > 0 } mode ? mode : null,
@@ -454,6 +454,20 @@ public sealed class RawTrajectoryPage
         }
         if (total == 0) return "Cleared task list";
         return $"{total} {(total == 1 ? "task" : "tasks")} ({completed} completed, {inProgress} in progress)";
+    }
+
+    private static string DescribeTodoClear(JsonElement data)
+    {
+        if (string.Equals(StringProp(data, "mode"), SessionPayloads.TodoClearModeCompleted, StringComparison.OrdinalIgnoreCase))
+        {
+            var count = data.TryGetProperty("clearedContents", out var cc) && cc.ValueKind == JsonValueKind.Array
+                ? cc.GetArrayLength()
+                : 0;
+            return count > 0
+                ? $"Cleared {count} completed {(count == 1 ? "task" : "tasks")}"
+                : "Cleared completed tasks";
+        }
+        return "Cleared task list";
     }
 
     private static string? DescribeSubagentStatus(JsonElement data)
@@ -677,13 +691,24 @@ public static class TrajectoryBuilder
         SessionEventTypes.SessionTitle => new TrajectoryRow("chip", "pencil", "titled", SafeTitle(e)),
         SessionEventTypes.SandboxMode => new TrajectoryRow("chip", "shield", "sandbox", SafeDetail(e, "mode")),
         SessionEventTypes.TodoWrite => new TrajectoryRow("chip", "tasks", "todos updated", $"{SessionEventRead.TodosOf(e).Count} entries"),
-        SessionEventTypes.TodoClear => new TrajectoryRow("chip", "tasks", "todos cleared", null),
+        SessionEventTypes.TodoClear => TodoClearChip(e),
         SessionEventTypes.GoalChange => new TrajectoryRow("chip", "flag", "goal changed", null),
         SessionEventTypes.PlanMode => new TrajectoryRow("chip", "plan", "plan mode",
             SafeDetail(e, "active") is { } a ? (a == "true" ? "on" : "off") : SafeDetail(e, "enabled")),
         SessionEventTypes.ScheduleChange => new TrajectoryRow("chip", "clock", "schedule changed", null),
         _ => null,
     };
+
+    private static TrajectoryRow TodoClearChip(SessionEvent e)
+    {
+        var clear = SessionEventRead.TodoClearOf(e);
+        if (string.Equals(clear.Mode, SessionPayloads.TodoClearModeCompleted, StringComparison.OrdinalIgnoreCase))
+        {
+            var count = clear.ClearedContents?.Count ?? 0;
+            return new TrajectoryRow("chip", "tasks", "completed tasks cleared", count > 0 ? $"{count} done" : null);
+        }
+        return new TrajectoryRow("chip", "tasks", "todos cleared", null);
+    }
 
     private static string? NumberDetail(SessionEvent e, string property, string suffix)
         => e.Data.TryGetProperty(property, out var value) ? $"{value.GetInt64():N0} {suffix}" : null;

@@ -19,6 +19,13 @@ public static class SessionPayloads
     public sealed record ToolResult(int Turn, int Step, Message Message, ToolErrorInfo? Error = null, JsonElement? Meta = null);
     public sealed record ToolErrorInfo(string Name, string Code);
     public sealed record TodoWrite(IReadOnlyList<TodoItem> Todos);
+    public sealed record TodoClearPayload(
+        bool Cleared = true,
+        string? Mode = null,
+        IReadOnlyList<TodoItem>? Todos = null,
+        IReadOnlyList<string>? ClearedContents = null);
+    public const string TodoClearModeCompleted = "completed";
+    public const string TodoClearModeAll = "all";
     public sealed record RequestHeaderPayload(LlmCallConfig Header, string Reason);
     public sealed record RequestContextPayload(string Provider, string Model, int? ContextWindow);
     public sealed record InboxSpliced(string Target, int Start, int? RemovedCount, IReadOnlyList<Message> Inserted, string? Outcome);
@@ -99,6 +106,9 @@ public static class SessionEventRead
 
     public static IReadOnlyList<TodoItem> TodosOf(SessionEvent e)
         => SessionJson.FromElement<SessionPayloads.TodoWrite>(e.Data).Todos;
+
+    public static SessionPayloads.TodoClearPayload TodoClearOf(SessionEvent e)
+        => SessionJson.FromElement<SessionPayloads.TodoClearPayload>(e.Data);
 
     public static SessionPayloads.InboxSpliced InboxSplicedOf(SessionEvent e)
         => SessionJson.FromElement<SessionPayloads.InboxSpliced>(e.Data);

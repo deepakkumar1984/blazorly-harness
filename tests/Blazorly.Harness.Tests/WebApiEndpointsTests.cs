@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Blazorly.Harness.Core;
 using Blazorly.Harness.Core.Agent;
+using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness;
 using Blazorly.Harness.Services;
@@ -308,7 +309,10 @@ public class WebApiEndpointsTests : BootstrapperTestBase
 
             // Commands catalog & summaries
             var commands = await ReadJsonAsync(await host.Client.GetAsync("/api/session.commands"));
-            Assert.Contains(commands.GetProperty("commands").EnumerateArray(), c => c.GetProperty("name").GetString() == "/compact");
+            var commandNames = commands.GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
+            Assert.Contains("/compact", commandNames);
+            Assert.Contains("/review", commandNames);
+            Assert.Contains("/security-audit", commandNames);
 
             var summaries = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.summaries?workspaceId={wsId}"));
             Assert.Contains(summaries.GetProperty("sessions").EnumerateArray(), s => s.GetProperty("id").GetString() == sessionId);
@@ -749,6 +753,154 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         finally
         {
             await host.DisposeAsync();
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task TodosClearEndpoint_DefaultsToCompletedOnly_AndPreservesOpenTasks()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("todos-clear");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "TodosWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var sessionId = created.GetProperty("id").GetString()!;
+            var session = host.Facade.Harness.Sessions.Get(sessionId)!;
+
+            session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+            session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+            [
+                new TodoItem("Done first", TodoItem.Completed),
+                new TodoItem("Done second", TodoItem.Completed),
+                new TodoItem("Active WIP", TodoItem.InProgress),
+                new TodoItem("Not started yet", TodoItem.Pending),
+            ]));
+            session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+
+            // Default clear (no mode specified) clears ONLY completed tasks.
+            var clearRes = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.todos.clear", new { sessionId }));
+            Assert.True(clearRes.GetProperty("ok").GetBoolean());
+            Assert.Equal(2, clearRes.GetProperty("cleared").GetInt32());
+
+            var snapshot = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(sessionId)}"));
+            var todos = snapshot.GetProperty("todos").EnumerateArray()
+                .Select(t => (Content: t.GetProperty("content").GetString()!, Status: t.GetProperty("status").GetString()!))
+                .ToList();
+            Assert.Equal(
+            [
+                ("Active WIP", TodoItem.InProgress),
+                ("Not started yet", TodoItem.Pending),
+            ], todos);
+
+            // Clearing again when only open tasks remain is a safe no-op.
+            var seqBefore = session.Seq;
+            var secondClear = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.todos.clear", new { sessionId, mode = "completed" }));
+            Assert.Equal(0, secondClear.GetProperty("cleared").GetInt32());
+            Assert.Equal(seqBefore, session.Seq);
+
+            // Explicit mode="all" still clears the full list when requested.
+            var clearAll = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.todos.clear", new { sessionId, mode = "all" }));
+            Assert.Equal(2, clearAll.GetProperty("cleared").GetInt32());
+            var afterAll = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(sessionId)}"));
+            Assert.Empty(afterAll.GetProperty("todos").EnumerateArray());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task SessionSnapshot_DelegationShowsChildActivityAndRestartClearsFailure()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("delegation-activity");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "AgentWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var parentId = created.GetProperty("id").GetString()!;
+            var parent = host.Harness.Sessions.Get(parentId)!;
+            var child = host.Harness.Sessions.Create($"session-sub-api-{Guid.NewGuid():N}",
+                new SessionMeta(Cwd: wsDir, ParentSession: parentId, DelegationDepth: 1));
+
+            parent.Append(SessionEventTypes.SubagentStatus,
+                new SessionPayloads.SubagentStatusPayload(child.Id, "api worker", "error", "failed before"));
+            child.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+            child.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1));
+            child.Append(SessionEventTypes.AssistantChunk,
+                new SessionPayloads.AssistantChunk(1, 1, new ReasoningDeltaChunk(0, "working")));
+
+            var snapshot = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(parentId)}"));
+            var row = Assert.Single(snapshot.GetProperty("delegations").EnumerateArray());
+            Assert.Equal("running", row.GetProperty("status").GetString());
+            Assert.True(row.GetProperty("isInProgress").GetBoolean());
+            Assert.Equal("Thinking", row.GetProperty("activity").GetString());
+            Assert.Equal("api worker", row.GetProperty("description").GetString());
+            Assert.True(!row.TryGetProperty("summary", out var summary) || summary.ValueKind == JsonValueKind.Null);
+
+            child.Append(SessionEventTypes.ToolCall,
+                new SessionPayloads.ToolCall(1, 1, "call-1", "bash", "{\"command\":\"echo hi\"}"));
+            var toolSnapshot = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(parentId)}"));
+            var toolRow = Assert.Single(toolSnapshot.GetProperty("delegations").EnumerateArray());
+            Assert.Contains("bash", toolRow.GetProperty("activity").GetString());
+            Assert.Contains("echo hi", toolRow.GetProperty("activity").GetString());
+
+            var surfaceAppend = new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append());
+            child.Append(SessionEventTypes.ToolResult,
+                new SessionPayloads.ToolResult(1, 1, Message.CreateToolResult("call-1", [new TextBlock("hi")])), surfaceAppend);
+            child.Append(SessionEventTypes.AssistantMessage,
+                new SessionPayloads.AssistantMessage(1, 1, Message.CreateAssistant("scripted", "test", [new TextBlock("done after restart")])), surfaceAppend);
+            child.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1));
+            child.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+
+            var doneSnapshot = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.snapshot?id={Uri.EscapeDataString(parentId)}"));
+            var doneRow = Assert.Single(doneSnapshot.GetProperty("delegations").EnumerateArray());
+            Assert.Equal("finished", doneRow.GetProperty("status").GetString());
+            Assert.Equal("done after restart", doneRow.GetProperty("summary").GetString());
+            Assert.Contains("bash", doneRow.GetProperty("activity").GetString());
+        }
+        finally
+        {
+            CleanupTempDirs();
+        }
+    }
+
+    [Fact]
+    public async Task EventStream_ChildActivity_RefreshesParentSession()
+    {
+        await using var host = await StartHostAsync();
+        var wsDir = CreateTempWorkspace("delegation-ws");
+        try
+        {
+            var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "AgentWs", root = wsDir }));
+            var wsId = ws.GetProperty("id").GetString()!;
+            var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+            var parentId = created.GetProperty("id").GetString()!;
+
+            using var wsClient = new ClientWebSocket();
+            var wsUri = new Uri($"ws://127.0.0.1:{host.BaseUri.Port}/api/events?replay=false");
+            await wsClient.ConnectAsync(wsUri, CancellationToken.None);
+
+            var child = host.Harness.Sessions.Create($"session-sub-ws-{Guid.NewGuid():N}",
+                new SessionMeta(Cwd: wsDir, ParentSession: parentId, DelegationDepth: 1));
+            child.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+
+            var frame = await ReceiveWsJsonAsync(wsClient);
+            Assert.Equal("session/event", frame.GetProperty("type").GetString());
+            Assert.Equal(parentId, frame.GetProperty("sessionId").GetString());
+            var ev = frame.GetProperty("event");
+            Assert.Equal("ui/subagent-activity", ev.GetProperty("Type").GetString());
+            var data = ev.GetProperty("data");
+            Assert.Equal(child.Id, data.GetProperty("childSessionId").GetString());
+            Assert.Equal("turn/start", data.GetProperty("eventType").GetString());
+        }
+        finally
+        {
             CleanupTempDirs();
         }
     }

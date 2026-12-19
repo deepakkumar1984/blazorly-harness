@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "src/Blazorly.Harness.Cli/bin/Debug/net11.0/wwwroot/app/index.html"
+        ],
+        "createdAt": "2026-12-18T21:46:02.836Z",
+        "reason": "Generated bin/Debug copy of the built frontend SPA (dist staging), not designed source; attribution unknown and predates this session"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "src/Blazorly.Harness/bin/Debug/net11.0/wwwroot/app/index.html"
+        ],
+        "createdAt": "2026-12-18T21:46:02.856Z",
+        "reason": "Generated bin/Debug copy of the built frontend SPA (dist staging), not designed source; attribution unknown and predates this session"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "tests/Blazorly.Harness.Tests/bin/Debug/net11.0/wwwroot/app/index.html"
+        ],
+        "createdAt": "2026-12-18T21:46:02.879Z",
+        "reason": "Generated bin/Debug copy of the built frontend SPA (dist staging), not designed source; attribution unknown and predates this session"
+      }
+    ]
+  }
+}

@@ -11,7 +11,6 @@ import {
   Cpu,
   Download,
   FileText,
-  Gauge,
   GitFork,
   ListChecks,
   MessageSquare,
@@ -20,17 +19,13 @@ import {
   Play,
   RefreshCw,
   Shield,
-  Sparkles,
   Terminal as TerminalIcon,
-  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { ProjectCommand, SessionSnapshot } from '@/api/types';
 import {
   CopyButton,
-  DepthOutlineButton,
-  ProgressRingCard,
   SearchInput,
   SegmentedToggleButton,
 } from '@/components/opensource-ui';
@@ -90,14 +85,11 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
   const [modelOpen, setModelOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
   const [permOpen, setPermOpen] = useState(false);
-  const [ctxOpen, setCtxOpen] = useState(false);
-  const [speedOpen, setSpeedOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [startingCmdId, setStartingCmdId] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const [docsGenerating, setDocsGenerating] = useState(false);
-  const [compacting, setCompacting] = useState(false);
 
   const hasWorkspace = Boolean(snapshot.workspaceId && snapshot.workspaceId !== 'unfiled');
 
@@ -220,20 +212,6 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
     }
   };
 
-  const handleCompact = async () => {
-    setCompacting(true);
-    try {
-      const outcome = await api.runCommand(snapshot.id, '/compact');
-      if (outcome.ok) toast.success(outcome.text);
-      else toast.error(outcome.text);
-      onRefresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Compaction failed');
-    } finally {
-      setCompacting(false);
-    }
-  };
-
   const handleFork = async () => {
     if (!snapshot.canFork || snapshot.latestTurnEndSeq == null) return;
     try {
@@ -295,53 +273,34 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
   );
 
   const railBadgeCount = snapshot.todos.length + snapshot.delegations.length;
-  const ctxPercent = snapshot.context?.occupancyPercent ?? 0;
-  const ctxWindow = snapshot.context?.contextWindowTokens ?? 0;
-  const modelCtxWindow = snapshot.route.modelContextWindowTokens ?? null;
-  const configuredCtxWindow = snapshot.route.configuredContextWindowTokens ?? null;
-  const ctxSysTools = (snapshot.context?.systemTokens ?? 0) + (snapshot.context?.toolsTokens ?? 0);
-  const ctxMessages = snapshot.context?.messageTokens ?? 0;
-  const ctxSysPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxSysTools / ctxWindow) * 100)) : 0;
-  const ctxMsgPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxMessages / ctxWindow) * 100)) : 0;
-  const ctxRingColors =
-    ctxPercent >= 85
-      ? { start: '#f43f5e', end: '#e11d48' }
-      : ctxPercent >= 65
-        ? { start: '#f59e0b', end: '#d97706' }
-        : { start: 'var(--primary-ring-start)', end: 'var(--primary-ring-end)' };
-
   const speed = snapshot.speed ?? null;
   const currentSpeed = speed?.currentTokensPerSecond ?? null;
   const averageSpeed = speed?.averageTokensPerSecond ?? null;
-  const speedStreaming = Boolean(speed?.isStreaming);
   const hasSpeed = currentSpeed != null || averageSpeed != null;
-  const speedTitle = hasSpeed
-    ? `Current: ${formatTokenSpeed(currentSpeed)} tok/s · Session avg: ${formatTokenSpeed(averageSpeed)} tok/s`
-    : 'Token generation speed (current · session average)';
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
       {/* Left: inline editable session title + view switcher */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         {editingTitle ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleSaveTitle();
             }}
-            className="flex items-center gap-1"
+            className="flex min-w-0 max-w-[224px] items-center gap-1"
           >
             <Input
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
               onBlur={() => void handleSaveTitle()}
               onKeyDown={(e) => e.key === 'Escape' && setEditingTitle(false)}
-              className="h-7 w-56 text-sm font-medium"
+              className="h-7 w-full min-w-0 text-sm font-medium"
               autoFocus
             />
           </form>
         ) : (
-          <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-neutral-900">
+          <h1 className="min-w-0 max-w-[260px] truncate text-sm font-semibold tracking-tight text-neutral-900">
             <button
               type="button"
               onClick={() => {
@@ -349,16 +308,17 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 setEditingTitle(true);
               }}
               title="Click to rename chat"
-              className="max-w-[260px] cursor-pointer truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-neutral-100"
+              className="block w-full cursor-pointer truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-neutral-100"
             >
               {snapshot.title}
             </button>
           </h1>
         )}
 
-        <div className="hidden md:block">
+        <div className="hidden shrink-0 lg:block">
           <SegmentedToggleButton
             aria-label="Session view"
+            className="[&_button_span]:hidden xl:[&_button_span]:inline"
             size="xs"
             options={viewOptions}
             value={sessionView}
@@ -375,13 +335,13 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
         </div>
 
         {snapshot.planMode && (
-          <Badge variant="default" className="hidden md:inline-flex">
+          <Badge variant="default" className="hidden shrink-0 md:inline-flex">
             Plan {snapshot.planMode === 'auto' ? '(auto)' : 'on'}
           </Badge>
         )}
       </div>
 
-      {/* Right: compound Model·effort, Permission, Context, Rail toggle, More */}
+      {/* Right: compound Model·effort, Permission, Run, Terminal, Rail toggle, More */}
       <div className="flex shrink-0 items-center gap-1.5">
         {/* Compound Model · effort popover */}
         <Popover open={modelOpen} onOpenChange={setModelOpen}>
@@ -389,7 +349,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
             <Button
               size="xs"
               variant="outline"
-              className="max-w-[220px] gap-1.5 font-normal"
+              className="max-w-[150px] gap-1.5 font-normal lg:max-w-[220px]"
               title="Switch model or reasoning effort"
             >
               <Cpu className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
@@ -543,194 +503,6 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
           </PopoverContent>
         </Popover>
 
-        {/* Context meter popover with Opensource UI ProgressRingCard */}
-        {snapshot.context && (
-          <Popover open={ctxOpen} onOpenChange={setCtxOpen}>
-            <PopoverTrigger asChild>
-              <Button size="xs" variant="outline" className="hidden gap-1.5 font-normal tabular-nums md:inline-flex">
-                <Gauge className="h-3.5 w-3.5 text-neutral-400" />
-                <span>{ctxPercent}%</span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 space-y-3 p-3">
-              <ProgressRingCard
-                compact
-                className="border-0 p-0"
-                title={`Context · ${formatTokens(ctxWindow)}`}
-                progress={ctxPercent}
-                progressLabel="occupied"
-                ringStartColor={ctxRingColors.start}
-                ringEndColor={ctxRingColors.end}
-                stages={[
-                  {
-                    label: 'System',
-                    value: ctxSysPct,
-                    meta: formatTokens(ctxSysTools),
-                    color: 'bg-primary',
-                  },
-                  {
-                    label: 'Messages',
-                    value: ctxMsgPct,
-                    meta: formatTokens(ctxMessages),
-                    color: 'bg-neutral-500',
-                  },
-                ]}
-              />
-
-              <div className="flex items-center justify-between border-t border-neutral-100 pt-2 text-[0.6875rem] tabular-nums text-neutral-500">
-                <span>Total in / out</span>
-                <span className="font-mono text-neutral-700">
-                  {formatTokens(snapshot.context.totalInputTokens)} / {formatTokens(snapshot.context.totalOutputTokens)}
-                </span>
-              </div>
-
-              {modelCtxWindow != null &&
-                configuredCtxWindow != null &&
-                modelCtxWindow > 0 &&
-                configuredCtxWindow > 0 &&
-                modelCtxWindow < configuredCtxWindow && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[0.6875rem] text-[var(--warning-text)]">
-                    <span className="min-w-0">
-                      Model limit <strong className="font-mono">{formatTokens(modelCtxWindow)}</strong> (setting{' '}
-                      <span className="font-mono">{formatTokens(configuredCtxWindow)}</span>)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCtxOpen(false);
-                        navigate('/settings?tab=providers');
-                      }}
-                      className="shrink-0 cursor-pointer font-medium underline underline-offset-2 hover:opacity-80"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                )}
-
-              {modelCtxWindow != null &&
-                configuredCtxWindow != null &&
-                modelCtxWindow > configuredCtxWindow && (
-                  <div className="flex items-center justify-between gap-2 text-[0.6875rem] tabular-nums text-neutral-500">
-                    <span>Model max</span>
-                    <span className="font-mono text-neutral-700">
-                      {formatTokens(modelCtxWindow)} · cap {formatTokens(configuredCtxWindow)}
-                    </span>
-                  </div>
-                )}
-
-              <DepthOutlineButton
-                size="xs"
-                className="w-full"
-                disabled={snapshot.running || compacting}
-                onClick={() => void handleCompact()}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {compacting ? 'Compacting…' : 'Compact older context'}
-              </DepthOutlineButton>
-            </PopoverContent>
-          </Popover>
-        )}
-
-        {/* Token speed popover (current live/latest speed + session average) */}
-        <Popover open={speedOpen} onOpenChange={setSpeedOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              size="xs"
-              variant="outline"
-              className="hidden gap-1.5 font-normal tabular-nums sm:inline-flex"
-              title={speedTitle}
-              aria-label={speedTitle}
-            >
-              <Zap
-                className={cn(
-                  'h-3.5 w-3.5 shrink-0',
-                  speedStreaming ? 'animate-pulse text-primary-text' : 'text-neutral-400',
-                )}
-              />
-              {hasSpeed ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[0.6875rem]">
-                  <span className="font-medium text-neutral-900">{formatTokenSpeed(currentSpeed)}</span>
-                  <span className="text-neutral-400">t/s</span>
-                  <span className="hidden text-neutral-400 lg:inline">
-                    · avg <span className="font-medium text-neutral-700">{formatTokenSpeed(averageSpeed)}</span>
-                  </span>
-                </span>
-              ) : (
-                <span className="font-mono text-[0.6875rem] text-neutral-400">
-                  {speedStreaming ? '… t/s' : '— t/s'}
-                </span>
-              )}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-72 space-y-3 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">Token speed</span>
-              {speedStreaming ? (
-                <Badge variant="default" className="gap-1 text-[0.625rem]">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-                  Live
-                </Badge>
-              ) : (speed?.measuredSteps ?? 0) > 0 ? (
-                <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
-                  {speed!.measuredSteps} {speed!.measuredSteps === 1 ? 'step' : 'steps'}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
-                <div className="text-[0.6875rem] text-muted-foreground">
-                  {speedStreaming ? 'Current (live)' : 'Current (latest)'}
-                </div>
-                <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
-                  <span className="text-base font-semibold text-foreground">{formatTokenSpeed(currentSpeed)}</span>
-                  <span className="text-[0.6875rem] text-muted-foreground">tok/s</span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
-                <div className="text-[0.6875rem] text-muted-foreground">Session avg</div>
-                <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
-                  <span className="text-base font-semibold text-foreground">{formatTokenSpeed(averageSpeed)}</span>
-                  <span className="text-[0.6875rem] text-muted-foreground">tok/s</span>
-                </div>
-              </div>
-            </div>
-
-            {hasSpeed ? (
-              <div className="space-y-1.5 border-t border-neutral-100 pt-2 text-[0.6875rem] tabular-nums text-neutral-500">
-                {speed?.lastStepOutputTokens != null && speed?.lastStepDurationMs != null && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Last step</span>
-                    <span className="font-mono text-neutral-700">
-                      {formatTokens(speed.lastStepOutputTokens)} tok · {formatDurationMs(speed.lastStepDurationMs)}
-                    </span>
-                  </div>
-                )}
-                {speed?.lastStepTimeToFirstTokenMs != null && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span>First token (TTFT)</span>
-                    <span className="font-mono text-neutral-700">
-                      {formatDurationMs(speed.lastStepTimeToFirstTokenMs)}
-                    </span>
-                  </div>
-                )}
-                {(speed?.measuredSteps ?? 0) > 0 && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Session output</span>
-                    <span className="font-mono text-neutral-700">
-                      {formatTokens(speed!.totalOutputTokens)} tok · {formatDurationMs(speed!.totalGenerationMs)}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="border-t border-neutral-100 pt-2 text-[0.6875rem] text-muted-foreground">
-                Live and session-average output speed will appear as the model generates tokens.
-              </p>
-            )}
-          </PopoverContent>
-        </Popover>
-
         {/* Run project command popover */}
         {hasWorkspace && (
           <Popover open={runOpen} onOpenChange={setRunOpen}>
@@ -738,11 +510,11 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
               <Button
                 size="xs"
                 variant={dockOpen && dockTab === 'run' ? 'secondary' : 'outline'}
-                className="hidden gap-1.5 font-normal md:inline-flex"
+                className="hidden gap-1.5 font-normal lg:inline-flex"
                 title="Run workspace command"
               >
                 <Play className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="hidden xl:inline">Run</span>
+                <span className="hidden 2xl:inline">Run</span>
                 {runningRunsCount > 0 && (
                   <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold tabular-nums text-primary-foreground">
                     {runningRunsCount}
@@ -817,10 +589,10 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
           onClick={handleToggleTerminal}
           aria-label="Toggle interactive terminal"
           title="Toggle terminal (Ctrl+`)"
-          className="hidden gap-1.5 font-normal md:inline-flex"
+          className="hidden gap-1.5 font-normal lg:inline-flex"
         >
           <TerminalIcon className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="hidden xl:inline">Terminal</span>
+          <span className="hidden 2xl:inline">Terminal</span>
         </Button>
 
         {/* Right rail toggle (Tasks & Agents) */}

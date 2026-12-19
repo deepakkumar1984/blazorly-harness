@@ -83,13 +83,12 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
                 new("team", "Spawn, message, wait for, and coordinate parallel teammates."),
                 new("team_task", "Create, list, and update shared team tasks."),
             ]),
-        new("workflows", "workflows", "Workflows", "Multi-step routines (loop, swarm, pipeline, review)",
+        new("workflows", "workflows", "Workflows", "Multi-step routines (loop, swarm, pipeline)",
             Core.Tools.ToolGroups.Workflows,
             [
                 new("workflow", "Run a multi-step structured workflow pipeline."),
                 new("ralph", "Run an iterative build-verify refinement loop."),
                 new("swarm", "Fan out parallel worker agents over independent tasks."),
-                new("review", "Run an independent review pass over changes."),
             ]),
         new("web", "web", "Web tools", "Search the web and fetch pages",
             Core.Tools.ToolGroups.Web,
@@ -606,14 +605,20 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
                 "/model" => CommandModel(sessionId, args),
                 "/effort" => CommandEffort(sessionId, args),
                 "/title" => CommandTitle(sessionId, args),
-                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim", true),
+                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit", true),
                 "/plan" => CommandPlan(sessionId),
                 "/goal" => CommandGoal(sessionId, args),
                 "/compact" => CommandCompact(sessionId),
+                "/review" => CommandReview(sessionId, args),
+                "/security-audit" => CommandSecurityAudit(sessionId, args),
                 _ => ($"unknown command '{name}' — try /help", false),
             };
             var outcome = new CommandOutcome(name, result.Item2, result.Item1);
             session.Append(SessionEventTypes.CommandDone, new SessionPayloads.CommandDonePayload(outcome.Ok ? "success" : "error", outcome.Text));
+            // Queue the agent's review turn only after the command card is recorded, so the
+            // transcript order is /review → command result → assistant turn (no interleaved nodes).
+            if (outcome.Ok && name is "/review" or "/security-audit")
+                QueueCommandPrompt(sessionId, name[1..], name == "/review" ? ReviewPrompt(args) : SecurityAuditPrompt(args));
             return outcome;
         }
         catch (Exception ex)
@@ -621,6 +626,79 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
             session.Append(SessionEventTypes.CommandDone, new SessionPayloads.CommandDonePayload("error", ex.Message));
             return new CommandOutcome(name, false, ex.Message);
         }
+    }
+
+    /// <summary>/review — queues a read-only review of the work done in this session on demand.
+    /// Reviews are user-triggered via slash command instead of being exposed to the model as a
+    /// tool, so agents cannot spend time and tokens spawning reviewers on their own.</summary>
+    private (string, bool) CommandReview(string sessionId, string args)
+        => PrepareCommandTask(sessionId, args, "review", "inspecting the work done in this session (read-only)");
+
+    /// <summary>/security-audit — queues a full read-only security audit of the project/scope.</summary>
+    private (string, bool) CommandSecurityAudit(string sessionId, string args)
+        => PrepareCommandTask(sessionId, args, "security audit", "auditing the project for security issues (read-only)");
+
+    private (string, bool) PrepareCommandTask(string sessionId, string args, string label, string description)
+    {
+        var session = GetSession(sessionId);
+        var agent = harness.Agents.Get(sessionId) ?? EnsureAgent(session);
+        harness.Workspaces.ThrowIfDeleting(session.Header.Cwd);
+        if (string.IsNullOrWhiteSpace(agent.Options.Provider) || string.IsNullOrWhiteSpace(agent.Options.Model))
+            return ("no model route configured — select a provider and model first", false);
+        var state = agent.Status == AgentStatus.Running ? "queued" : "started";
+        var scope = args.Length > 0 ? $" — scope: {args}" : "";
+        return ($"{label} {state} — {description}{scope}", true);
+    }
+
+    private void QueueCommandPrompt(string sessionId, string plugin, string prompt)
+    {
+        var session = GetSession(sessionId);
+        var agent = harness.Agents.Get(sessionId) ?? EnsureAgent(session);
+        // Plugin provenance keeps the long instruction out of the visible transcript; the command
+        // card and the agent's response are what the reader sees.
+        var message = new Message(Ids.NewMessageId(), "user", [new TextBlock(prompt)], MessageSource.FromPlugin(plugin, "prompt"));
+        agent.Followup(message);
+    }
+
+    internal static string ReviewPrompt(string focus)
+    {
+        var prompt = """
+            Review the work done so far in this session.
+
+            Use the conversation history to identify what the user asked for and what changed. Inspect the actual workspace — git status/diff and the relevant files — rather than trusting earlier summaries. Run targeted tests, type checks, or builds when practical.
+
+            This is a read-only review: do not modify files.
+
+            Report:
+            1. Verdict: pass | concerns | fail.
+            2. Findings ordered by severity (critical, major, minor), each with file:line, concrete evidence, and user-visible impact.
+            3. What you actually checked and any gaps or unverified areas.
+
+            If no issues were found, say so explicitly.
+            """;
+        return string.IsNullOrWhiteSpace(focus) ? prompt : prompt + "\n\nFocus especially on: " + focus.Trim();
+    }
+
+    internal static string SecurityAuditPrompt(string scope)
+    {
+        var prompt = """
+            Perform a full security audit of this project and report findings only.
+
+            This is a read-only audit: do not modify files or run destructive commands. Inspect the actual code, configuration, dependency manifests, and trust boundaries in the workspace; verify claims against files rather than assumptions.
+
+            Cover at least:
+            - Authentication, session management, authorization, and access control
+            - Input validation and injection (SQL/NoSQL, command, template, path traversal, deserialization)
+            - Output encoding and client-side risks (XSS, CSRF, open redirects)
+            - Secrets and credential handling, sensitive data in logs, and security-sensitive configuration
+            - Cryptography, randomness, and token generation
+            - File upload/handling, network calls/SSRF, and sandboxing
+            - Dependency and supply-chain risks and insecure defaults
+            - Business-logic flaws and privilege escalation paths
+
+            For each finding include: severity (critical, high, medium, low), location (file:line), concrete evidence and realistic impact, and recommended remediation. Separate confirmed findings from suspected risks. List the areas you reviewed with no findings and any gaps you could not verify.
+            """;
+        return string.IsNullOrWhiteSpace(scope) ? prompt : prompt + "\n\nFocus this audit on: " + scope.Trim();
     }
 
     /// <summary>Reasoning effort for this session (dsh agentOptions.reasoningEffort): catalog-validated.</summary>
@@ -812,13 +890,51 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
 
     // ---- right-pane clearing (durable, log-only) ----
 
-    /// <summary>Clears the task list (todo/clear): the panel hides until the agent's next
-    /// snapshot. History stays in the log — only the latest-wins fold resets.</summary>
-    public void ClearTodos(string sessionId)
+    /// <summary>Clears only completed tasks from the list, preserving pending and in-progress tasks.
+    /// Returns the number of completed tasks removed. History stays in the log.</summary>
+    public int ClearCompletedTodos(string sessionId)
     {
         var session = GetSession(sessionId);
-        session.Append(SessionEventTypes.TodoClear, new { cleared = true });
+        var current = session.LatestTodos();
+        if (current is null || current.Count == 0) return 0;
+
+        var clearedContents = new List<string>();
+        var remaining = new List<TodoItem>(current.Count);
+        foreach (var item in current)
+        {
+            if (item.Status == TodoItem.Completed)
+                clearedContents.Add(item.Content);
+            else
+                remaining.Add(item);
+        }
+
+        if (clearedContents.Count == 0) return 0;
+
+        session.Append(SessionEventTypes.TodoClear, new SessionPayloads.TodoClearPayload(
+            Cleared: true,
+            Mode: SessionPayloads.TodoClearModeCompleted,
+            Todos: remaining,
+            ClearedContents: clearedContents));
+        return clearedContents.Count;
     }
+
+    /// <summary>Clears the entire task list (todo/clear): the panel hides until the agent's next
+    /// snapshot. History stays in the log — only the latest-wins fold resets.</summary>
+    public int ClearAllTodos(string sessionId)
+    {
+        var session = GetSession(sessionId);
+        var count = session.LatestTodos()?.Count ?? 0;
+        session.Append(SessionEventTypes.TodoClear, new SessionPayloads.TodoClearPayload(
+            Cleared: true,
+            Mode: SessionPayloads.TodoClearModeAll));
+        return count;
+    }
+
+    /// <summary>Clears tasks from the list. Defaults to clearing completed tasks only.</summary>
+    public int ClearTodos(string sessionId, string? mode = null)
+        => string.Equals(mode, SessionPayloads.TodoClearModeAll, StringComparison.OrdinalIgnoreCase)
+            ? ClearAllTodos(sessionId)
+            : ClearCompletedTodos(sessionId);
 
     /// <summary>Hides one delegation row from the agents panel; the child's session is untouched.</summary>
     public void DismissDelegation(string sessionId, string childSessionId)

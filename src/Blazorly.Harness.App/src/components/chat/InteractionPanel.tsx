@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, HelpCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import type { AskQuestion, PendingInteraction } from '@/api/types';
@@ -30,7 +30,7 @@ export function InteractionPanel({ interactions, onAnswered }: InteractionPanelP
   if (interactions.length === 0) return null;
 
   return (
-    <div className="mx-auto mb-3 w-full max-w-[76ch] space-y-2.5 px-4">
+    <div className="mx-auto mb-3 w-full max-w-[76ch] shrink-0 space-y-2.5 px-4">
       {interactions.map((interaction) =>
         interaction.kind === 'approval' ? (
           <ApprovalCard key={interaction.id} interaction={interaction} onAnswered={onAnswered} />
@@ -88,9 +88,21 @@ function ApprovalCard({ interaction, onAnswered }: { interaction: PendingInterac
 function QuestionCard({ interaction, onAnswered }: { interaction: PendingInteraction; onAnswered: () => void }) {
   const questions = interaction.questions ?? [];
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const planBodyRef = useRef<HTMLDivElement>(null);
+
+  const safeStep = Math.min(step, Math.max(0, questions.length - 1));
+  const current = questions[safeStep];
+  const isMultiQuestion = questions.length > 1;
+  const isLastStep = safeStep >= questions.length - 1;
+  const currentPicked = current ? answers[current.id] ?? [] : [];
+  const currentAnswered = currentPicked.some((value) => value.trim().length > 0);
+
+  useEffect(() => {
+    if (step >= questions.length && questions.length > 0) setStep(questions.length - 1);
+  }, [questions.length, step]);
 
   const toggleOption = (q: AskQuestion, label: string) => {
     setAnswers((prev) => {
@@ -140,6 +152,8 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
       await api.answerInteraction(interaction.id, 'cancelled');
       setPlanOpen(false);
       onAnswered();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to dismiss question');
     } finally {
       setBusy(false);
     }
@@ -163,25 +177,52 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
   };
 
   const singleDocQuestion = interaction.document && questions.length === 1 ? questions[0] : null;
+  const questionLabelId = current ? `ask-${interaction.id}-q-${current.id}` : undefined;
+
+  if (!current) return null;
 
   return (
-    <div className="rounded-2xl border border-primary/25 bg-white p-4 shadow-[var(--shadow-md)]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <HelpCircle className="h-4 w-4 text-primary-text" />
-          <span className="text-sm font-semibold text-neutral-900">
+    <div className="flex max-h-[min(52dvh,28rem)] min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/25 bg-white shadow-[var(--shadow-md)]">
+      {/* Header: title, wizard position, and answered count stay visible while the question body scrolls. */}
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <HelpCircle className="h-4 w-4 shrink-0 text-primary-text" />
+          <span className="truncate text-sm font-semibold text-neutral-900">
             {interaction.document ? interaction.document.title : 'Input needed'}
           </span>
         </div>
-        {questions.length > 1 && (
-          <span className="font-mono text-xs tabular-nums text-neutral-500">
-            {answeredCount}/{questions.length} answered
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {isMultiQuestion && (
+            <span className="font-mono text-[0.6875rem] tabular-nums text-neutral-600">
+              Question {safeStep + 1} of {questions.length}
+            </span>
+          )}
+          {isMultiQuestion && answeredCount > 0 && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-mono text-[0.625rem] tabular-nums text-neutral-600">
+              {answeredCount} answered
+            </span>
+          )}
+        </div>
       </div>
 
+      {isMultiQuestion && (
+        <div
+          role="progressbar"
+          aria-label="Question progress"
+          aria-valuemin={1}
+          aria-valuemax={questions.length}
+          aria-valuenow={safeStep + 1}
+          className="h-[2px] w-full shrink-0 bg-neutral-200/80"
+        >
+          <div
+            className="h-full bg-primary transition-[width] duration-200 ease-out"
+            style={{ width: `${((safeStep + 1) / questions.length) * 100}%` }}
+          />
+        </div>
+      )}
+
       {interaction.document && (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200/70 bg-neutral-50/60 px-4 py-2">
           <p className="min-w-0 flex-1 truncate text-xs text-neutral-600">{interaction.document.preview}</p>
           <DepthOutlineButton size="xs" onClick={() => setPlanOpen(true)}>
             <BookOpen className="h-3.5 w-3.5" />
@@ -190,73 +231,125 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
         </div>
       )}
 
-      <div className="mt-3 space-y-4">
-        {questions.map((q) => {
-          const picked = answers[q.id] ?? [];
-          const hasOptions = Boolean(q.options && q.options.length > 0);
-          return (
-            <div key={q.id} className="space-y-2">
-              <div>
-                {q.header && (
-                  <span className="font-mono text-[0.625rem] font-medium tracking-wider text-neutral-400 uppercase">
-                    {q.header}
-                  </span>
-                )}
-                <p className="text-sm text-neutral-900">{q.question}</p>
-              </div>
-              {hasOptions ? (
-                <div className="grid gap-1.5 md:grid-cols-2">
-                  {q.options!.map((opt) => {
-                    const selected = picked.includes(opt.label);
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => toggleOption(q, opt.label)}
-                        className={cn(
-                          'flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
-                          selected
-                            ? 'border-primary bg-neutral-50 text-neutral-900'
-                            : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50',
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-neutral-300',
-                          )}
-                        >
-                          {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+      {/* Scrollable body: one question at a time in a wizard, so 10 questions never grow the card. */}
+      <div
+        key={`${interaction.id}-${current.id}`}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+      >
+        <div className="space-y-2.5">
+          <div className="space-y-1">
+            {current.header && (
+              <span className="block font-mono text-[0.625rem] font-medium tracking-wider text-neutral-500 uppercase">
+                {current.header}
+              </span>
+            )}
+            <p id={questionLabelId} className="text-sm leading-relaxed text-neutral-900">
+              {current.question}
+            </p>
+          </div>
+
+          {current.options && current.options.length > 0 ? (
+            <div
+              role="group"
+              aria-labelledby={questionLabelId}
+              className="space-y-1"
+            >
+              {current.options.map((opt) => {
+                const selected = currentPicked.includes(opt.label);
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleOption(current, opt.label)}
+                    className={cn(
+                      'flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                      selected
+                        ? 'border-primary bg-neutral-50 text-neutral-900'
+                        : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border',
+                        current.multiSelect ? 'rounded-[4px]' : 'rounded-full',
+                        selected
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-neutral-300 bg-white',
+                      )}
+                    >
+                      {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium leading-snug text-neutral-900">{opt.label}</span>
+                      {opt.description && (
+                        <span className="mt-0.5 block line-clamp-2 text-[0.6875rem] leading-relaxed text-neutral-600">
+                          {opt.description}
                         </span>
-                        <span className="min-w-0">
-                          <span className="block font-medium text-neutral-900">{opt.label}</span>
-                          {opt.description && (
-                            <span className="mt-0.5 block text-neutral-500">{opt.description}</span>
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <Input
-                  value={picked[0] ?? ''}
-                  onChange={(e) => setFreeText(q.id, e.target.value)}
-                  placeholder="Type your response…"
-                />
-              )}
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
+          ) : (
+            <Input
+              value={currentPicked[0] ?? ''}
+              onChange={(e) => setFreeText(current.id, e.target.value)}
+              aria-label={current.question}
+              placeholder="Type your response…"
+            />
+          )}
+
+          {current.multiSelect && (
+            <p className="text-[0.6875rem] text-neutral-500">Select all that apply.</p>
+          )}
+        </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-2">
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}>
+      {/* Footer stays fixed while the body scrolls; wizard navigation knows the last step. */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200/70 bg-neutral-50/50 px-4 py-2.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void cancel()}
+          className="text-neutral-600"
+        >
           Dismiss
         </Button>
-        <ThreeDButton size="sm" disabled={busy || answeredCount === 0} onClick={() => void submitPayload()}>
-          {busy ? 'Sending…' : 'Submit'}
-        </ThreeDButton>
+        <div className="flex items-center gap-1.5">
+          {isMultiQuestion && safeStep > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setStep((s) => Math.max(0, Math.min(s, questions.length - 1) - 1))}
+              className="text-neutral-700"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back
+            </Button>
+          )}
+          {isMultiQuestion && !isLastStep ? (
+            <ThreeDButton
+              size="sm"
+              disabled={busy}
+              onClick={() => setStep((s) => Math.min(questions.length - 1, Math.max(s, safeStep) + 1))}
+            >
+              {currentAnswered ? 'Next' : 'Skip'}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </ThreeDButton>
+          ) : (
+            <ThreeDButton
+              size="sm"
+              disabled={busy || answeredCount === 0}
+              onClick={() => void submitPayload()}
+            >
+              {busy ? 'Sending…' : isMultiQuestion ? 'Submit answers' : 'Submit'}
+            </ThreeDButton>
+          )}
+        </div>
       </div>
 
       {interaction.document && (

@@ -274,7 +274,7 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
 
   return (
     <div
-      className="mx-auto w-full max-w-[76ch] px-4 pb-4 pt-1"
+      className="mx-auto w-full max-w-[76ch] shrink-0 px-4 pb-4 pt-1"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();

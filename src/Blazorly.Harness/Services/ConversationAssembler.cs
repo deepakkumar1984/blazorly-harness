@@ -91,7 +91,8 @@ public sealed record DelegationView(
     string Status, // running | finished | error | aborted
     string? Summary,
     long StartedAt = 0,
-    int StartedSeq = 0)
+    int StartedSeq = 0,
+    string? Activity = null)
 {
     public bool IsInProgress => Status == "running";
 
@@ -149,7 +150,11 @@ public sealed record CompactionSummaryPayload(
 /// <summary>Inclusive surface range the summary replaced.</summary>
 public sealed record CompactionShadowedRange(int Start = 0, int End = 0);
 
-public sealed class ConversationAssembler(ToolRuntime tools, Blazorly.Harness.Core.TokenMeter.TokenMeterService? meter = null)
+public sealed class ConversationAssembler(
+    ToolRuntime tools,
+    Blazorly.Harness.Core.TokenMeter.TokenMeterService? meter = null,
+    SessionStore? sessions = null,
+    AgentRuntime? agents = null)
 {
     /// <summary>One-shot fold: fresh folder, all events processed.</summary>
     public ConversationSnapshot Fold(Core.Sessions.Session session, Agent? agent)
@@ -160,7 +165,7 @@ public sealed class ConversationAssembler(ToolRuntime tools, Blazorly.Harness.Co
     /// caps how many transcript nodes the folder holds; the page passes a larger one when the reader
     /// scrolls up past the cap, which re-folds once with the trimmed nodes back.</summary>
     public ConversationFolder CreateFolder(Core.Sessions.Session session, int retention = ConversationFolder.DefaultRetention)
-        => new(this, session, tools, meter, retention);
+        => new(this, session, tools, meter, retention, sessions, agents);
 
     /// <summary>Newest turn that ended in error, if any: failures land out of view when the
     /// reader scrolled up, so the page force-scrolls to newly failed turns like approvals.
@@ -201,6 +206,8 @@ public sealed class ConversationFolder
     private readonly ConversationAssembler _owner;
     private readonly ToolRuntime _tools;
     private readonly Blazorly.Harness.Core.TokenMeter.TokenMeterService? _meter;
+    private readonly SessionStore? _sessions;
+    private readonly AgentRuntime? _agents;
     private readonly Core.Sessions.Session _session;
 
     private readonly List<ConversationNode> _nodes = [];
@@ -251,8 +258,14 @@ public sealed class ConversationFolder
     private IReadOnlyList<TodoItem> _todos = [];
     private readonly Dictionary<string, DelegationView> _delegations = new(StringComparer.Ordinal); // child id → latest status
     private readonly Dictionary<string, string> _delegationDescriptions = new(StringComparer.Ordinal); // child id → first non-null label
+    private readonly Dictionary<string, CachedDelegationProbe> _delegationProbes = new(StringComparer.Ordinal);
     private IReadOnlyList<DelegationView> _orderedDelegations = [];
-    private bool _delegationsDirty;
+
+    private readonly record struct CachedDelegationProbe(
+        Core.Sessions.Session Session,
+        int Seq,
+        bool AgentRunning,
+        SessionDelegationProbe Probe);
     private long _usageIn, _usageOut, _usageCacheRead, _usageCacheWrite;
     private TokenUsage? _latestUsage;
     private long? _declaredWindow;
@@ -311,12 +324,15 @@ public sealed class ConversationFolder
     private long? _lastStepTtftMs;
 
     internal ConversationFolder(ConversationAssembler owner, Core.Sessions.Session session, ToolRuntime tools,
-        Blazorly.Harness.Core.TokenMeter.TokenMeterService? meter, int retention)
+        Blazorly.Harness.Core.TokenMeter.TokenMeterService? meter, int retention,
+        SessionStore? sessions = null, AgentRuntime? agents = null)
     {
         _owner = owner;
         _session = session;
         _tools = tools;
         _meter = meter;
+        _sessions = sessions;
+        _agents = agents;
         _retention = retention > 0 ? retention : DefaultRetention;
     }
 
@@ -452,13 +468,14 @@ public sealed class ConversationFolder
         }
         var context = _meter is not null && agent is not null ? _contextReading : null;
 
-        if (_delegationsDirty)
-        {
-            _orderedDelegations = [.. _delegations.Values
-                .OrderBy(d => d.StartedAt)
-                .ThenBy(d => d.StartedSeq)];
-            _delegationsDirty = false;
-        }
+        // Overlay each child's real turn state (open/running, latest outcome, current/last
+        // activity) so a manually restarted or background child updates the parent's row
+        // without needing a new subagent/status event. Probe results are cached by child seq
+        // and live agent status, so ticks with no child change only copy a small list.
+        _orderedDelegations = [.. _delegations.Values
+            .Select(EnrichDelegation)
+            .OrderBy(d => d.StartedAt)
+            .ThenBy(d => d.StartedSeq)];
 
         var speed = BuildSpeedReading(agentRunning, now);
 
@@ -615,6 +632,122 @@ public sealed class ConversationFolder
         return reasoning;
     }
 
+    /// <summary>
+    /// Overlays the child session's live state onto a parent delegation row. A child that was
+    /// restarted from its own chat gets a fresh turn in its own log (no parent status event), so
+    /// folding only parent events left the row stuck on its old "error" state and hid activity.
+    /// Rows whose child is missing fall back to the durable parent-status fold unchanged.
+    /// </summary>
+    private DelegationView EnrichDelegation(DelegationView view)
+    {
+        if (_sessions is null) return view;
+        var child = _sessions.Get(view.ChildSessionId);
+        if (child is null) return view;
+        var childAgent = _agents?.Get(child.Id);
+        var agentRunning = childAgent?.Status == AgentStatus.Running;
+        var seq = child.Seq;
+        if (!_delegationProbes.TryGetValue(child.Id, out var cached)
+            || !ReferenceEquals(cached.Session, child)
+            || cached.Seq != seq
+            || cached.AgentRunning != agentRunning)
+        {
+            cached = new CachedDelegationProbe(child, seq, agentRunning, child.ProbeDelegation());
+            _delegationProbes[child.Id] = cached;
+        }
+
+        var probe = cached.Probe;
+        var scopeKey = childAgent?.ScopeKey;
+        if (agentRunning || probe.IsOpen)
+        {
+            return view with
+            {
+                Status = "running",
+                Summary = null,
+                Activity = DescribeRunningActivity(probe, scopeKey),
+            };
+        }
+        if (!probe.HasTurn)
+            return view.IsInProgress ? view with { Activity = "Starting" } : view;
+
+        var finishKind = probe.EndReason is null
+            ? "completed"
+            : Blazorly.Harness.Core.Subagents.SubagentService.FinishKindOf(probe.EndReason);
+        var summary = probe.LastAssistantText
+            ?? (probe.ErrorMessage is { Length: > 0 } error
+                ? $"(the subagent failed: {error})"
+                : "(the subagent produced no final message)");
+        return view with
+        {
+            Status = Blazorly.Harness.Core.Subagents.SubagentService.StatusOf(finishKind),
+            Summary = summary,
+            Activity = DescribeSettledActivity(probe, scopeKey),
+        };
+    }
+
+    private string DescribeRunningActivity(SessionDelegationProbe probe, object? scopeKey)
+    {
+        if (probe.PendingToolName is { Length: > 0 } tool)
+        {
+            var label = DescribeToolCall(tool, probe.PendingToolArguments, scopeKey);
+            return probe.PendingToolCount > 1 ? $"{label} (+{probe.PendingToolCount - 1} more)" : label;
+        }
+        if (!probe.IsOpen) return "Starting";
+        return probe.LatestChunkType switch
+        {
+            "text-delta" => "Writing response",
+            "reasoning-delta" => "Thinking",
+            "tool-call-delta" => "Preparing tool call",
+            _ => "Thinking",
+        };
+    }
+
+    private string DescribeSettledActivity(SessionDelegationProbe probe, object? scopeKey)
+    {
+        if (probe.LastToolName is { Length: > 0 } tool)
+            return DescribeToolCall(tool, probe.LastToolArguments, scopeKey);
+        return probe.HasAssistantMessageInTurn ? "Replied" : "Thinking";
+    }
+
+    private string DescribeToolCall(string name, string? argsJson, object? scopeKey)
+    {
+        string? title = null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+            var root = doc.RootElement;
+            var definition = _tools.Get(name, scopeKey);
+            title = definition?.PresentCall(root.Clone())?.Title ?? FirstStringArg(root);
+        }
+        catch (System.Text.Json.JsonException) { }
+        catch (InvalidOperationException) { }
+        catch (NotSupportedException) { }
+        catch (ArgumentException) { }
+
+        var clean = CollapseWhitespace(title);
+        if (clean.Length > 90) clean = clean[..89].TrimEnd() + "…";
+        return clean.Length == 0 ? name : $"{name} · {clean}";
+    }
+
+    private static string? FirstStringArg(System.Text.Json.JsonElement root)
+    {
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        foreach (var key in new[] { "command", "file_path", "path", "pattern", "query", "url", "description", "prompt", "session_id" })
+        {
+            if (root.TryGetProperty(key, out var prop)
+                && prop.ValueKind == System.Text.Json.JsonValueKind.String
+                && prop.GetString() is { Length: > 0 } value)
+                return value;
+        }
+        return null;
+    }
+
+    private static string CollapseWhitespace(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        var parts = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', parts);
+    }
+
     private void ProcessEvent(SessionEvent e, Agent? agent)
     {
         if (e.Time > _lastEventTime) _lastEventTime = e.Time;
@@ -632,7 +765,7 @@ public sealed class ConversationFolder
                     _delegationDescriptions.TryAdd(payload.ChildSessionId, payload.Description);
                 if (payload.Status == Blazorly.Harness.Core.Subagents.SubagentService.StatusDismissed)
                 {
-                    if (_delegations.Remove(payload.ChildSessionId)) _delegationsDirty = true;
+                    if (_delegations.Remove(payload.ChildSessionId)) _delegationProbes.Remove(payload.ChildSessionId);
                     break;
                 }
                 var hasPrior = _delegations.TryGetValue(payload.ChildSessionId, out var prior);
@@ -646,7 +779,6 @@ public sealed class ConversationFolder
                     payload.Summary,
                     hasPrior ? prior!.StartedAt : e.Time,
                     hasPrior ? prior!.StartedSeq : e.Seq);
-                _delegationsDirty = true;
                 break;
             }
             case SessionEventTypes.UserMessage:

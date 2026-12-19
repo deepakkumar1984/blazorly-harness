@@ -41,24 +41,25 @@ public sealed record SubagentToolOutput(
     JsonElement? Structured = null,
     string? Diagnostic = null,
     IReadOnlyList<SubagentListEntry>? Children = null,
-    bool? Interrupted = null,
-    string? Verdict = null,
-    IReadOnlyList<ReviewIssue>? Issues = null,
-    IReadOnlyList<string>? Followups = null);
+    bool? Interrupted = null);
 
 /// <summary>
-/// Consolidated delegation surface: start child agents (worker, read-only explorer, or
-/// once-per-session independent reviewer), send follow-ups (cold-resuming settled continuable
-/// children), list child activity, and interrupt a live child. Concurrency-safe so parallel
-/// fan-outs overlap automatically.
+/// Consolidated delegation surface: start child agents (worker or read-only explorer), send
+/// follow-ups (cold-resuming settled continuable children), list child activity, and interrupt
+/// a live child. Concurrency-safe so parallel fan-outs overlap automatically.
 /// </summary>
 public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<SubagentArgs, SubagentToolOutput>
 {
+    private static readonly IReadOnlySet<string> ReadOnlyToolNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "read", "grep", "glob", "bash",
+    };
+
     public override string Name => "subagent";
 
     public override string Description =>
         "Delegate and manage child agents: 'start' spawns a child (mode 'foreground' waits, 'background' runs autonomously; "
-        + "role 'worker' full access, 'explorer' read-only, 'reviewer' once-per-session read-only verifier returning a structured verdict; "
+        + "role 'worker' full access or 'explorer' read-only; "
         + "fork=true copies this log prefix), 'send' delivers a follow-up to session_id (resuming settled continuable children), "
         + "'list' shows child status/running/pending, 'interrupt' cancels a live child's turn. Concurrency-safe for parallel fan-out.";
 
@@ -76,11 +77,10 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
             ]),
             ["prompt"] = JsonSchema.String("Task or follow-up instruction ('start' and 'send'). Self-contained unless fork=true."),
             ["session_id"] = JsonSchema.String("Child session id ('send' and 'interrupt')."),
-            ["role"] = JsonSchema.String("For 'start': 'worker' (default), 'explorer' (read-only), or 'reviewer' (read-only independent review).", values:
+            ["role"] = JsonSchema.String("For 'start': 'worker' (default) or 'explorer' (read-only).", values:
             [
                 JsonSerializer.SerializeToElement("worker"),
                 JsonSerializer.SerializeToElement("explorer"),
-                JsonSerializer.SerializeToElement("reviewer"),
             ]),
             ["description"] = JsonSchema.String("Optional one-line label for the UI ('start')."),
             ["mode"] = JsonSchema.String("For 'start': 'foreground' (default) or 'background'.", values:
@@ -136,7 +136,6 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
                 Required = ["severity", "description"],
                 AdditionalProperties = false,
             }),
-            ["followups"] = JsonSchema.Array(JsonSchema.String()),
         },
         required: ["action"]);
 
@@ -166,15 +165,15 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
             throw new ToolException(ToolErrorCodes.InvalidArgs, "prompt must be non-empty for action 'start'");
 
         var role = string.IsNullOrWhiteSpace(args.Role) ? "worker" : args.Role.Trim().ToLowerInvariant();
-        if (role == "reviewer")
-            return await StartReviewerAsync(parent, args, exec.Signal).ConfigureAwait(false);
+        if (role is not ("worker" or "explorer"))
+            throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown subagent role '{role}' — use 'worker' or 'explorer'");
 
         var schema = args.OutputSchema is { ValueKind: JsonValueKind.Object } raw ? JsonSchema.Raw(raw.Clone()) : null;
         Action<Agent>? setup = role == "explorer"
             ? child =>
             {
                 var tools = child.Ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-                child.Ctx.Effect(tools.Restrict(child.ScopeKey, allow: ReviewTool.ReviewerToolNames).Dispose);
+                child.Ctx.Effect(tools.Restrict(child.ScopeKey, allow: ReadOnlyToolNames).Dispose);
             }
             : null;
         var persona = !string.IsNullOrWhiteSpace(args.Persona)
@@ -208,80 +207,6 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
             FinishKind: result.FinishKind,
             Structured: result.Structured,
             Diagnostic: result.Diagnostic);
-    }
-
-    private async Task<SubagentToolOutput> StartReviewerAsync(Agent lead, SubagentArgs args, CancellationToken ct)
-    {
-        // One completed independent review per lead session — prevents fix-and-re-review loops.
-        foreach (var e in lead.Session.Events)
-        {
-            if (e.Type != SessionEventTypes.SubagentStatus) continue;
-            SessionPayloads.SubagentStatusPayload prior;
-            try { prior = SessionEventRead.SubagentStatusOf(e); }
-            catch (JsonException) { continue; }
-            if (prior.Description == "reviewer" && prior.Status == "finished")
-                throw new ToolException("REVIEW_LIMIT", "this session already used its independent review; act on that verdict instead of reviewing again");
-        }
-
-        var scope = args.Prompt!.Trim();
-        var prompt = "Review the completed work described below. You start fresh: the scope below is "
-            + "your whole brief. Verify claims against the actual workspace — read the files it touched, "
-            + "run cheap checks (build, targeted tests, lint) when they exist. Use bash only for "
-            + "read-only inspection and test runs; do not edit files. Report specific, actionable "
-            + "findings; an empty issues list means the work holds.\n\nScope: " + scope;
-
-        var result = await subagents.SpawnAsync(lead, new SubagentRequest(
-            Prompt: prompt,
-            Description: "reviewer",
-            Provider: string.IsNullOrWhiteSpace(args.Provider) ? null : args.Provider,
-            Model: string.IsNullOrWhiteSpace(args.Model) ? null : args.Model,
-            Persona: !string.IsNullOrWhiteSpace(args.Persona)
-                ? args.Persona
-                : "You are an independent senior reviewer: skeptical, specific, and fair. Judge the "
-                    + "delivered work in the workspace, not the narrative around it.",
-            Setup: child =>
-            {
-                var tools = child.Ctx.Get<ToolRuntime>(ToolRuntime.ServiceKey);
-                child.Ctx.Effect(tools.Restrict(child.ScopeKey, allow: ReviewTool.ReviewerToolNames).Dispose);
-            },
-            OutputSchema: ReviewTool.VerdictSchema), ct).ConfigureAwait(false);
-
-        if (result.Structured is not { } structured)
-        {
-            return new SubagentToolOutput("start",
-                SessionId: result.SessionId,
-                Status: result.FinishKind,
-                Summary: result.Summary,
-                FinishKind: result.FinishKind,
-                Diagnostic: result.Diagnostic ?? "reviewer output did not validate",
-                Verdict: "concerns",
-                Issues: [],
-                Followups: []);
-        }
-
-        var issues = new List<ReviewIssue>();
-        if (structured.TryGetProperty("issues", out var list) && list.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in list.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                var severity = SwarmTool.StringOf(item, "severity") ?? "minor";
-                var description = SwarmTool.StringOf(item, "description");
-                if (description is null) continue;
-                issues.Add(new ReviewIssue(severity, SwarmTool.StringOf(item, "location"), description));
-            }
-        }
-        var verdict = SwarmTool.StringOf(structured, "verdict") is { } v && v is "pass" or "fail" or "concerns" ? v : "concerns";
-        var notes = SwarmTool.StringOf(structured, "notes") ?? "";
-        return new SubagentToolOutput("start",
-            SessionId: result.SessionId,
-            Status: result.FinishKind,
-            Summary: notes,
-            FinishKind: result.FinishKind,
-            Structured: result.Structured,
-            Verdict: verdict,
-            Issues: issues,
-            Followups: SwarmTool.StringsOf(structured, "followups"));
     }
 
     private async Task<SubagentToolOutput> SendAsync(Agent parent, SubagentArgs args, ToolRunContext exec)
@@ -351,27 +276,6 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
     {
         switch (value.Action)
         {
-            case "start" when value.Verdict is not null:
-            {
-                var builder = new StringBuilder();
-                builder.Append($"Reviewer verdict: {value.Verdict}");
-                if (value.Diagnostic is not null) builder.Append($" (diagnostic: {value.Diagnostic})");
-                if (value.Summary is { Length: > 0 }) builder.AppendLine().AppendLine().Append(value.Summary);
-                if (value.Issues is { Count: > 0 })
-                {
-                    foreach (var issue in value.Issues)
-                    {
-                        builder.AppendLine().AppendLine();
-                        builder.Append($"[{issue.Severity}] {(issue.Location is null ? "" : issue.Location + ": ")}{issue.Description}");
-                    }
-                }
-                if (value.Followups is { Count: > 0 })
-                {
-                    builder.AppendLine().AppendLine();
-                    builder.Append("Followups: " + string.Join("; ", value.Followups));
-                }
-                return [new TextBlock(builder.ToString())];
-            }
             case "start":
             {
                 var text = value.Diagnostic is { Length: > 0 }
@@ -406,7 +310,7 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
         {
             Card = "generic",
             Kind = "other",
-            Title = args.Role is "reviewer" ? "Review completed work" : args.Role is "explorer" ? "Explore subagent" : "Subagent",
+            Title = args.Role is "explorer" ? "Explore subagent" : "Subagent",
             Description = args.Description ?? (args.Prompt is { Length: > 80 } p ? p[..80] : args.Prompt),
         },
         "send" => new() { Card = "generic", Kind = "other", Title = $"Subagent → {args.SessionId}", Description = args.Prompt is { Length: > 80 } p ? p[..80] : args.Prompt },

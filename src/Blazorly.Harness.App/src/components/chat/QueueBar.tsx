@@ -65,7 +65,7 @@ export function QueueBar({ sessionId, nextTurn, nextStep, onMutated }: QueueBarP
   };
 
   return (
-    <div className="mx-auto mb-2 w-full max-w-[76ch] px-4">
+    <div className="mx-auto mb-2 w-full max-w-[76ch] shrink-0 px-4">
       <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {items.map((item) => {
           const isEditing = editingId === item.id;

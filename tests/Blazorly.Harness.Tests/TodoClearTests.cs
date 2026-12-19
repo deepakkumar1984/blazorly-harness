@@ -233,4 +233,114 @@ public class TodoClearTests
         var snapshot = new ConversationAssembler(harness.Tools).Fold(session, agent: null);
         Assert.Empty(snapshot.Todos);
     }
+
+    [Fact]
+    public void CompletedOnlyClear_KeepsPendingAndInProgress_AndSuppressesEchoes()
+    {
+        var harness = TestHarness.Create();
+        var session = new Session(new SessionHeader { Id = "session-todo-completed-only", CreatedAt = 1, Cwd = "/tmp" });
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+        session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1));
+        session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+        [
+            new TodoItem("Done A", TodoItem.Completed),
+            new TodoItem("Working B", TodoItem.InProgress),
+            new TodoItem("Pending C", TodoItem.Pending),
+            new TodoItem("Done D", TodoItem.Completed),
+        ]));
+        session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1));
+        session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 2));
+        session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 2));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+
+        // Completed-only clear removes Done A & Done D while preserving Working B & Pending C.
+        session.Append(SessionEventTypes.TodoClear, new SessionPayloads.TodoClearPayload(
+            Cleared: true,
+            Mode: SessionPayloads.TodoClearModeCompleted,
+            Todos:
+            [
+                new TodoItem("Working B", TodoItem.InProgress),
+                new TodoItem("Pending C", TodoItem.Pending),
+            ],
+            ClearedContents: ["Done A", "Done D"]));
+
+        var afterClear = session.LatestTodos()!;
+        Assert.Collection(afterClear,
+            t => { Assert.Equal("Working B", t.Content); Assert.Equal(TodoItem.InProgress, t.Status); },
+            t => { Assert.Equal("Pending C", t.Content); Assert.Equal(TodoItem.Pending, t.Status); });
+
+        // Completed-only clear must NOT reset stale-task step progress while open tasks remain.
+        var (steps, _) = session.TodoProgressSinceLastUpdate();
+        Assert.Equal(1, steps);
+
+        var folded = new ConversationAssembler(harness.Tools).Fold(session, agent: null);
+        Assert.Equal(2, folded.Todos.Count);
+
+        // If the agent echoes previously cleared completed items in its next whole-list todo_write,
+        // those already-cleared completed items stay hidden while newly completed B and active C show.
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(2));
+        session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+        [
+            new TodoItem("Done A", TodoItem.Completed),
+            new TodoItem("Working B", TodoItem.Completed),
+            new TodoItem("Pending C", TodoItem.InProgress),
+            new TodoItem("Done D", TodoItem.Completed),
+        ]));
+        var afterEcho = session.LatestTodos()!;
+        Assert.Collection(afterEcho,
+            t => { Assert.Equal("Working B", t.Content); Assert.Equal(TodoItem.Completed, t.Status); },
+            t => { Assert.Equal("Pending C", t.Content); Assert.Equal(TodoItem.InProgress, t.Status); });
+
+        // If a cleared title is explicitly started again as pending/in_progress and later completed,
+        // it is new work and remains visible.
+        session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+        [
+            new TodoItem("Done A", TodoItem.Pending),
+            new TodoItem("Working B", TodoItem.Completed),
+            new TodoItem("Pending C", TodoItem.Completed),
+        ]));
+        Assert.Contains(session.LatestTodos()!, t => t.Content == "Done A" && t.Status == TodoItem.Pending);
+
+        session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+        [
+            new TodoItem("Done A", TodoItem.Completed),
+            new TodoItem("Working B", TodoItem.Completed),
+            new TodoItem("Pending C", TodoItem.Completed),
+        ]));
+        Assert.Contains(session.LatestTodos()!, t => t.Content == "Done A" && t.Status == TodoItem.Completed);
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(2, new TurnEndReason.Completed()));
+    }
+
+    [Fact]
+    public void CompletedOnlyClear_WithoutEmbeddedTodos_StripsCompletedFromPriorSnapshot()
+    {
+        var session = new Session(new SessionHeader { Id = "session-todo-completed-fallback", CreatedAt = 1, Cwd = "/tmp" });
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+        session.Append(SessionEventTypes.TodoWrite, new SessionPayloads.TodoWrite(
+        [
+            new TodoItem("Finished", TodoItem.Completed),
+            new TodoItem("Open", TodoItem.Pending),
+        ]));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+        session.Append(SessionEventTypes.TodoClear, new { cleared = true, mode = SessionPayloads.TodoClearModeCompleted });
+
+        var remaining = Assert.Single(session.LatestTodos()!);
+        Assert.Equal("Open", remaining.Content);
+        Assert.Equal(TodoItem.Pending, remaining.Status);
+    }
+
+    [Fact]
+    public void TrajectoryModel_DescribesCompletedOnlyClear()
+    {
+        var data = SessionJson.ToElement(new SessionPayloads.TodoClearPayload(
+            Cleared: true,
+            Mode: SessionPayloads.TodoClearModeCompleted,
+            Todos: [new TodoItem("Still open", TodoItem.InProgress)],
+            ClearedContents: ["One", "Two"]));
+
+        Assert.Equal("Cleared 2 completed tasks", RawTrajectoryPage.Describe(SessionEventTypes.TodoClear, data));
+
+        var fullData = SessionJson.ToElement(new { cleared = true });
+        Assert.Equal("Cleared task list", RawTrajectoryPage.Describe(SessionEventTypes.TodoClear, fullData));
+    }
 }
