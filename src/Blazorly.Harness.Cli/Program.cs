@@ -24,6 +24,7 @@ return args.Length == 0 ? await ServeAsync([]) : args[0] switch
     "init" => await Blazorly.Harness.Cli.InitCommand.RunAsync(args[1..]),
     "run" => await RunAsync(args[1..]),
     "sessions" => await SessionsAsync(args[1..]),
+    "receipt" => await ReceiptCommand.RunAsync(args[1..]),
     "eval" => await EvalAsync(args[1..]),
     "profiles" => HarnessingCommand.Profiles(args[1..]),
     "experience" => HarnessingCommand.Experience(args[1..]),
@@ -75,12 +76,15 @@ static int Help()
                              --timeout <seconds>  cancel the run after N seconds (exit 3)
                              --json               print one JSON envelope instead of the stream
                              --quiet              suppress streamed output
-           sessions         List persisted sessions (newest last). Subcommands:
+          sessions         List persisted sessions (newest last). Subcommands:
                             sessions import [--home PATH]   migrate jsonl sessions → sessions.db
                             sessions seed [--turns N] [--persistence sqlite|jsonl] [--home PATH]
                                                            synthetic long-session load test
                             Flag:
                               --workspace <path>   only sessions for this root
+           receipt          Show a session's Change Receipt. Flags:
+                              --verify             re-run captured checks in a clean worktree
+                              --json / --markdown  export the receipt
            eval             Run a task benchmark: each <tasks>/<id>/task.json runs
                             headless in an isolated workspace + fresh pinned home,
                             once per execution backend, then shell checks score it.

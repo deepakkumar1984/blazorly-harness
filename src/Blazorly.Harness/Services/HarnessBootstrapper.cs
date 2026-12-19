@@ -14,6 +14,9 @@ using Blazorly.Harness.Core.Jobs;
 using Blazorly.Harness.Tools;
 using Microsoft.Extensions.Options;
 using Blazorly.Harness.Core.Harnessing;
+using Blazorly.Harness.Core.Playbooks;
+using Blazorly.Harness.Core.Missions;
+using Blazorly.Harness.Core.Portfolio;
 
 namespace Blazorly.Harness.Services;
 
@@ -39,6 +42,12 @@ public sealed class HarnessSettings
     /// <summary>Wire-protocol override per built-in provider id: "openai" (automatic), "responses" or "anthropic".
     /// Custom gateways carry their own <see cref="CustomProviderConfig.ApiType"/> instead.</summary>
     public Dictionary<string, string> ProviderApiTypes { get; set; } = new(StringComparer.Ordinal);
+    /// <summary>Opt-in per-role routing for work where the user has no explicit model selection:
+    /// explorer/worker subagents and context compaction. Off means every role inherits the chat's model.</summary>
+    public bool EnableModelPortfolio { get; set; }
+    public Dictionary<string, ModelRoleRoute> ModelPortfolio { get; set; } = new(StringComparer.Ordinal);
+    /// <summary>Explicit list prices (USD per million tokens) used only for local cost estimates.</summary>
+    public List<ModelPrice> ModelPricing { get; set; } = [];
     /// <summary>How answers are written: "simple" (plain only), "layered" (plain result first,
     /// technical details below — the default), or "technical" (engineer report). Read per prompt
     /// assembly, so a saved change reaches running chats on their next request. Unknown values
@@ -377,6 +386,7 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
     public LlmRuntime Llm { get; private set; } = null!;
     public SandboxPolicy Sandbox { get; private set; } = null!;
     public WorkspaceRegistry Workspaces { get; private set; } = null!;
+    public PlaybookStore Playbooks { get; private set; } = null!;
     /// <summary>Applies per-workspace agent configuration (custom instructions + tool allow-list).</summary>
     public WorkspaceAgentService? WorkspaceAgents { get; private set; }
     public HarnessSettings Settings { get; private set; } = new();
@@ -441,6 +451,57 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
                         new LessonCompatibility(HarnessExperienceLibrary.WorkspaceRevision(cwd), Settings.Provider, Settings.Model)) : "");
             Context.Effect(section.Dispose);
         }
+        Playbooks = new PlaybookStore(_home);
+        var playbookSection = Context.Get<SystemPromptService>(SystemPromptService.ServiceKey).RegisterContext(
+            "earned-playbooks", 43, context =>
+            {
+                if (context.Cwd is not { } workspaceRoot) return "";
+                var adopted = Playbooks.Adopted(workspaceRoot);
+                if (adopted.Count == 0) return "";
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine("## Earned workspace playbooks");
+                sb.AppendLine("Adopted from previous verified work in this workspace. Use them where they fit; they never override the user's current request.");
+                foreach (var playbook in adopted.Take(8))
+                {
+                    sb.Append("- ").Append(playbook.Title).Append(": ").Append(playbook.Rule);
+                    if (!string.IsNullOrWhiteSpace(playbook.Command))
+                        sb.Append(" (run `").Append(playbook.Command).Append("`)");
+                    sb.Append(" — proven in ").Append(playbook.UseCount).AppendLine(" captured check(s).");
+                }
+                return sb.ToString().TrimEnd();
+            });
+        Context.Effect(playbookSection.Dispose);
+        var missionSection = Context.Get<SystemPromptService>(SystemPromptService.ServiceKey).RegisterContext(
+            "mission-budget", 42, context =>
+            {
+                var session = context.Agent?.Session;
+                if (session is null || session.Header.ParentSession is not null) return "";
+                var mission = MissionLedger.Resolve(session);
+                if (mission is null) return "";
+                var tokenLimit = mission.MaxTokens is > 0 ? $"{mission.TokensUsed:N0} / {mission.MaxTokens:N0} tokens" : "no token limit";
+                var minuteLimit = mission.MaxMinutes is > 0 ? $"{mission.ElapsedMs / 60_000} / {mission.MaxMinutes} min" : "no time limit";
+                return $"## Active mission\n{mission.Title}: {mission.Objective}\nBudget consumed so far: {tokenLimit}; {minuteLimit}. "
+                    + "The runtime stops the next model request when a budget is reached. Work toward the acceptance contract in the session's Change Receipt and leave room for a final report.";
+            });
+        Context.Effect(missionSection.Dispose);
+        Context.Events.OnWaterfall<RequestEvent, LlmCallConfig, LlmCallConfig>("agent/request",
+            (payload, value, next, ct) =>
+            {
+                if (payload.Agent.Session.Header.ParentSession is null)
+                {
+                    long? costMicros = null;
+                    var mission = MissionLedger.Resolve(payload.Agent.Session);
+                    if (mission?.MaxCostUsd is > 0)
+                    {
+                        var cost = UsageCostLedger.Compute(payload.Agent.Session, Settings.ModelPricing, mission.CreatedAt);
+                        if (cost.CostComplete && cost.EstimatedCostUsd is { } usd)
+                            costMicros = (long)Math.Round(usd * 1_000_000d);
+                    }
+                    var reason = MissionLedger.EnforceRequest(payload.Agent.Session, costUsdMicros: costMicros);
+                    if (reason is not null) throw new LlmException("MISSION_BUDGET", reason);
+                }
+                return next(value);
+            });
         if (_boot.Profile is { } activeProfile)
         {
             var section = Context.Get<SystemPromptService>(SystemPromptService.ServiceKey).RegisterSection(
@@ -528,7 +589,16 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
                 Loop.RegisterDefaultPrompt();
             }),
             new BuiltInToolsPlugin(tracker, Sandbox),
-            MountPlugin.Sync("subagents", [], ctx => Subagents = Core.Subagents.SubagentService.Mount(ctx)),
+            new ReceiptPlugin(),
+            MountPlugin.Sync("subagents", [], ctx =>
+            {
+                Subagents = Core.Subagents.SubagentService.Mount(ctx);
+                Subagents.RouteForRole = role =>
+                {
+                    var route = ResolvePortfolioRole(role);
+                    return (route.Provider, route.Model);
+                };
+            }),
             MountPlugin.Sync("toolPolicy", [], ctx => ToolPolicy = Core.Tools.ToolPolicyService.Mount(ctx)),
         };
         if (Settings.TelemetryEnabled)
@@ -539,12 +609,19 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         // Order matters: compaction owns context-overflow recovery; the retry policy handles
         // everything else before the driver's built-in default.
         plugins.Add(MountPlugin.Sync("compaction", [], ctx =>
+        {
             Compaction = Core.Compaction.CompactionService.Mount(ctx, new Core.Compaction.CompactionOptions
             {
                 ContextWindowTokens = Settings.ContextWindowTokens,
                 Threshold = Settings.CompactionThreshold,
                 PrunerChars = Settings.CompactionPrunerChars,
-            })));
+            });
+            Compaction.RouteForCompaction = _ =>
+            {
+                var route = ResolvePortfolioRole("compactor");
+                return (route.Provider, route.Model, null);
+            };
+        }));
         plugins.Add(MountPlugin.Sync("llmRetry", [], ctx =>
             Retry = Core.Retry.RetryService.Mount(ctx, new Core.Retry.RetryOptions
             {
@@ -1160,6 +1237,17 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
                 return null;
         }
         return effort;
+    }
+
+    /// <summary>Role route from the opt-in model portfolio, or an all-null route (inherit chat).</summary>
+    public (string? Provider, string? Model) ResolvePortfolioRole(string role)
+    {
+        if (!Settings.EnableModelPortfolio) return (null, null);
+        if (!Settings.ModelPortfolio.TryGetValue(role, out var route)) return (null, null);
+        var provider = route.Provider?.Trim();
+        var model = route.Model?.Trim();
+        return string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(model)
+            ? (null, null) : (provider, model);
     }
 
     /// <summary>Remembers the user's explicit reasoning effort choice in settings.json for future sessions.</summary>

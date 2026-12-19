@@ -13,11 +13,6 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
 {
     public HarnessBootstrapper Harness => harness;
 
-    /// <summary>Sessions with a manual compaction in flight; a second request is refused so the
-    /// surface cannot be shadowed twice by interleaved summary calls.</summary>
-    private readonly HashSet<string> _compacting = new(StringComparer.Ordinal);
-    private readonly object _compactingGate = new();
-
     // ---- workspaces ----
 
     public IReadOnlyList<Workspace> Workspaces() => harness.Workspaces.List();
@@ -577,6 +572,8 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         var agent = harness.Agents.Get(sessionId);
         if (agent is { Status: Core.Agent.AgentStatus.Running })
             return "this chat is still running — stop it before deleting";
+        if (agent is not null && harness.Compaction?.IsCompacting(agent) == true)
+            return "context compaction is still running — wait for it to finish before deleting";
         await harness.Sessions.Delete(sessionId);
         await harness.SearchIndex.PruneSessionAsync(sessionId);
         return null;
@@ -587,7 +584,7 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     public sealed record CommandOutcome(string Name, bool Ok, string Text);
 
     /// <summary>Adjudicates slash commands locally; null means the input is not a command.</summary>
-    public CommandOutcome? TryCommand(string sessionId, string input)
+    public async Task<CommandOutcome?> TryCommandAsync(string sessionId, string input)
     {
         if (!input.StartsWith('/')) return null;
         var trimmed = input.Trim();
@@ -608,7 +605,7 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
                 "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit", true),
                 "/plan" => CommandPlan(sessionId),
                 "/goal" => CommandGoal(sessionId, args),
-                "/compact" => CommandCompact(sessionId),
+                "/compact" => await CommandCompactAsync(sessionId).ConfigureAwait(false),
                 "/review" => CommandReview(sessionId, args),
                 "/security-audit" => CommandSecurityAudit(sessionId, args),
                 _ => ($"unknown command '{name}' — try /help", false),
@@ -627,6 +624,12 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
             return new CommandOutcome(name, false, ex.Message);
         }
     }
+
+    /// <summary>Synchronous compatibility entry point. Commands that wait for durable work
+    /// (currently <c>/compact</c>) block until it finishes; async request paths should call
+    /// <see cref="TryCommandAsync"/>.</summary>
+    public CommandOutcome? TryCommand(string sessionId, string input)
+        => TryCommandAsync(sessionId, input).GetAwaiter().GetResult();
 
     /// <summary>/review — queues a read-only review of the work done in this session on demand.
     /// Reviews are user-triggered via slash command instead of being exposed to the model as a
@@ -733,8 +736,9 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         return ($"reasoning effort set to {requested}", true);
     }
 
-    /// <summary>Manual compaction (dsh command-compact): typed failures, runs in the background.</summary>
-    private (string, bool) CommandCompact(string sessionId)
+    /// <summary>Manual compaction (dsh command-compact): typed failures, awaited to completion
+    /// before the command returns. A turn sent while it is in flight stays queued.</summary>
+    private async Task<(string, bool)> CommandCompactAsync(string sessionId)
     {
         var agent = harness.Agents.Get(sessionId);
         if (agent is null) return ("nothing to compact: no active agent for this session", false);
@@ -742,32 +746,25 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         if (agent.Session.SurfaceSeqs.Count < 3) return ("nothing to compact: the context is already small", false);
         var compaction = harness.Compaction;
         if (compaction is null) return ("compaction is not mounted", false);
-        lock (_compactingGate)
+
+        try
         {
-            if (!_compacting.Add(sessionId))
+            // Keep the newest quarter of the live surface verbatim; only the older history is
+            // summarized. Try... takes the shared context gate immediately: a second command
+            // is refused rather than summarizing an already-shadowed surface.
+            var shadowed = await compaction.TryCompactKeepingRecentAsync(agent).ConfigureAwait(false);
+            if (shadowed is null)
                 return ("compaction already running — the context card updates when it finishes", false);
+            if (shadowed == 0)
+                return ("nothing to compact: the context is already small", false);
+            Console.Error.WriteLine($"[compaction] /compact shadowed {shadowed} nodes for session {sessionId}");
+            return ($"context compacted — {shadowed} older node(s) summarized; the recent tail stays verbatim", true);
         }
-        _ = Task.Run(async () =>
+        catch (Exception ex)
         {
-            try
-            {
-                // Keep the newest quarter of the live surface verbatim; only the older
-                // history is summarized. Deliberately not keepTokens: 0 (one surviving node),
-                // which leaves the next turn with no recent conversation to continue from.
-                var shadowed = await compaction.CompactKeepingRecentAsync(agent).ConfigureAwait(false);
-                await FlushAsync(sessionId).ConfigureAwait(false);
-                Console.Error.WriteLine($"[compaction] /compact shadowed {shadowed} nodes for session {sessionId}");
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[compaction] /compact failed for session {sessionId}: {ex.Message}");
-            }
-            finally
-            {
-                lock (_compactingGate) _compacting.Remove(sessionId);
-            }
-        });
-        return ("compaction started — older context will be summarized in the background; the recent tail stays verbatim", true);
+            Console.Error.WriteLine($"[compaction] /compact failed for session {sessionId}: {ex.Message}");
+            return ($"compaction failed: {ex.Message}", false);
+        }
     }
 
     private (string, bool) CommandPermission(string sessionId, string args)    {

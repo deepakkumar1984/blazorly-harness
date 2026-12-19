@@ -203,6 +203,7 @@ export interface SessionSnapshot {
   archived: boolean;
   status: string;
   running: boolean;
+  compacting: boolean;
   lastSeq: number;
   totalNodes: number;
   hiddenCount: number;
@@ -862,3 +863,227 @@ export interface RelayEnvironmentsResponse {
   }[];
 }
 
+
+// ---- Change Receipts ----
+export interface ReceiptCriterion {
+  id: string;
+  text: string;
+  status: 'proven' | 'failed' | 'unverified' | string;
+  claimedStatus?: string | null;
+  note?: string | null;
+  evidenceSeqs: number[];
+  invalidation?: string | null;
+}
+
+export interface ReceiptEvidence {
+  seq: number;
+  id: string;
+  kind: 'check' | 'change' | 'command' | 'tool' | string;
+  title: string;
+  command?: string | null;
+  exitCode?: number | null;
+  passed: boolean;
+  summary: string;
+  detail?: string | null;
+  sourceSeq: number;
+  turn: number;
+  step: number;
+  capturedAt: number;
+  stale: boolean;
+  files: string[];
+}
+
+export interface ReceiptVerifyResult {
+  command: string;
+  exitCode?: number | null;
+  passed: boolean;
+  output: string;
+  durationMs: number;
+}
+
+export interface ReceiptCleanVerification {
+  id: string;
+  passed: boolean;
+  results: ReceiptVerifyResult[];
+  startedAt: number;
+  durationMs: number;
+  commit?: string | null;
+  error?: string | null;
+  stale: boolean;
+}
+
+export interface ChangeReceipt {
+  sessionId: string;
+  status: 'proven' | 'partial' | 'failed' | 'unverified' | string;
+  contractSource: string;
+  criteria: ReceiptCriterion[];
+  assumptions: string[];
+  nonGoals: string[];
+  evidence: ReceiptEvidence[];
+  cleanVerification?: ReceiptCleanVerification | null;
+  treeHash: string;
+  generatedAt: number;
+  contractSeq: number;
+  prompt?: string | null;
+  summary?: string | null;
+}
+
+// ---- Workspace checkpoints ----
+export interface CheckpointSummary {
+  id: string;
+  sessionId: string;
+  turn: number;
+  kind: 'before-turn' | 'after-turn' | 'manual' | 'pre-restore' | string;
+  label: string;
+  createdAt: number;
+  fileCount: number;
+  totalBytes: number;
+  anchorSeq: number;
+  canFork: boolean;
+}
+
+export interface CheckpointDeltaEntry {
+  path: string;
+  kind: 'added' | 'modified' | 'removed' | string;
+  currentBytes?: number | null;
+  snapshotBytes?: number | null;
+}
+
+export interface CheckpointPreview {
+  id: string;
+  sessionId: string;
+  added: CheckpointDeltaEntry[];
+  modified: CheckpointDeltaEntry[];
+  removed: CheckpointDeltaEntry[];
+  unchanged: number;
+}
+
+// ---- Earned playbooks ----
+export interface PlaybookEvidenceRef {
+  sessionId: string;
+  evidenceSeq: number;
+  title: string;
+  command?: string | null;
+  passed: boolean;
+  capturedAt: number;
+  turn: number;
+}
+
+export interface PlaybookGate {
+  passed: boolean;
+  exitCode?: number | null;
+  output: string;
+  durationMs: number;
+  ranAt: number;
+  treeHash: string;
+}
+
+export interface EarnedPlaybook {
+  id: string;
+  workspaceRoot: string;
+  title: string;
+  rule: string;
+  command?: string | null;
+  kind: string;
+  status: 'proposed' | 'adopted' | 'rejected' | string;
+  source: string;
+  createdAt: number;
+  updatedAt: number;
+  adoptedAt?: number | null;
+  evidence: PlaybookEvidenceRef[];
+  gate?: PlaybookGate | null;
+  useCount: number;
+}
+
+// ---- Missions & inbox ----
+export interface MissionState {
+  missionId: string;
+  title: string;
+  objective: string;
+  maxTokens?: number | null;
+  maxMinutes?: number | null;
+  maxCostUsd?: number | null;
+  createdAt: number;
+  paused: boolean;
+  pausedReason?: string | null;
+  pausedAt?: number | null;
+  tokensUsed: number;
+  elapsedMs: number;
+  costUsdMicros?: number | null;
+  costUsd?: number | null;
+  tokenBudgetReached: boolean;
+  timeBudgetReached: boolean;
+}
+
+export interface MissionGetResponse {
+  mission: MissionState | null;
+  receiptStatus: string;
+}
+
+export interface InboxItem {
+  id: string;
+  type: 'interaction' | 'mission' | string;
+  kind: string;
+  sessionId: string;
+  sessionTitle: string;
+  workspaceName: string;
+  title: string;
+  detail: string;
+  interactionId?: string | null;
+  interaction?: PendingInteraction | null;
+  updatedAt?: number | null;
+}
+
+export interface InboxResponse {
+  items: InboxItem[];
+  count: number;
+}
+
+// ---- Model portfolio & cost ----
+export interface ModelRoleRoute {
+  provider: string;
+  model: string;
+}
+
+export interface ModelPrice {
+  provider: string;
+  model: string;
+  inputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+  cacheReadUsdPerMillion?: number | null;
+  cacheWriteUsdPerMillion?: number | null;
+}
+
+export interface PortfolioUsageRow {
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  requests: number;
+  estimatedCostUsd?: number | null;
+  priced: boolean;
+}
+
+export interface PortfolioRoleDefinition {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface PortfolioSnapshot {
+  enabled: boolean;
+  roles: Record<string, ModelRoleRoute>;
+  roleDefinitions: PortfolioRoleDefinition[];
+  pricing: ModelPrice[];
+  usage: PortfolioUsageRow[];
+  sessionsScanned: number;
+  verifiedChanges: number;
+  costComplete: boolean;
+  verifiedCostUsd?: number | null;
+  knownVerifiedCostUsd?: number | null;
+  costPerVerifiedChangeUsd?: number | null;
+  unpricedModels: string[];
+  generatedAt: number;
+}

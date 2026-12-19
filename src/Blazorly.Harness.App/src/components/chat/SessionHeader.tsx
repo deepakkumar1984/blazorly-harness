@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Code2,
+  FileCheck2,
   Copy,
   Cpu,
   Download,
@@ -268,6 +269,7 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
       { value: 'chat', label: 'Chat', icon: <MessageSquare className="h-3 w-3" /> },
       { value: 'trajectory', label: 'Trajectory', icon: <Activity className="h-3 w-3" /> },
       { value: 'code', label: 'Code', icon: <Code2 className="h-3 w-3" /> },
+      { value: 'receipt', label: 'Receipt', icon: <FileCheck2 className="h-3 w-3" /> },
     ],
     [],
   );
@@ -627,6 +629,10 @@ export function SessionHeader({ snapshot, onRefresh }: SessionHeaderProps) {
                 <span>Open Run panel</span>
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem onSelect={() => setSessionView('receipt')}>
+              <FileCheck2 className="h-4 w-4 text-muted-foreground" />
+              <span>Proof &amp; receipt</span>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={!snapshot.canFork} onSelect={() => void handleFork()}>
               <GitFork className="h-4 w-4 text-muted-foreground" />

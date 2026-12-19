@@ -5,7 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Blazorly.Harness.Core.Sessions;
+using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Api;
+using Blazorly.Harness.Llm;
 using Blazorly.Harness.Services;
 using Microsoft.Extensions.FileProviders;
 
@@ -146,6 +148,10 @@ public static class UiHost
             return new ConversationAssembler(harness.Tools, harness.Meter, harness.Sessions, harness.Agents);
         });
         builder.Services.AddSingleton<SessionSnapshotCache>();
+        builder.Services.AddSingleton<ReceiptVerifier>();
+        builder.Services.AddSingleton<CheckpointService>();
+        builder.Services.AddSingleton<PlaybookService>();
+        builder.Services.AddSingleton<PortfolioService>();
         builder.Services.AddSingleton<RunSupervisor>();
         builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<AppRestartService>();
@@ -165,6 +171,50 @@ public static class UiHost
         var runtimeInfo = app.Services.GetRequiredService<UiHostRuntimeInfo>();
         var eventBroker = app.Services.GetRequiredService<UiEventBroker>();
         var updateService = app.Services.GetRequiredService<UpdateService>();
+        var checkpointService = app.Services.GetRequiredService<CheckpointService>();
+
+        // Checkpoints at turn boundaries: before the first step (awaited, so no tool can race
+        // the snapshot) and after the turn-end event lands. Snapshot failures are advisory and
+        // never block the agent.
+        bootstrapper.Context.Events.OnWaterfall<PreStepEvent, List<Message>, PreStepDecision>(
+            "agent/pre-step", async (payload, value, next, ct) =>
+            {
+                if (payload.Step == 1)
+                {
+                    try
+                    {
+                        await checkpointService.SnapshotAsync(
+                            payload.Agent.Session, "before-turn", $"Before turn {payload.Turn}", payload.Turn, ct: ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        app.Logger.LogWarning(ex, "Could not create a before-turn checkpoint");
+                    }
+                }
+                return await next(value);
+            });
+        bootstrapper.Context.Events.On<SessionEventNotification>("session/event", (notification, _ct) =>
+        {
+            if (notification.Event.Type == SessionEventTypes.TurnEnd)
+            {
+                var session = notification.Session;
+                var turn = SessionEventRead.TurnOf(notification.Event);
+                var anchor = notification.Event.Seq;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await checkpointService.SnapshotAsync(
+                            session, "after-turn", $"After turn {turn}", turn, anchor);
+                    }
+                    catch (Exception ex)
+                    {
+                        app.Logger.LogWarning(ex, "Could not create an after-turn checkpoint");
+                    }
+                });
+            }
+            return Task.CompletedTask;
+        });
 
         // Child agents log to their own sessions but are not attached to the UI broker. Forward
         // their turn/tool activity to the parent session's stream so the parent's agents rail
@@ -332,6 +382,11 @@ public static class UiHost
 
         // ---- Modular REST API surface ----
         app.MapSessionEndpoints();
+        app.MapReceiptEndpoints();
+        app.MapCheckpointEndpoints();
+        app.MapPlaybookEndpoints();
+        app.MapMissionEndpoints();
+        app.MapPortfolioEndpoints();
         app.MapWorkspaceEndpoints();
         app.MapWorkspaceFilesEndpoints();
         app.MapGitEndpoints();

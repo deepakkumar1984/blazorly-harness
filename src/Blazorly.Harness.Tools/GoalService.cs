@@ -62,8 +62,10 @@ public sealed class GoalService
     /// <summary>Registers the objective; the creating turn consumes the first round.</summary>
     public static GoalSnapshot Create(Session session, string objective, int maxRounds)
     {
-        if (Fold(session) is not null)
-            throw new HarnessException("GOAL_EXISTS", "a goal already exists; complete or update it instead of creating another");
+        var current = Fold(session);
+        if (current is { Status: not GoalStatus.Complete })
+            throw new HarnessException("GOAL_EXISTS",
+                $"a goal already exists (status: {current.Status}); update it instead of creating another");
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var goal = new GoalSnapshot(objective, GoalStatus.Active, RoundsStarted: 1, maxRounds, BlockedReason: null, UpdatedAt: now);
         session.Append(SessionEventTypes.GoalChange, new GoalChangePayload(PayloadVersion, "create", goal, now));
@@ -71,17 +73,38 @@ public sealed class GoalService
     }
 
     /// <summary>Applies an operation (edit|pause|resume|complete|block) and appends the merged snapshot.</summary>
-    public static GoalSnapshot Update(Session session, string operation, string? objective = null, string? reason = null)
+    public static GoalSnapshot Update(
+        Session session,
+        string operation,
+        string? objective = null,
+        string? reason = null,
+        int? maxRounds = null)
     {
         var current = Fold(session) ?? throw new HarnessException("NO_GOAL", "no goal to update; create one with goal (action: \"create\") first");
+        if (maxRounds is < 1)
+            throw new HarnessException("INVALID_ROUNDS", "max_goal_rounds must be at least 1");
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        // Optional fields are partial updates: blank values mean "leave this field alone".
+        // Reason is only state for a blocked goal; callers previously echoed it on every action
+        // and an edit turned that note into a bogus "blocked" banner.
+        var merged = current with
+        {
+            Objective = string.IsNullOrWhiteSpace(objective) ? current.Objective : objective.Trim(),
+            MaxRounds = maxRounds ?? current.MaxRounds,
+            BlockedReason = current.Status == GoalStatus.Blocked ? current.BlockedReason : null,
+            UpdatedAt = now,
+        };
         var next = operation switch
         {
-            "edit" => current with { Objective = objective ?? current.Objective, BlockedReason = reason ?? current.BlockedReason, UpdatedAt = now },
-            "pause" => current with { Status = GoalStatus.Paused, UpdatedAt = now },
-            "resume" => current with { Status = GoalStatus.Active, BlockedReason = null, UpdatedAt = now },
-            "complete" => current with { Status = GoalStatus.Complete, UpdatedAt = now },
-            "block" => current with { Status = GoalStatus.Blocked, BlockedReason = reason, UpdatedAt = now },
+            "edit" => merged,
+            "pause" => merged with { Status = GoalStatus.Paused, BlockedReason = null },
+            "resume" => merged with { Status = GoalStatus.Active, BlockedReason = null },
+            "complete" => merged with { Status = GoalStatus.Complete, BlockedReason = null },
+            "block" => merged with
+            {
+                Status = GoalStatus.Blocked,
+                BlockedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            },
             _ => throw new HarnessException("INVALID_OPERATION", $"unknown goal operation '{operation}'"),
         };
         session.Append(SessionEventTypes.GoalChange, new GoalChangePayload(PayloadVersion, operation, next, now));
@@ -134,7 +157,8 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
 
     public override string Description =>
         "Manage a long-running session objective that drives autonomous continuation rounds (bounded by max_goal_rounds): "
-        + "'create' registers an objective, 'get' reads the current goal, and 'edit'|'pause'|'resume'|'complete'|'block' updates it.";
+        + "'create' registers a new objective (allowed once the previous goal is complete), 'get' reads the current goal, "
+        + "and 'edit'|'pause'|'resume'|'complete'|'block' updates it. On updates, a non-blank objective or max_goal_rounds replaces that field; blank values leave it unchanged.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -149,9 +173,9 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
                 JsonSerializer.SerializeToElement("complete"),
                 JsonSerializer.SerializeToElement("block"),
             ]),
-            ["objective"] = JsonSchema.String("Objective text (required for 'create'; optional replacement for 'edit')."),
-            ["max_goal_rounds"] = JsonSchema.Integer("Max continuation rounds including the current turn ('create', default 5)."),
-            ["reason"] = JsonSchema.String("Why the goal cannot proceed (required for 'block') or a note ('edit')."),
+            ["objective"] = JsonSchema.String("Objective text (required for 'create'; optional replacement on any update)."),
+            ["max_goal_rounds"] = JsonSchema.Integer("Max continuation rounds including the current turn (default 5 on create; optional replacement on any update)."),
+            ["reason"] = JsonSchema.String("Why the goal cannot proceed (required for 'block')."),
         },
         required: ["action"]);
 
@@ -168,6 +192,8 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
     protected override Task<GoalToolOutput> ExecuteTyped(GoalArgs args, ToolRunContext exec)
     {
         if (exec.Agent is null) throw new ToolException("NO_AGENT", "goal tool requires an owning agent");
+        if (args.Action != "get" && args.MaxGoalRounds is < 1)
+            throw new ToolException(ToolErrorCodes.InvalidArgs, "max_goal_rounds must be at least 1");
 
         switch (args.Action)
         {
@@ -176,7 +202,6 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
                 var objective = args.Objective?.Trim() ?? "";
                 if (objective.Length == 0) throw new ToolException(ToolErrorCodes.InvalidArgs, "objective must be non-empty");
                 var maxRounds = args.MaxGoalRounds ?? GoalService.DefaultMaxRounds;
-                if (maxRounds < 1) throw new ToolException(ToolErrorCodes.InvalidArgs, "max_goal_rounds must be at least 1");
                 return Task.FromResult(new GoalToolOutput("create", GoalService.Create(exec.Session, objective, maxRounds)));
             }
             case "get":
@@ -190,11 +215,14 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
             {
                 if (args.Action == "block" && string.IsNullOrWhiteSpace(args.Reason))
                     throw new ToolException(ToolErrorCodes.InvalidArgs, "block requires a reason");
-                var objective = args.Objective?.Trim();
-                if (objective is { Length: 0 }) throw new ToolException(ToolErrorCodes.InvalidArgs, "objective must be non-empty");
                 if (GoalService.Fold(exec.Session) is null)
                     throw new ToolException("NO_GOAL", "no goal exists; create one with goal (action: \"create\") first");
-                return Task.FromResult(new GoalToolOutput(args.Action, GoalService.Update(exec.Session, args.Action, objective, args.Reason)));
+                // Blank optional fields are common in function-call arguments (the model echoes
+                // every schema property). Only an explicit non-blank value is an update.
+                var objective = string.IsNullOrWhiteSpace(args.Objective) ? null : args.Objective.Trim();
+                return Task.FromResult(new GoalToolOutput(
+                    args.Action,
+                    GoalService.Update(exec.Session, args.Action, objective, args.Reason, args.MaxGoalRounds)));
             }
             default:
                 throw new ToolException(ToolErrorCodes.InvalidArgs, $"unknown goal action '{args.Action}'");
@@ -206,27 +234,33 @@ public sealed class GoalTool : ToolDefinition<GoalArgs, GoalToolOutput>
         if (output.Action == "get")
         {
             if (output.Goal is not { } current) return [new TextBlock("No goal is set; create one with goal (action: \"create\").")];
-            var blocked = current.BlockedReason is { Length: > 0 } reason ? $" — blocked: {reason}" : "";
+            var blocked = current.Status == GoalStatus.Blocked && current.BlockedReason is { Length: > 0 } reason
+                ? $" — blocked: {TrimSentence(reason)}"
+                : "";
             return [new TextBlock($"Goal: \"{current.Objective}\" — {current.Status} ({current.RoundsStarted}/{current.MaxRounds} rounds){blocked}.")];
         }
         var value = output.Goal!;
+        var state = $"{value.Status} ({value.RoundsStarted}/{value.MaxRounds} rounds)";
         return [new TextBlock(output.Action switch
         {
-            "create" => $"Goal created: \"{value.Objective}\" (round {value.RoundsStarted} of up to {value.MaxRounds}). Call goal with action \"complete\" when done, or \"block\" with a reason if you cannot proceed.",
-            "pause" => $"Goal paused: \"{value.Objective}\". Continuation stops until goal action \"resume\".",
-            "resume" => $"Goal resumed: \"{value.Objective}\" ({value.RoundsStarted}/{value.MaxRounds} rounds).",
-            "complete" => $"Goal complete: \"{value.Objective}\". Continuation stops.",
-            "block" => $"Goal blocked: {value.BlockedReason}. Continuation stops until it is resumed.",
-            _ => $"Goal updated: \"{value.Objective}\" ({value.RoundsStarted}/{value.MaxRounds} rounds).",
+            "create" => $"Goal created: \"{value.Objective}\" — active (round {value.RoundsStarted} of up to {value.MaxRounds}). Call goal with action \"complete\" when done, or \"block\" with a reason if you cannot proceed.",
+            "pause" => $"Goal paused: \"{value.Objective}\" — {state}. Continuation stops until goal action \"resume\".",
+            "resume" => $"Goal resumed: \"{value.Objective}\" — {state}.",
+            "complete" => $"Goal complete: \"{value.Objective}\" — {state}. Continuation stops.",
+            "block" => $"Goal blocked: {TrimSentence(value.BlockedReason ?? "")}. It stays blocked until goal action \"resume\". Objective: \"{value.Objective}\".",
+            _ => $"Goal updated: \"{value.Objective}\" — {state}."
+                + (value.Status == GoalStatus.Active ? "" : " Continuation is not running; call goal action \"resume\" when ready."),
         })];
     }
+
+    private static string TrimSentence(string value) => value.Trim().TrimEnd('.');
 
     protected override ToolCallView? PresentCallTyped(GoalArgs args) => new()
     {
         Card = "generic",
         Kind = "other",
         Title = args.Action == "create" ? "Create goal" : args.Action == "get" ? "Get goal" : "Update goal",
-        Description = args.Objective ?? args.Action,
+        Description = string.IsNullOrWhiteSpace(args.Objective) ? args.Action : args.Objective.Trim(),
     };
 }
 

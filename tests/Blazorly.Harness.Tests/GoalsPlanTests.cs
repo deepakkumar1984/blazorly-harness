@@ -80,6 +80,86 @@ public class GoalTests
     }
 
     [Fact]
+    public async Task GoalUpdates_AcceptBlankFields_ApplyProvidedEdits_AndReportCurrentState()
+    {
+        await using var harness = TestHarness.Create();
+        new GoalPlugin().Apply(harness.Ctx);
+        var agent = harness.CreateAgent();
+        Assert.False((await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "create", objective = "phase one", max_goal_rounds = 2 }))).IsError);
+
+        // This is the shape the agent sent: every optional field is present, with blanks for
+        // fields the action does not own. Blank must mean "leave unchanged", not invalid.
+        var complete = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "complete", objective = "", max_goal_rounds = 2, reason = "phase one is done." }));
+        Assert.False(complete.IsError, complete.Error?.Message);
+        Assert.Equal(GoalStatus.Complete, GoalService.Fold(agent.Session)!.Status);
+        Assert.Null(GoalService.Fold(agent.Session)!.BlockedReason);
+
+        var edit = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "edit", objective = "phase two", max_goal_rounds = 5, reason = "requested next phase" }));
+        Assert.False(edit.IsError, edit.Error?.Message);
+        var edited = GoalService.Fold(agent.Session)!;
+        Assert.Equal("phase two", edited.Objective);
+        Assert.Equal(5, edited.MaxRounds);
+        Assert.Equal(GoalStatus.Complete, edited.Status);
+        Assert.Null(edited.BlockedReason); // an edit note is not a blocked reason
+
+        var get = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "get", objective = "", max_goal_rounds = 5, reason = "" }));
+        Assert.False(get.IsError, get.Error?.Message);
+        var getText = TextOf(get);
+        Assert.Contains("phase two", getText);
+        Assert.Contains("complete", getText);
+        Assert.DoesNotContain("blocked", getText);
+
+        var resume = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "resume", objective = "", max_goal_rounds = 4, reason = "phase 2 is now in progress." }));
+        Assert.False(resume.IsError, resume.Error?.Message);
+        var resumed = GoalService.Active(agent.Session);
+        Assert.NotNull(resumed);
+        Assert.Equal("phase two", resumed!.Objective);
+        Assert.Equal(4, resumed.MaxRounds);
+        Assert.Equal(1, resumed.RoundsStarted);
+        Assert.Null(resumed.BlockedReason);
+        Assert.Contains("Goal resumed", TextOf(resume));
+        Assert.Contains("active", TextOf(resume));
+        Assert.Contains("1/4", TextOf(resume));
+
+        // A non-blank objective on any update replaces the objective, not just 'edit'.
+        var renamed = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "resume", objective = "phase two revised", max_goal_rounds = 3 }));
+        Assert.False(renamed.IsError, renamed.Error?.Message);
+        Assert.Equal("phase two revised", GoalService.Active(agent.Session)!.Objective);
+        Assert.Equal(3, GoalService.Active(agent.Session)!.MaxRounds);
+    }
+
+    [Fact]
+    public async Task CreateGoal_ReplacesACompletedGoal_ButStillRejectsAnActiveOne()
+    {
+        await using var harness = TestHarness.Create();
+        new GoalPlugin().Apply(harness.Ctx);
+        var agent = harness.CreateAgent();
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "create", objective = "phase one", max_goal_rounds = 2 }));
+        await harness.Tools.Execute(Input(agent, "goal", new { action = "complete" }));
+
+        var replacement = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "create", objective = "phase two", max_goal_rounds = 4 }));
+        Assert.False(replacement.IsError, replacement.Error?.Message);
+        var next = GoalService.Active(agent.Session);
+        Assert.NotNull(next);
+        Assert.Equal("phase two", next!.Objective);
+        Assert.Equal(4, next.MaxRounds);
+        Assert.Equal(1, next.RoundsStarted);
+
+        var rejected = await harness.Tools.Execute(Input(agent, "goal",
+            new { action = "create", objective = "phase three", max_goal_rounds = 5 }));
+        Assert.True(rejected.IsError);
+        Assert.Contains("already exists", rejected.Error!.Message);
+        Assert.Equal("phase two", GoalService.Active(agent.Session)!.Objective);
+    }
+
+    [Fact]
     public async Task BlockWithoutReason_IsRejected()
     {
         await using var harness = TestHarness.Create();
@@ -127,6 +207,9 @@ public class GoalTests
         Assert.DoesNotContain(agent.Session.Events, e => e.Type == SessionEventTypes.UserMessage
             && SessionEventRead.MessageOf(e).FlattenText().Contains("Goal round"));
     }
+
+    private static string TextOf(ToolExecutionResult result)
+        => string.Join("\n", result.Content.OfType<TextBlock>().Select(block => block.Text));
 }
 
 public class PlanModeTests

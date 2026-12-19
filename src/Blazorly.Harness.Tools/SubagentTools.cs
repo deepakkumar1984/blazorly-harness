@@ -191,7 +191,8 @@ public sealed class SubagentTool(SubagentService subagents) : ToolDefinition<Sub
             Setup: setup,
             Continuable: string.Equals(args.Mode, "background", StringComparison.OrdinalIgnoreCase),
             Fork: args.Fork,
-            OutputSchema: schema);
+            OutputSchema: schema,
+            Role: role);
 
         if (string.Equals(args.Mode, "background", StringComparison.OrdinalIgnoreCase))
         {

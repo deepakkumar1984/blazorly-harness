@@ -218,6 +218,7 @@ internal static class SessionEndpoints
                     archived = facade.IsArchived(session.Id),
                     status = snapshot.Status,
                     running = agent.Status == AgentStatus.Running,
+                    compacting = facade.Harness.Compaction?.IsCompacting(agent) == true,
                     lastSeq = snapshot.LastSeq,
                     totalNodes = snapshot.TotalNodes,
                     hiddenCount,
@@ -670,7 +671,7 @@ internal static class SessionEndpoints
             try
             {
                 await facade.OpenSessionAsync(body.SessionId);
-                var outcome = facade.TryCommand(body.SessionId, body.Content);
+                var outcome = await facade.TryCommandAsync(body.SessionId, body.Content);
                 if (outcome is null) return Results.BadRequest(new { error = "not a command" });
                 await facade.FlushAsync(body.SessionId);
                 return Results.Json(new { outcome.Name, outcome.Ok, outcome.Text });

@@ -358,7 +358,7 @@ public class CompactCommandTests : BootstrapperTestBase
             var session = facade.CreateSession();
 
             // Guard: an empty session has nothing to compact.
-            var empty = facade.TryCommand(session.Id, "/compact");
+            var empty = await facade.TryCommandAsync(session.Id, "/compact");
             Assert.NotNull(empty);
             Assert.False(empty!.Ok);
             Assert.Contains("nothing to compact", empty.Text);
@@ -369,15 +369,10 @@ public class CompactCommandTests : BootstrapperTestBase
                 await Task.Delay(100);
             }
 
-            var outcome = facade.TryCommand(session.Id, "/compact");
+            var outcome = await facade.TryCommandAsync(session.Id, "/compact");
             Assert.NotNull(outcome);
             Assert.True(outcome!.Ok, outcome.Text);
-            Assert.Contains("compaction started", outcome.Text);
-
-            for (var i = 0; i < 100 && session.Events.All(e => e.Type != SessionEventTypes.CompactionEnd); i++)
-            {
-                await Task.Delay(100);
-            }
+            Assert.Contains("context compacted", outcome.Text);
             Assert.Contains(session.Events, e => e.Type == SessionEventTypes.CompactionEnd);
         }
         finally
@@ -404,7 +399,7 @@ public class CompactCommandTests : BootstrapperTestBase
                 await Task.Delay(100);
             }
 
-            var outcome = facade.TryCommand(session.Id, "/compact");
+            var outcome = await facade.TryCommandAsync(session.Id, "/compact");
             Assert.NotNull(outcome);
             Assert.False(outcome!.Ok);
             Assert.Contains("busy", outcome.Text);

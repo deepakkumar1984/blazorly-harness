@@ -14,6 +14,12 @@ Site: [Blazorly Harness](https://harness.blazorly.com/) — features, install, a
 ## ✨ Features
 
 - **Chat web UI** — streaming agent turns, live tool cards, tasks, context usage, and delegated agents. The resizable Terminal / Run panel sits below the chat composer
+- **Change Receipts** — every coding task can carry a checkable acceptance contract. The runtime captures bash/file evidence automatically, binds it to the current workspace seal, and downgrades `proven` claims that cite missing, failed, or stale evidence. Open **Receipt** in a chat to see the proof, verify the submitted diff in a clean detached worktree, copy a PR-comment receipt, or export JSON/Markdown with `blazorly receipt <session-id> [--verify]`
+- **Workspace checkpoints** — content-addressed snapshots of the whole workspace (not just Git) before and after turns. Compare, restore with an automatic safety checkpoint, or fork the chat from a completed-turn checkpoint
+- **Earned playbooks** — verification commands that passed in receipts become reviewable proposals. Adoption requires a fresh gate run against the current tree; adopted playbooks are scoped to their workspace, injected into future prompt context, and revocable
+- **Missions and a Needs-you inbox** — give a chat a stated objective and optional token, wall-clock, or estimated-cost budget. The harness stops the next model request at the limit. Pending questions, approvals, and paused missions from every active chat collect under **Needs you**
+- **Model portfolio and cost per verified change** — optionally route explorer/worker subagents and context compaction to other models. Enter list prices in **Settings → Portfolio & cost** to see estimated cost and cost per receipt-proven change; unpriced usage is reported as unknown, never $0
+- **Synchronized context compaction** — manual `/compact` and automatic threshold/overflow compaction share one per-session gate. While a summary is running, the next model step or tool call cannot start and new messages stay queued; `/compact` returns only after the durable summary lands
 - **Plain-language answers** — answers lead with a short, plain result (**What happened**) that a non-technical reader can stop at, with exact files/tests/errors in a **Technical details** part below. Processes with three or more steps can include a Mermaid diagram, drawn as a picture in the chat (vendored, works offline). Pick plain-only or the full engineer report instead in **Settings → Answers** (`answerStyle` in `settings.json`); the choice applies to every workspace from the next message, no restart
 - **Token saver (opt-in)** — four independent switches in **Settings → Token saver**, all off by default: built-in RTK-style tool-output filtering (git/search/listings/logs reshaped before the model reads them, file contents never touched, failures keep full errors, savings counted on the settings page), Caveman-style terse output (pauses the answer style while on), Ponytail-style minimal-code bias, and routing through an external [Headroom](https://github.com/chopratejas/headroom) proxy you run (`x-headroom-base-url` carries each route's real provider; the settings page can check the proxy answers). Prompt texts follow [Caveman](https://github.com/JuliusBrussee/caveman) (Apache-2.0) and [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT)
 - **Personal appearance** — twelve theme palettes or your device theme, ten accent presets or any custom colour, seven type pairs, a separate code font, four text sizes, four corner styles, reduced motion, six one-click looks, and optional CSS with a live preview. Open **Appearance** in the sidebar; preferences are saved in this browser and every bundled font works offline
@@ -27,6 +33,28 @@ Site: [Blazorly Harness](https://harness.blazorly.com/) — features, install, a
 - **Durable sessions** — every turn, chat, and tool call is saved; sessions survive app restarts, browser closes, and cold-resume of sub-agents days later
 - **Harness profiles and refinement** — portable instruction/skill profiles, repeated eval comparisons, one bounded Propose–Probe–Compose round, and scoped lessons backed by execution evidence. See [commands and examples](eval/README.md)
 - **Single binary, six platforms** — self-contained install (no SDK, no Docker) for Linux, macOS, and Windows on both x64 and arm64
+
+---
+
+## 🔎 Verify work, not just read the answer
+
+Open a chat and switch to **Receipt**. The acceptance contract can be edited by you at any time; the agent can also set one with the `receipt` tool. As the turn runs, the harness records evidence from actual tool results (command, exit code, output excerpt, time, workspace seal). The agent cites evidence sequence numbers to attest each criterion. A claim turns green only when its evidence is fresh and passing for the current workspace state — editing the workspace after a test invalidates the proof.
+
+**Verify clean** applies the uncommitted diff (staged, unstaged, and untracked files) to a detached `git worktree` of `HEAD` in a temporary directory and re-runs the captured verification commands there. It never uses the live workspace as the proving ground.
+
+From the terminal:
+
+```bash
+blazorly receipt <session-id>                 # contract, status, captured checks
+blazorly receipt <session-id> --markdown      # paste-ready PR comment receipt
+blazorly receipt <session-id> --verify        # clean-worktree check; exit 1 on failure
+```
+
+The same **Receipt** view contains:
+
+- **Workspace history** — turn-boundary snapshots. *Restore workspace* previews exactly which files will be overwritten, deleted, or added and takes a safety checkpoint first. *Fork chat* starts a new chat from that checkpoint.
+- **Earned playbooks** — passed checks accumulate as proposed workspace rules. Nothing is applied on the model's word: *Adopt* runs the command now and only succeeds if it passes. Adopted playbooks appear in future system context for that workspace and can be revoked.
+- **Mission** — objective plus token, wall-time, and (when every used model has a price) cost limits. Saving a budget restarts its window. Reaching a limit pauses the next request and puts the mission in **Needs you**.
 
 ---
 

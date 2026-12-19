@@ -335,4 +335,14 @@ public sealed class BashTool : ToolDefinition<BashTool.Args, BashTool.BashOutput
         var text = result.Content.OfType<TextBlock>().FirstOrDefault()?.Text;
         return new ToolResultView { Card = "terminal", Title = args.Label, Text = text };
     }
+
+    protected override JsonElement? PresentationMetaTyped(Args args, BashOutput value)
+        => JsonSerializer.SerializeToElement(new
+        {
+            kind = value.Kind,
+            exitCode = value.ExitCode,
+            timedOut = value.TimedOut,
+            aborted = value.Aborted,
+            jobId = value.JobId,
+        });
 }

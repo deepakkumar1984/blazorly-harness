@@ -22,6 +22,7 @@ import { useWorkspaceStore } from '@/stores/workspace';
 interface ComposerProps {
   sessionId: string;
   running: boolean;
+  compacting: boolean;
   hasModelRoute: boolean;
   onSent: () => void;
   onStop: () => void;
@@ -29,7 +30,7 @@ interface ComposerProps {
 
 const EMPTY_ATTACHMENTS: { id: string; fileName: string; kind: string }[] = [];
 
-export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: ComposerProps) {
+export function Composer({ sessionId, running, compacting, hasModelRoute, onSent, onStop }: ComposerProps) {
   const draftText = useWorkspaceStore((s) => s.drafts[sessionId]?.text ?? '');
   const attachments = useWorkspaceStore((s) => s.drafts[sessionId]?.attachments ?? EMPTY_ATTACHMENTS);
   const setDraftText = useWorkspaceStore((s) => s.setDraftText);
@@ -266,11 +267,14 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
     }
   };
 
-  const placeholder = !hasModelRoute
-    ? 'Configure a provider in Settings (or type /help for commands)…'
-    : running
-      ? 'Queue a follow-up (Enter) or hit Steer to redirect mid-turn…'
-      : 'Describe a task… paste or drop files, @mention paths, or type / for commands';
+  const queueing = running || compacting;
+  const placeholder = compacting
+    ? 'Compacting context — new messages will be queued until the summary lands…'
+    : !hasModelRoute
+      ? 'Configure a provider in Settings (or type /help for commands)…'
+      : queueing
+        ? 'Queue a follow-up (Enter) or hit Steer to redirect mid-turn…'
+        : 'Describe a task… paste or drop files, @mention paths, or type / for commands';
 
   return (
     <div
@@ -431,7 +435,7 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                 )}
               </Button>
               <span className="hidden text-[0.6875rem] text-neutral-400 md:inline">
-                Enter to {running ? 'queue' : 'send'} · Shift+Enter for newline
+                Enter to {queueing ? 'queue' : 'send'} · Shift+Enter for newline
               </span>
             </div>
 
@@ -465,10 +469,10 @@ export function Composer({ sessionId, running, hasModelRoute, onSent, onStop }: 
                 variant="solid"
                 disabled={!canSend}
                 onClick={() => void sendMessage('queue')}
-                aria-label={running ? 'Queue message' : 'Send message'}
+                aria-label={queueing ? 'Queue message' : 'Send message'}
               >
                 {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
-                <span>{running ? 'Queue' : 'Send'}</span>
+                <span>{queueing ? 'Queue' : 'Send'}</span>
               </ThreeDButton>
             </div>
           </div>

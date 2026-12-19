@@ -169,6 +169,12 @@ export function Sidebar({
     enabled: debouncedSearch.length >= 2,
   });
 
+  const { data: inboxData } = useQuery({
+    queryKey: ['inbox'],
+    queryFn: () => api.getInbox(),
+    refetchInterval: 5000,
+  });
+
   const workspaces = wsData?.workspaces ?? [];
   const allSessions = sessionsData?.sessions ?? [];
 
@@ -278,6 +284,8 @@ export function Sidebar({
   };
 
   const isSettings = location.pathname.startsWith('/settings');
+  const isInbox = location.pathname.startsWith('/inbox');
+  const inboxCount = inboxData?.count ?? 0;
   const updateVersionKey = latestUpdateVersion ?? 'available';
   const showUpdateBanner =
     isUpdating ||
@@ -705,6 +713,26 @@ export function Sidebar({
         )}
 
         <div className="flex items-center justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              navigate('/inbox');
+              onNavigateMobile?.();
+            }}
+            className={cn(
+              'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+              isInbox
+                ? 'border-neutral-200 bg-white text-neutral-900'
+                : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
+            )}
+          >
+            <Inbox className="h-3.5 w-3.5" />
+            <span>Needs you</span>
+            {inboxCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[0.625rem] font-semibold leading-none text-white">{inboxCount}</span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -734,6 +762,7 @@ export function Sidebar({
               />
             )}
           </button>
+          </div>
 
           <div className="flex items-center gap-1">
             <button

@@ -1,6 +1,12 @@
 import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
 import type {
   AuthStatusResponse,
+  ChangeReceipt,
+  CheckpointPreview,
+  CheckpointSummary,
+  EarnedPlaybook,
+  PlaybookGate,
+  PortfolioSnapshot,
   CliToolStatusDto,
   DaemonStatusDto,
   DeviceApprovalPollResponse,
@@ -15,11 +21,15 @@ import type {
   HostBrowseResponse,
   HostServiceItemDto,
   ManagedServiceConfigDto,
+  InboxResponse,
+  MissionGetResponse,
+  MissionState,
   ModelInfoDto,
   PairingInviteResponse,
   PendingInteraction,
   ProjectCommand,
   RawTrajectoryResponse,
+  ReceiptVerifyResult,
   RelayAccountAuthResponse,
   RelayEnvironmentsResponse,
   RemoteStatusResponse,
@@ -46,6 +56,8 @@ import type {
   WorkspaceFileStat,
   WorkspaceListResponse,
 } from './types';
+
+type ReceiptVerifyResultPayload = { passed: boolean; error?: string | null; results: ReceiptVerifyResult[] };
 
 export class ApiError extends Error {
   readonly status: number;
@@ -274,6 +286,93 @@ export const api = {
     ),
   answerInteraction: (id: string, answer: string) =>
     postJson<{ ok: boolean }>('/api/interaction.answer', { id, answer }),
+
+  // ---- Change Receipts ----
+  getReceipt: (sessionId: string) =>
+    requestJson<ChangeReceipt>(`/api/receipt.get?sessionId=${encodeURIComponent(sessionId)}`),
+  saveReceiptContract: (
+    sessionId: string,
+    criteria: string[],
+    assumptions?: string[],
+    nonGoals?: string[],
+  ) =>
+    postJson<ChangeReceipt>('/api/receipt.contract', { sessionId, criteria, assumptions, nonGoals }),
+  verifyReceipt: (sessionId: string) =>
+    postJson<{ result: ReceiptVerifyResultPayload; receipt: ChangeReceipt }>('/api/receipt.verify', {
+      sessionId,
+    }),
+  getReceiptMarkdown: (sessionId: string) =>
+    requestJson<{ markdown: string }>(
+      `/api/receipt.markdown?sessionId=${encodeURIComponent(sessionId)}`,
+    ),
+
+  // ---- Workspace checkpoints ----
+  listCheckpoints: (sessionId: string) =>
+    requestJson<{ checkpoints: CheckpointSummary[] }>(
+      `/api/checkpoint.list?sessionId=${encodeURIComponent(sessionId)}`,
+    ),
+  createCheckpoint: (sessionId: string, label?: string) =>
+    postJson<{ checkpoint: { id: string; label: string } | null }>('/api/checkpoint.create', {
+      sessionId,
+      label,
+    }),
+  previewCheckpoint: (sessionId: string, id: string) =>
+    requestJson<CheckpointPreview>(
+      `/api/checkpoint.preview?sessionId=${encodeURIComponent(sessionId)}&id=${encodeURIComponent(id)}`,
+    ),
+  restoreCheckpoint: (sessionId: string, id: string) =>
+    postJson<{ ok: boolean; checkpointId: string; safetyCheckpointId: string; preview: CheckpointPreview }>(
+      '/api/checkpoint.restore',
+      { sessionId, id },
+    ),
+  forkCheckpoint: (sessionId: string, id: string) =>
+    postJson<{ id: string }>('/api/checkpoint.fork', { sessionId, id }),
+
+  // ---- Earned playbooks ----
+  listPlaybooks: (sessionId: string) =>
+    requestJson<{ playbooks: EarnedPlaybook[]; treeHash: string }>(
+      `/api/playbooks.list?sessionId=${encodeURIComponent(sessionId)}`,
+    ),
+  gatePlaybook: (sessionId: string, id: string) =>
+    postJson<{ gate: PlaybookGate; playbook: EarnedPlaybook | null }>('/api/playbooks.gate', {
+      sessionId,
+      id,
+    }),
+  adoptPlaybook: (sessionId: string, id: string) =>
+    postJson<{ playbook: EarnedPlaybook; gate: PlaybookGate }>('/api/playbooks.adopt', {
+      sessionId,
+      id,
+    }),
+  rejectPlaybook: (sessionId: string, id: string) =>
+    postJson<{ playbook: EarnedPlaybook }>('/api/playbooks.reject', { sessionId, id }),
+
+  // ---- Missions & inbox ----
+  getMission: (sessionId: string) =>
+    requestJson<MissionGetResponse>(`/api/mission.get?sessionId=${encodeURIComponent(sessionId)}`),
+  setMission: (payload: {
+    sessionId: string;
+    title?: string;
+    objective: string;
+    maxTokens?: number | null;
+    maxMinutes?: number | null;
+    maxCostUsd?: number | null;
+  }) => postJson<{ mission: MissionState }>('/api/mission.set', payload),
+  getInbox: () => requestJson<InboxResponse>('/api/inbox.list'),
+
+  // ---- Model portfolio & cost ----
+  getPortfolio: () => requestJson<PortfolioSnapshot>('/api/portfolio.get'),
+  updatePortfolio: (payload: {
+    enabled: boolean;
+    roles: Record<string, { provider: string; model: string }>;
+    pricing: {
+      provider: string;
+      model: string;
+      inputUsdPerMillion: number;
+      outputUsdPerMillion: number;
+      cacheReadUsdPerMillion?: number | null;
+      cacheWriteUsdPerMillion?: number | null;
+    }[];
+  }) => putJson<PortfolioSnapshot>('/api/portfolio.set', payload),
 
   // ---- Settings & Providers ----
   getSettings: () => requestJson<SettingsSnapshot>('/api/settings'),

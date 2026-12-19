@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Sessions;
@@ -39,11 +40,30 @@ public sealed record CompactionOptions
 /// </summary>
 public sealed class CompactionService
 {
+    public const string ServiceKey = "compaction";
+
     private readonly HarnessContext _ctx;
     private readonly LlmRuntime _llm;
     private readonly SystemPromptService _systemPrompt;
     private CompactionOptions _options = new();
     private int _counter;
+
+    /// <summary>
+    /// One exclusive context gate per live agent. Manual compaction, automatic compaction, and
+    /// the driver's pre-step share it so a summary never races a model request, a tool call, or
+    /// another compaction. The driver waits for the gate before claiming input; a queued turn
+    /// therefore keeps its place in the inbox and starts only after the summary is durable.
+    /// </summary>
+    private readonly ConditionalWeakTable<Agent.Agent, CompactionGate> _gates = new();
+
+    private sealed class CompactionGate
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public int Active;
+    }
+
+    /// <summary>Optional model-portfolio route for the compaction role. Null keeps the chat's route.</summary>
+    public Func<Agent.Agent, (string? Provider, string? Model, string? ReasoningEffort)>? RouteForCompaction { get; set; }
 
     public CompactionService(HarnessContext ctx)
     {
@@ -56,22 +76,14 @@ public sealed class CompactionService
     {
         var service = new CompactionService(ctx);
         if (options is not null) service._options = options;
-        ctx.Provide("compaction", service);
+        ctx.Provide(ServiceKey, service);
 
         // Pressure check before request derivation (dsh: agent/pre-step). The model-free
         // pruner runs first; summarization only fires when pruning alone is not enough.
         ctx.OnWaterfall<PreStepEvent, List<Llm.Message>, PreStepDecision>("agent/pre-step",
             async (payload, value, next, ct) =>
             {
-                var agent = payload.Agent;
-                if (service.ShouldCompact(agent))
-                {
-                    await service.PruneAsync(agent, ct).ConfigureAwait(false);
-                    if (service.ShouldCompact(agent))
-                    {
-                        await service.CompactAsync(agent, keepTokens: null, ct).ConfigureAwait(false);
-                    }
-                }
+                await service.CompactIfNeededAsync(payload.Agent, ct).ConfigureAwait(false);
                 return await next(value).ConfigureAwait(false);
             });
 
@@ -81,8 +93,7 @@ public sealed class CompactionService
             {
                 if (payload.Failure.Code == LlmErrorCodes.ContextWindowExceeded)
                 {
-                    await service.PruneAsync(payload.Agent, ct).ConfigureAwait(false);
-                    await service.CompactAsync(payload.Agent, keepTokens: service._options.KeepTokens / 2, ct).ConfigureAwait(false);
+                    await service.CompactForOverflowAsync(payload.Agent, ct).ConfigureAwait(false);
                     return RequestErrorAction.Retry();
                 }
                 return await next(value).ConfigureAwait(false);
@@ -128,6 +139,89 @@ public sealed class CompactionService
 
     public bool ShouldCompact(Agent.Agent agent) => Measure(agent) > TriggerFor(agent);
 
+    private CompactionGate GateFor(Agent.Agent agent)
+        => _gates.GetValue(agent, static _ => new CompactionGate());
+
+    /// <summary>True while a prune/summarize operation owns this agent's context.</summary>
+    public bool IsCompacting(Agent.Agent agent)
+        => _gates.TryGetValue(agent, out var gate) && Volatile.Read(ref gate.Active) > 0;
+
+    /// <summary>
+    /// Waits for an in-flight compaction without starting one. The driver calls this before
+    /// claiming queued input, so a prompt sent during a manual compaction stays visibly queued
+    /// and is not lost if the user cancels that turn.
+    /// </summary>
+    public async Task WaitForIdleAsync(Agent.Agent agent, CancellationToken ct = default)
+    {
+        var gate = GateFor(agent);
+        await gate.Gate.WaitAsync(ct).ConfigureAwait(false);
+        gate.Gate.Release();
+    }
+
+    private async Task<T> RunExclusiveAsync<T>(Agent.Agent agent, Func<Task<T>> work, CancellationToken ct)
+    {
+        var gate = GateFor(agent);
+        await gate.Gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Interlocked.Increment(ref gate.Active);
+            try
+            {
+                return await work().ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref gate.Active);
+            }
+        }
+        finally
+        {
+            gate.Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Automatic compaction for one step boundary. Takes the gate even when the threshold is not
+    /// crossed: that is what makes a queued turn wait for an already-running manual compaction
+    /// instead of measuring (and later sending) the context it is about to shadow.
+    /// </summary>
+    public async Task<bool> CompactIfNeededAsync(Agent.Agent agent, CancellationToken ct = default)
+    {
+        var gate = GateFor(agent);
+        await gate.Gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!ShouldCompact(agent)) return false;
+            Interlocked.Increment(ref gate.Active);
+            try
+            {
+                await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+                if (ShouldCompact(agent))
+                    await CompactCoreAsync(agent, keepTokens: null, ct, pruneFirst: false).ConfigureAwait(false);
+                return true;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref gate.Active);
+            }
+        }
+        finally
+        {
+            gate.Gate.Release();
+        }
+    }
+
+    /// <summary>Context-overflow recovery: prune, summarize harder, all under one gate.</summary>
+    public async Task CompactForOverflowAsync(Agent.Agent agent, CancellationToken ct = default)
+    {
+        await RunExclusiveAsync(agent, async () =>
+        {
+            await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+            await CompactCoreAsync(agent, _options.KeepTokens / 2, ct, pruneFirst: false).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Model-free pruning (dsh compaction-tool-result-pruner): old oversized tool results on
     /// the surface are replaced in place by one-line placeholders, each a 1:1 surface
@@ -135,6 +229,9 @@ public sealed class CompactionService
     /// estimated tokens removed; a durable compaction/prune event records the accounting.
     /// </summary>
     public async Task<long> PruneAsync(Agent.Agent agent, CancellationToken ct = default)
+        => await RunExclusiveAsync(agent, () => PruneCoreAsync(agent, ct), ct).ConfigureAwait(false);
+
+    private async Task<long> PruneCoreAsync(Agent.Agent agent, CancellationToken ct)
     {
         var session = agent.Session;
         var surface = session.SurfaceSeqs.ToList();
@@ -170,7 +267,7 @@ public sealed class CompactionService
         }
 
         if (pruned.Count == 0) return 0;
-        var compactionId = $"prune_{++_counter}";
+        var compactionId = $"prune_{Interlocked.Increment(ref _counter)}";
         var prunedTokens = (prunedChars + 3) / 4; // chars/4 heuristic for the removed bulk
         session.Append(SessionEventTypes.CompactionPrune, new
         {
@@ -187,14 +284,17 @@ public sealed class CompactionService
     /// Shadows the old surface behind a durable summary. The summary replaces surface
     /// positions [0..k); the tail stays verbatim. Returns the number of shadowed nodes.
     /// </summary>
-    public async Task<int> CompactAsync(Agent.Agent agent, long? keepTokens = null, CancellationToken ct = default)
+    public Task<int> CompactAsync(Agent.Agent agent, long? keepTokens = null, CancellationToken ct = default)
+        => RunExclusiveAsync(agent, () => CompactCoreAsync(agent, keepTokens, ct), ct);
+
+    private async Task<int> CompactCoreAsync(Agent.Agent agent, long? keepTokens, CancellationToken ct, bool pruneFirst = true)
     {
         var session = agent.Session;
         if (session.SurfaceSeqs.Count < 3) return 0;
 
         // Prune oversized tool results first: it is free, shrinks the summary input, and the
         // 1:1 replacements keep the surface length (positions are re-read below).
-        await PruneAsync(agent, ct).ConfigureAwait(false);
+        if (pruneFirst) await PruneCoreAsync(agent, ct).ConfigureAwait(false);
 
         var window = ResolveWindow(agent);
         var keep = keepTokens ?? (long)(window * _options.KeepRatio);
@@ -235,7 +335,7 @@ public sealed class CompactionService
         var shadowSeqs = surface.Take(boundary).ToList();
         var shadowedMessages = shadowSeqs.Select(seq => ProjectNode(session, seq)).Where(m => m is not null).ToList()!;
 
-        var compactionId = $"compact_{++_counter}";
+        var compactionId = $"compact_{Interlocked.Increment(ref _counter)}";
         var turn = CurrentTurn(session);
         session.Append(SessionEventTypes.CompactionStart, new { compactionId, turn });
 
@@ -283,11 +383,45 @@ public sealed class CompactionService
     /// </summary>
     public async Task<int> CompactKeepingRecentAsync(Agent.Agent agent, CancellationToken ct = default)
     {
-        if (agent.Session.SurfaceSeqs.Count < 3) return 0;
-        await PruneAsync(agent, ct).ConfigureAwait(false);
-        var surfaceTokens = TokenEstimator.EstimateMessages(agent.Session.DeriveMessages());
-        var keep = Math.Max(1, surfaceTokens / 4);
-        return await CompactAsync(agent, keepTokens: keep, ct).ConfigureAwait(false);
+        return await RunExclusiveAsync(agent, async () =>
+        {
+            if (agent.Session.SurfaceSeqs.Count < 3) return 0;
+            await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+            var surfaceTokens = TokenEstimator.EstimateMessages(agent.Session.DeriveMessages());
+            var keep = Math.Max(1, surfaceTokens / 4);
+            return await CompactCoreAsync(agent, keepTokens: keep, ct, pruneFirst: false).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Manual compaction entry point: returns null instead of waiting when another compaction
+    /// already owns this agent. That lets <c>/compact</c> answer "already running" immediately,
+    /// while a caller that does get the gate awaits the summary and the durable end event.
+    /// </summary>
+    public async Task<int?> TryCompactKeepingRecentAsync(Agent.Agent agent, CancellationToken ct = default)
+    {
+        var gate = GateFor(agent);
+        if (!gate.Gate.Wait(0)) return null;
+        try
+        {
+            Interlocked.Increment(ref gate.Active);
+            try
+            {
+                if (agent.Session.SurfaceSeqs.Count < 3) return 0;
+                await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+                var surfaceTokens = TokenEstimator.EstimateMessages(agent.Session.DeriveMessages());
+                var keep = Math.Max(1, surfaceTokens / 4);
+                return await CompactCoreAsync(agent, keepTokens: keep, ct, pruneFirst: false).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref gate.Active);
+            }
+        }
+        finally
+        {
+            gate.Gate.Release();
+        }
     }
 
     private static int CurrentTurn(Sessions.Session session)
@@ -357,11 +491,15 @@ public sealed class CompactionService
     /// </summary>
     private async Task<(string Summary, Llm.TokenUsage? Usage)> SummarizeAsync(Agent.Agent agent, PromptAssembly assembly, IReadOnlyList<Llm.Message> shadowed, CancellationToken ct)
     {
+        var portfolio = RouteForCompaction?.Invoke(agent);
+        var compactionProvider = !string.IsNullOrWhiteSpace(portfolio?.Provider) ? portfolio.Value.Provider : agent.Options.Provider;
+        var compactionModel = !string.IsNullOrWhiteSpace(portfolio?.Model) ? portfolio.Value.Model : agent.Options.Model;
         var request = new GenerateOptions
         {
-            Provider = agent.Options.Provider ?? throw new LlmException(LlmErrorCodes.NoAdapter, "no provider configured for compaction"),
-            Model = agent.Options.Model ?? throw new LlmException(LlmErrorCodes.NoAdapter, "no model configured for compaction"),
+            Provider = compactionProvider ?? throw new LlmException(LlmErrorCodes.NoAdapter, "no provider configured for compaction"),
+            Model = compactionModel ?? throw new LlmException(LlmErrorCodes.NoAdapter, "no model configured for compaction"),
             Purpose = "compaction",
+            ReasoningEffort = !string.IsNullOrWhiteSpace(portfolio?.Provider) ? portfolio.Value.ReasoningEffort : null,
             MaxTokens = _options.SummaryMaxTokens,
             System = SystemPromptService.RenderPrompt(assembly),
             Tools = assembly.ToolSchemas,

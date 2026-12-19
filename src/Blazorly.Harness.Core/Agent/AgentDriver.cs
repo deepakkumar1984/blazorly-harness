@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Blazorly.Harness.Core.Compaction;
 using Blazorly.Harness.Core.Sessions;
+using Blazorly.Harness.Core.Receipts;
 using Blazorly.Harness.Core.SystemPrompt;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Kernel;
@@ -40,6 +42,12 @@ public sealed class AgentDriver
     private async Task<bool> TurnAsync()
     {
         var ct = _agent.DriverToken;
+        // A manual compaction owns the context gate between turns. Wait before opening the turn
+        // (or claiming queued input) so a prompt sent during it stays in the visible queue; it
+        // starts only after the summary is durable. The pre-step hook below also takes this gate
+        // for threshold compaction, keeping automatic and manual compaction on one schedule.
+        if (_ctx.TryGet<CompactionService>(CompactionService.ServiceKey) is { } compaction)
+            await compaction.WaitForIdleAsync(_agent, ct).ConfigureAwait(false);
         var session = _agent.Session;
         var turn = _agent.AdvanceTurn(LastTurn() + 1).Turn;
         session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(turn));
@@ -495,11 +503,23 @@ public sealed class AgentDriver
                 result = await _tools.Finalize(slot.Prepared!, result).ConfigureAwait(false);
 
                 var resultMessage = Message.CreateToolResult(slot.Call.Id, result.Content, result.IsError);
-                session.Append(SessionEventTypes.ToolResult,
+                var resultEvent = session.Append(SessionEventTypes.ToolResult,
                     new SessionPayloads.ToolResult(turn, step, resultMessage,
                         result.IsError ? new SessionPayloads.ToolErrorInfo(result.Error?.Info?.Name ?? "ToolError", result.Error?.Info?.Code ?? "TOOL_FAILED") : null,
                         result.Meta),
                     new Session.AppendOptions(SourceEventSeqs: [slot.CallSeq], SurfaceOp: new SurfaceOp.Append()));
+                try
+                {
+                    ReceiptRecorder.RecordAfterToolResult(
+                        session,
+                        session.ReadEvents(slot.CallSeq, 1)[0],
+                        resultEvent,
+                        _agent.Session.Header.Cwd);
+                }
+                catch
+                {
+                    // Receipt evidence is advisory; a capture problem must never fail a tool call.
+                }
 
                 foreach (var context in result.AdditionalContexts)
                 {

@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CodePage } from '@/pages/CodePage';
 import { HomePage } from '@/pages/HomePage';
+import { InboxPage } from '@/pages/InboxPage';
 import { SessionPage } from '@/pages/SessionPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { applyAppearanceToDocument, useAppearanceStore } from '@/stores/appearance';
@@ -45,6 +46,7 @@ export function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/session/:sessionId" element={<SessionPage />} />
                 <Route path="/code" element={<CodePage />} />
+                <Route path="/inbox" element={<InboxPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>

@@ -30,6 +30,9 @@ public static class ToolGroups
     public static readonly ToolGroup Planning = new("planning", "Plans, tasks & goals",
         "Keep a task list, hold a long-running goal, and present a plan for your approval.", 40);
 
+    public static readonly ToolGroup Proof = new("proof", "Verification & receipts",
+        "Record acceptance criteria and cite captured evidence for a change receipt.", 45);
+
     public static readonly ToolGroup Reminders = new("reminders", "Reminders",
         "Schedule a follow-up turn: after a delay, at a time, or on a repeat.", 50);
 
@@ -57,7 +60,7 @@ public static class ToolGroups
 
     /// <summary>The built-in families, in picker order (MCP groups sort just before Add-ons).</summary>
     public static IReadOnlyList<ToolGroup> Catalog { get; } =
-        [Files, Commands, Jobs, Planning, Reminders, Helpers, Workflows, Web, History, Skills, Questions, Extensions];
+        [Files, Commands, Jobs, Planning, Proof, Reminders, Helpers, Workflows, Web, History, Skills, Questions, Extensions];
 
     private const string McpPrefix = "mcp__";
 
@@ -77,6 +80,7 @@ public static class ToolGroups
         ["terminal"] = Commands,
         ["job"] = Jobs,
         ["todo_write"] = Planning,
+        ["receipt"] = Proof,
         ["goal"] = Planning,
         ["create_goal"] = Planning,
         ["get_goal"] = Planning,

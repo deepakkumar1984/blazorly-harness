@@ -5,6 +5,7 @@ import { AlertCircle, MessageSquarePlus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/api/client';
 import { ChatStatusBar } from '@/components/chat/ChatStatusBar';
+import { ChangeReceiptView } from '@/components/chat/ChangeReceiptView';
 import { Composer } from '@/components/chat/Composer';
 import { InteractionPanel } from '@/components/chat/InteractionPanel';
 import { MessageList } from '@/components/chat/MessageList';
@@ -68,7 +69,7 @@ export function SessionPage() {
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      return data.running || data.delegations.some((d) => d.isInProgress) ? 1500 : false;
+      return data.running || data.compacting || data.delegations.some((d) => d.isInProgress) ? 1500 : false;
     },
   });
 
@@ -193,6 +194,7 @@ export function SessionPage() {
             <Composer
               sessionId={snapshot.id}
               running={snapshot.running}
+              compacting={snapshot.compacting}
               hasModelRoute={snapshot.route.hasModelRoute}
               onSent={refresh}
               onStop={() => void handleStop()}
@@ -210,6 +212,8 @@ export function SessionPage() {
         </div>
       ) : sessionView === 'trajectory' ? (
         <TrajectoryView sessionId={snapshot.id} running={snapshot.running} />
+      ) : sessionView === 'receipt' ? (
+        <ChangeReceiptView sessionId={snapshot.id} running={snapshot.running} />
       ) : (
         <CodeWorkspace />
       )}

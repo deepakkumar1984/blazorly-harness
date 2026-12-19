@@ -16,7 +16,8 @@ public sealed record SubagentRequest(
     Action<Agent.Agent>? Setup = null,
     bool Continuable = false,
     bool Fork = false,
-    JsonSchema.Schema? OutputSchema = null);
+    JsonSchema.Schema? OutputSchema = null,
+    string? Role = null);
 
 public sealed record SubagentResult(
     string SessionId,
@@ -37,6 +38,8 @@ public sealed record SubagentResult(
 /// </summary>
 public sealed class SubagentService
 {
+    /// <summary>Optional portfolio resolver for a role with no explicit route override.</summary>
+    public Func<string, (string? Provider, string? Model)>? RouteForRole { get; set; }
     public const string ServiceKey = "subagents";
     /// <summary>Delegation is one level deep: children work, they never delegate. A deeper
     /// tree is how a session fans out into reviewer-of-reviewer loops nobody can stop.</summary>
@@ -435,13 +438,23 @@ public sealed class SubagentService
                     ParentSession: parentSession.Id,
                     DelegationDepth: parentSession.Header.DelegationDepth + 1));
 
+        var requestedProvider = NonEmpty(request.Provider);
+        var requestedModel = NonEmpty(request.Model);
+        if (requestedProvider is null && requestedModel is null && request.Role is { Length: > 0 } role
+            && RouteForRole?.Invoke(role) is { } portfolio
+            && NonEmpty(portfolio.Provider) is { } portfolioProvider
+            && NonEmpty(portfolio.Model) is { } portfolioModel)
+        {
+            requestedProvider = portfolioProvider;
+            requestedModel = portfolioModel;
+        }
         var descriptor = new SessionPayloads.SubagentDescriptorPayload(
             Mode: SessionPayloads.SubagentModeContinuable,
             // Empty-string overrides are "no override": models routinely emit
             // "provider": "" for optional fields, and "" is not null — a child born
             // with it dies instantly with NO_ADAPTER on every delivery.
-            Provider: NonEmpty(request.Provider) ?? parent.Options.Provider,
-            Model: NonEmpty(request.Model) ?? parent.Options.Model,
+            Provider: requestedProvider ?? parent.Options.Provider,
+            Model: requestedModel ?? parent.Options.Model,
             Persona: request.Persona);
         // The descriptor also carries the route override, so it must reach ConstructChild
         // for foreground spawns too — it is only *persisted* for continuable children.

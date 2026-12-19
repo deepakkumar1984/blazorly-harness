@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Cpu,
+  CircleDollarSign,
   Database,
   Download,
   Globe,
@@ -31,6 +32,7 @@ import { SandboxSection, type SandboxDraft } from '@/components/settings/Sandbox
 import { ServicesSection } from '@/components/settings/ServicesSection';
 import { TokenSaverSection, type TokenSaverDraft } from '@/components/settings/TokenSaverSection';
 import { UpdatesSection } from '@/components/settings/UpdatesSection';
+import { PortfolioSection } from '@/components/settings/PortfolioSection';
 import { SystemAlertBanner, ThreeDButton } from '@/components/opensource-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,6 +49,7 @@ type SettingsTabId =
   | 'capabilities'
   | 'sandbox'
   | 'appearance'
+  | 'portfolio'
   | 'updates';
 
 const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: typeof Cpu }[] = [
@@ -59,6 +62,7 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: typeof Cpu }[] = 
   { id: 'capabilities', label: 'Capabilities', icon: Wrench },
   { id: 'sandbox', label: 'Permissions & sandbox', icon: Shield },
   { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'portfolio', label: 'Portfolio & cost', icon: CircleDollarSign },
   { id: 'updates', label: 'Updates', icon: Download },
 ];
 
@@ -438,6 +442,8 @@ export function SettingsPage() {
 
             {activeTab === 'appearance' ? (
               <AppearanceSection />
+            ) : activeTab === 'portfolio' ? (
+              settings ? <PortfolioSection settings={settings} /> : <Skeleton className="h-32 w-full" />
             ) : activeTab === 'remote' ? (
               <RemoteSection />
             ) : activeTab === 'services' ? (

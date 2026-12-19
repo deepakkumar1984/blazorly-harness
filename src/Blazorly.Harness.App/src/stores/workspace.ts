@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type SidebarSection = 'chats' | 'files' | 'changes';
-export type SessionViewMode = 'chat' | 'trajectory' | 'code';
+export type SessionViewMode = 'chat' | 'trajectory' | 'code' | 'receipt';
 export type DockTab = 'terminal' | 'run';
 
 export interface PendingAttachment {

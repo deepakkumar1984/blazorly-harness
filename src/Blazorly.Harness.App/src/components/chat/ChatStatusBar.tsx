@@ -23,6 +23,7 @@ export function ChatStatusBar({ snapshot, onRefresh }: ChatStatusBarProps) {
   const [ctxOpen, setCtxOpen] = useState(false);
   const [speedOpen, setSpeedOpen] = useState(false);
   const [compacting, setCompacting] = useState(false);
+  const isCompacting = compacting || Boolean(snapshot.compacting);
 
   const ctx = snapshot.context ?? null;
   const ctxPercent = ctx?.occupancyPercent ?? 0;
@@ -258,12 +259,17 @@ export function ChatStatusBar({ snapshot, onRefresh }: ChatStatusBarProps) {
             <DepthOutlineButton
               size="xs"
               className="w-full"
-              disabled={snapshot.running || compacting}
+              disabled={snapshot.running || isCompacting}
               onClick={() => void handleCompact()}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {compacting ? 'Compacting…' : 'Compact older context'}
+              {isCompacting ? 'Compacting…' : 'Compact older context'}
             </DepthOutlineButton>
+            {isCompacting && (
+              <p className="mt-1.5 text-[0.6875rem] leading-relaxed text-neutral-500">
+                New messages queue until the summary lands; the next model step waits for it.
+              </p>
+            )}
           </PopoverContent>
         </Popover>
       )}
