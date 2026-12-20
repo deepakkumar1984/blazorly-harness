@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import type { ConversationNode } from '@/api/types';
 import { CopyButton, SegmentedToggleButton, SpinLoader } from '@/components/opensource-ui';
+import { getToolDisplayName, getToolDisplaySummary } from '@/lib/tool-display';
 import { cn, formatDurationMs, formatElapsedSince } from '@/lib/utils';
 import { JsonTree } from './JsonTree';
 
@@ -104,9 +105,16 @@ export function ToolCard({ node }: ToolCardProps) {
           <Check className="h-3.5 w-3.5 shrink-0 text-[var(--success-text)]" />
         )}
 
-        <span className="shrink-0 font-mono font-medium text-neutral-900">{node.toolName ?? 'tool'}</span>
+        <span
+          className="shrink-0 font-semibold text-neutral-900"
+          title={node.toolName ?? undefined}
+        >
+          {getToolDisplayName(node.toolName)}
+        </span>
 
-        <span className="min-w-0 truncate text-neutral-500">{node.callView?.title || compactArgs}</span>
+        <span className="min-w-0 truncate text-neutral-500">
+          {getToolDisplaySummary(node) || compactArgs}
+        </span>
 
         {!expanded && resultPreview && (
           <span className="hidden min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-neutral-400 md:inline">

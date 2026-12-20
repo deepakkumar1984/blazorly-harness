@@ -644,13 +644,13 @@ export function Sidebar({
         />
       )}
 
-      {/* Quiet footer + update notification */}
-      <div className="shrink-0 space-y-1.5 border-t border-neutral-200 px-2.5 py-2">
+      {/* Inbox leads; settings and display controls share a compact utility row. */}
+      <div className="shrink-0 border-t border-neutral-200 px-2.5 py-2">
         {showUpdateBanner && (
           <div
             role="status"
             className={cn(
-              'flex items-center gap-1 rounded-lg border transition-colors',
+              'mb-1.5 flex items-center gap-1 rounded-lg border transition-colors',
               updateReadyToRestart
                 ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning-text)]'
                 : 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success-text)]',
@@ -712,77 +712,102 @@ export function Sidebar({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex min-w-0 items-center gap-1">
-          <button
+        <div className="space-y-1.5">
+          <Button
             type="button"
             onClick={() => {
               navigate('/inbox');
               onNavigateMobile?.();
             }}
-            className={cn(
-              'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-              isInbox
-                ? 'border-neutral-200 bg-white text-neutral-900'
-                : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
-            )}
+            variant={isInbox ? 'outline' : 'ghost'}
+            size="sm"
+            aria-current={isInbox ? 'page' : undefined}
+            title={inboxCount > 0 ? `${inboxCount} waiting in Needs you` : 'Open Needs you'}
+            className="h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-xs font-medium"
           >
-            <Inbox className="h-3.5 w-3.5" />
-            <span>Needs you</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <Inbox className="h-4 w-4 shrink-0" />
+              <span className="truncate">Needs you</span>
+            </span>
             {inboxCount > 0 && (
-              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[0.625rem] font-semibold leading-none text-white">{inboxCount}</span>
+              <>
+                <span
+                  className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[0.625rem] font-semibold leading-none tabular-nums text-white"
+                  aria-hidden="true"
+                >
+                  {inboxCount > 99 ? '99+' : inboxCount}
+                </span>
+                <span className="sr-only">{inboxCount} waiting</span>
+              </>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              navigate('/settings');
-              onNavigateMobile?.();
-            }}
-            className={cn(
-              'relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-              isSettings
-                ? 'border-neutral-200 bg-white text-neutral-900'
-                : 'border-transparent text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900',
-            )}
-          >
-            <Settings className="h-3.5 w-3.5" />
-            <span>Settings</span>
-            {hasUpdate && (
-              <span
-                className={cn(
-                  'h-1.5 w-1.5 rounded-full',
-                  updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500',
-                )}
-                title={
-                  updateReadyToRestart
-                    ? 'Restart required to apply update'
-                    : `Update ${latestUpdateVersion ?? ''} available`.trim()
-                }
-              />
-            )}
-          </button>
-          </div>
+          </Button>
 
           <div className="flex items-center gap-1">
-            <button
+            <Button
               type="button"
-              onClick={toggleDarkLight}
-              title={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-label={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
+              onClick={() => {
+                navigate('/settings');
+                onNavigateMobile?.();
+              }}
+              variant={isSettings ? 'outline' : 'ghost'}
+              size="sm"
+              aria-current={isSettings ? 'page' : undefined}
+              className="h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg px-2.5 text-xs font-medium"
             >
-              {darkSurface ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              title="Command palette (⌘K)"
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 font-mono text-[0.6875rem] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-900"
-            >
-              <CommandIcon className="h-3 w-3" />
-              <span>K</span>
-            </button>
+              <Settings className="h-4 w-4 shrink-0" />
+              <span className="truncate">Settings</span>
+              {hasUpdate && (
+                <>
+                  <span
+                    className={cn(
+                      'ml-auto h-1.5 w-1.5 shrink-0 rounded-full',
+                      updateReadyToRestart ? 'bg-amber-500' : 'bg-emerald-500',
+                    )}
+                    aria-hidden="true"
+                    title={
+                      updateReadyToRestart
+                        ? 'Restart required to apply update'
+                        : latestUpdateVersion
+                          ? `Update ${latestUpdateVersion} available`
+                          : 'Update available'
+                    }
+                  />
+                  <span className="sr-only">
+                    {updateReadyToRestart
+                      ? 'Restart required to apply update'
+                      : latestUpdateVersion
+                        ? `Update ${latestUpdateVersion} available`
+                        : 'Update available'}
+                  </span>
+                </>
+              )}
+            </Button>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                onClick={toggleDarkLight}
+                variant="outline"
+                size="icon"
+                title={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+                aria-label={darkSurface ? 'Switch to light theme' : 'Switch to dark theme'}
+                className="h-8 w-8 rounded-lg"
+              >
+                {darkSurface ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </Button>
+              <Button
+                type="button"
+                onClick={onOpenCommandPalette}
+                variant="outline"
+                size="sm"
+                title="Command palette (⌘K)"
+                aria-label="Open command palette"
+                className="h-8 rounded-lg px-2 font-mono text-[0.6875rem] font-medium"
+              >
+                <CommandIcon className="h-3 w-3" />
+                <span aria-hidden="true">K</span>
+              </Button>
+            </div>
           </div>
         </div>
       </div>

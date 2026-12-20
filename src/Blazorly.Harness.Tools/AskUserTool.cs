@@ -30,7 +30,8 @@ public sealed class AskUserTool(HarnessContext ctx) : ToolDefinition<AskUserArgs
     public override string Name => "ask_user_question";
 
     public override string Description =>
-        "Ask the user concise questions when a choice, confirmation, or missing info is needed before proceeding.";
+        "Ask the user concise questions when a choice, confirmation, or missing info is needed before proceeding. "
+        + "Options are suggested choices; the interface also offers an Other choice for a typed answer.";
 
     public override JsonSchema.Schema Parameters { get; } = JsonSchema.Object(
         properties: new Dictionary<string, JsonSchema.Schema>
@@ -44,17 +45,19 @@ public sealed class AskUserTool(HarnessContext ctx) : ToolDefinition<AskUserArgs
                     ["id"] = JsonSchema.String("Stable id echoed in the answer."),
                     ["question"] = JsonSchema.String("Question text."),
                     ["header"] = JsonSchema.String("Short heading."),
-                    ["options"] = JsonSchema.Array(new JsonSchema.Schema
-                    {
-                        Type = "object",
-                        AdditionalProperties = true,
-                        Properties = new Dictionary<string, JsonSchema.Schema>
+                    ["options"] = JsonSchema.Array(
+                        new JsonSchema.Schema
                         {
-                            ["label"] = JsonSchema.String("Option label (put recommended first with '(Recommended)')."),
-                            ["description"] = JsonSchema.String("Brief tradeoff."),
+                            Type = "object",
+                            AdditionalProperties = true,
+                            Properties = new Dictionary<string, JsonSchema.Schema>
+                            {
+                                ["label"] = JsonSchema.String("Option label (put recommended first with '(Recommended)')."),
+                                ["description"] = JsonSchema.String("Brief tradeoff."),
+                            },
+                            Required = ["label"],
                         },
-                        Required = ["label"],
-                    }),
+                        "Suggested choices. The interface also accepts a typed answer."),
                     ["multi_select"] = JsonSchema.Boolean("Allow multiple choices (default false)."),
                 },
                 Required = ["id", "question"],

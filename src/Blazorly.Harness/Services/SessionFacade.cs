@@ -99,7 +99,7 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
             [new("skill", "Load a saved skill's instructions before starting the task it covers.")]),
         new("askUser", "ask-user", "Ask user tool", "Pause and ask structured inline questions",
             Core.Tools.ToolGroups.Questions,
-            [new("ask_user_question", "Pause and ask the user a structured question with selectable options.")]),
+            [new("ask_user_question", "Pause and ask the user a structured question with suggested options or a typed answer.")]),
         new("mcp", "mcp", "MCP servers", "External tool servers from ~/.blazorly/mcp.json",
             Core.Tools.ToolGroups.Extensions,
             [],

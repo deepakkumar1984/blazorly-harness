@@ -17,7 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { getToolDisplayName } from '@/lib/tool-display';
 import { cn } from '@/lib/utils';
 import { MarkdownView } from './MarkdownView';
 
@@ -64,7 +65,7 @@ function ApprovalCard({ interaction, onAnswered }: { interaction: PendingInterac
     <SystemAlertBanner
       tone="warning"
       appName="Approval requested"
-      title={interaction.toolName ?? 'tool'}
+      title={getToolDisplayName(interaction.toolName)}
       description={
         <div className="space-y-2.5">
           {interaction.reason && <p className="text-sm text-neutral-600">{interaction.reason}</p>}
@@ -88,21 +89,36 @@ function ApprovalCard({ interaction, onAnswered }: { interaction: PendingInterac
 function QuestionCard({ interaction, onAnswered }: { interaction: PendingInteraction; onAnswered: () => void }) {
   const questions = interaction.questions ?? [];
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [otherText, setOtherText] = useState<Record<string, string>>({});
+  const [otherPicked, setOtherPicked] = useState<Record<string, boolean>>({});
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const planBodyRef = useRef<HTMLDivElement>(null);
+  const ownAnswerRef = useRef<HTMLTextAreaElement>(null);
 
   const safeStep = Math.min(step, Math.max(0, questions.length - 1));
   const current = questions[safeStep];
   const isMultiQuestion = questions.length > 1;
   const isLastStep = safeStep >= questions.length - 1;
   const currentPicked = current ? answers[current.id] ?? [] : [];
-  const currentAnswered = currentPicked.some((value) => value.trim().length > 0);
+  const currentHasOptions = Boolean(current?.options?.length);
+  const currentOther = current ? otherText[current.id] ?? '' : '';
+  const currentOtherPicked = Boolean(current && otherPicked[current.id]);
+  const currentAnswered = currentPicked.some((value) => value.trim().length > 0)
+    || (currentHasOptions && currentOtherPicked && currentOther.trim().length > 0);
 
   useEffect(() => {
     if (step >= questions.length && questions.length > 0) setStep(questions.length - 1);
   }, [questions.length, step]);
+
+  useEffect(() => {
+    if (!currentOtherPicked) return;
+    const frame = window.requestAnimationFrame(() => {
+      ownAnswerRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [current?.id, currentOtherPicked]);
 
   const toggleOption = (q: AskQuestion, label: string) => {
     setAnswers((prev) => {
@@ -115,13 +131,29 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
       }
       return { ...prev, [q.id]: next };
     });
+    if (!q.multiSelect) {
+      setOtherPicked((prev) => (prev[q.id] ? { ...prev, [q.id]: false } : prev));
+    }
   };
 
   const setFreeText = (qId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [qId]: value.trim().length > 0 ? [value] : [] }));
   };
 
-  const answeredCount = questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+  const setOwnText = (qId: string, value: string) => {
+    setOtherText((prev) => ({ ...prev, [qId]: value }));
+  };
+
+  const toggleOther = (q: AskQuestion) => {
+    const next = !otherPicked[q.id];
+    setOtherPicked((prev) => ({ ...prev, [q.id]: next }));
+    if (next && !q.multiSelect) setAnswers((prev) => ({ ...prev, [q.id]: [] }));
+  };
+
+  const answeredCount = questions.filter((q) =>
+    (answers[q.id]?.some((value) => value.trim().length > 0) ?? false)
+    || (Boolean(q.options?.length) && Boolean(otherPicked[q.id]) && (otherText[q.id]?.trim().length ?? 0) > 0),
+  ).length;
 
   const submitPayload = async (customAnswers?: Record<string, string[]>) => {
     const map = customAnswers ?? answers;
@@ -129,6 +161,10 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
     for (const q of questions) {
       for (const val of map[q.id] ?? []) {
         if (val.trim().length > 0) parts.push(`${q.id}=${val}`);
+      }
+      if (!customAnswers && q.options?.length && otherPicked[q.id]) {
+        const typed = otherText[q.id]?.trim();
+        if (typed) parts.push(`${q.id}=${typed}`);
       }
     }
     if (parts.length === 0) return;
@@ -263,7 +299,7 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
                     aria-pressed={selected}
                     onClick={() => toggleOption(current, opt.label)}
                     className={cn(
-                      'flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                      'flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       selected
                         ? 'border-primary bg-neutral-50 text-neutral-900'
                         : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50',
@@ -291,13 +327,56 @@ function QuestionCard({ interaction, onAnswered }: { interaction: PendingInterac
                   </button>
                 );
               })}
+              <button
+                type="button"
+                aria-pressed={currentOtherPicked}
+                onClick={() => toggleOther(current)}
+                className={cn(
+                  'flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  currentOtherPicked
+                    ? 'border-primary bg-neutral-50 text-neutral-900'
+                    : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border',
+                    current.multiSelect ? 'rounded-[4px]' : 'rounded-full',
+                    currentOtherPicked
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-neutral-300 bg-white',
+                  )}
+                >
+                  {currentOtherPicked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium leading-snug text-neutral-900">Other</span>
+                  <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-neutral-600">
+                    {current.multiSelect ? 'Add your own answer.' : 'Write your own answer instead.'}
+                  </span>
+                </span>
+              </button>
+              {currentOtherPicked && (
+                <Textarea
+                  ref={ownAnswerRef}
+                  autoFocus
+                  rows={2}
+                  value={currentOther}
+                  onChange={(e) => setOwnText(current.id, e.target.value)}
+                  aria-label={`Your own answer to: ${current.question}`}
+                  placeholder="Write your own answer…"
+                  className="min-h-[68px] scroll-mb-2 resize-y text-xs leading-relaxed placeholder:text-neutral-500"
+                />
+              )}
             </div>
           ) : (
-            <Input
+            <Textarea
+              rows={2}
               value={currentPicked[0] ?? ''}
               onChange={(e) => setFreeText(current.id, e.target.value)}
               aria-label={current.question}
               placeholder="Type your response…"
+              className="min-h-[68px] resize-y text-xs leading-relaxed placeholder:text-neutral-500"
             />
           )}
 

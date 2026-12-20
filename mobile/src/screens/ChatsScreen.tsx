@@ -21,6 +21,7 @@ import type {
   Workspace,
 } from '../api/types';
 import { useMobileStore } from '../store/useMobileStore';
+import { getToolDisplayName, getToolDisplaySummary } from '../toolDisplay';
 
 function extractText(blocks?: ContentBlock[] | null): string {
   if (!blocks) return '';
@@ -47,6 +48,8 @@ export function ChatsScreen() {
   const [prompt, setPrompt] = useState('');
   const [sending, setSending] = useState(false);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, Record<string, string[]>>>({});
+  const [otherChoices, setOtherChoices] = useState<Record<string, Record<string, boolean>>>({});
+  const [otherTexts, setOtherTexts] = useState<Record<string, Record<string, string>>>({});
   const scrollRef = useRef<ScrollView>(null);
 
   const loadWorkspacesAndSessions = useCallback(async () => {
@@ -174,6 +177,34 @@ export function ChatsScreen() {
         : [optionLabel];
       return { ...prev, [interactionId]: { ...forInt, [q.id]: next } };
     });
+    if (!q.multiSelect) {
+      setOtherChoices((prev) => {
+        const forInt = prev[interactionId];
+        if (!forInt?.[q.id]) return prev;
+        return { ...prev, [interactionId]: { ...forInt, [q.id]: false } };
+      });
+    }
+  };
+
+  const toggleQuestionOther = (interactionId: string, q: AskQuestion) => {
+    const next = !otherChoices[interactionId]?.[q.id];
+    setOtherChoices((prev) => ({
+      ...prev,
+      [interactionId]: { ...(prev[interactionId] ?? {}), [q.id]: next },
+    }));
+    if (next && !q.multiSelect) {
+      setQuestionDrafts((prev) => ({
+        ...prev,
+        [interactionId]: { ...(prev[interactionId] ?? {}), [q.id]: [] },
+      }));
+    }
+  };
+
+  const setQuestionOtherText = (interactionId: string, qId: string, text: string) => {
+    setOtherTexts((prev) => ({
+      ...prev,
+      [interactionId]: { ...(prev[interactionId] ?? {}), [qId]: text },
+    }));
   };
 
   const submitQuestionInteraction = async (interaction: PendingInteraction) => {
@@ -183,6 +214,10 @@ export function ChatsScreen() {
     for (const q of interaction.questions ?? []) {
       for (const val of map[q.id] ?? []) {
         if (val.trim()) parts.push(`${q.id}=${val}`);
+      }
+      const own = otherTexts[interaction.id]?.[q.id]?.trim();
+      if (own && (!q.options?.length || otherChoices[interaction.id]?.[q.id])) {
+        parts.push(`${q.id}=${own}`);
       }
     }
     if (parts.length === 0) return;
@@ -311,13 +346,15 @@ export function ChatsScreen() {
               );
             }
             if (node.kind === 'tool') {
+              const toolName = getToolDisplayName(node.toolName);
+              const toolSummary = getToolDisplaySummary(node);
               return (
                 <View
                   key={node.key}
                   style={[styles.toolCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
                 >
                   <Text style={{ color: palette.text, fontSize: 12, fontWeight: '600' }}>
-                    ⚙ {node.callView?.title ?? node.toolName ?? 'Tool'}{' '}
+                    ⚙ {toolName}{toolSummary ? ` · ${toolSummary}` : ''}{' '}
                     <Text style={{ color: palette.textMuted }}>({node.toolStatus ?? 'done'})</Text>
                   </Text>
                   {node.callView?.path && (
@@ -340,7 +377,7 @@ export function ChatsScreen() {
               style={[styles.interactionCard, { backgroundColor: palette.card, borderColor: palette.warning }]}
             >
               <Text style={{ color: palette.warning, fontWeight: '700', fontSize: 12 }}>
-                APPROVAL REQUIRED · {inter.toolName ?? 'tool'}
+                APPROVAL REQUIRED · {getToolDisplayName(inter.toolName)}
               </Text>
               {inter.reason && <Text style={{ color: palette.text, fontSize: 13 }}>{inter.reason}</Text>}
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
@@ -366,6 +403,7 @@ export function ChatsScreen() {
               <Text style={{ color: palette.accent, fontWeight: '700', fontSize: 12 }}>AGENT QUESTION</Text>
               {(inter.questions ?? []).map((q) => {
                 const chosen = questionDrafts[inter.id]?.[q.id] ?? [];
+                const otherActive = Boolean(otherChoices[inter.id]?.[q.id]);
                 return (
                   <View key={q.id} style={{ gap: 6 }}>
                     <Text style={{ color: palette.text, fontWeight: '600', fontSize: 13 }}>{q.question}</Text>
@@ -387,6 +425,37 @@ export function ChatsScreen() {
                         </TouchableOpacity>
                       );
                     })}
+                    {!!q.options?.length && (
+                      <TouchableOpacity
+                        onPress={() => toggleQuestionOther(inter.id, q)}
+                        style={[
+                          styles.optionBtn,
+                          {
+                            borderColor: otherActive ? palette.accent : palette.border,
+                            backgroundColor: palette.surface,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: palette.text, fontSize: 12 }}>Other</Text>
+                      </TouchableOpacity>
+                    )}
+                    {(!q.options?.length || otherActive) && (
+                      <TextInput
+                        value={otherTexts[inter.id]?.[q.id] ?? ''}
+                        onChangeText={(text) => setQuestionOtherText(inter.id, q.id, text)}
+                        placeholder="Write your own answer…"
+                        placeholderTextColor={palette.textMuted}
+                        multiline
+                        style={[
+                          styles.questionOtherInput,
+                          {
+                            color: palette.text,
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      />
+                    )}
                   </View>
                 );
               })}
@@ -442,6 +511,15 @@ const styles = StyleSheet.create({
   interactionCard: { padding: 12, borderRadius: 13, borderWidth: 1.5, gap: 8 },
   actionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
   optionBtn: { padding: 9, borderRadius: 8, borderWidth: 1 },
+  questionOtherInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    fontSize: 12,
+    textAlignVertical: 'top',
+  },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',

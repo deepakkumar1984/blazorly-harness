@@ -253,6 +253,30 @@ public sealed class ScheduleTool(ScheduleService service) : ToolDefinition<Sched
 
     protected override bool IsConcurrencySafeTyped(Args args) => args.Action == "list";
 
+    protected override ToolCallView? PresentCallTyped(Args args)
+    {
+        switch (args.Action)
+        {
+            case "create":
+            {
+                var text = (args.Text ?? "").Trim();
+                if (text.Length > 80) text = text[..80] + "…";
+                return new()
+                {
+                    Card = "generic",
+                    Kind = "other",
+                    Title = text.Length > 0 ? text : "Set a reminder",
+                };
+            }
+            case "list":
+                return new() { Card = "generic", Kind = "read", Title = "View pending reminders" };
+            case "delete":
+                return new() { Card = "generic", Kind = "delete", Title = "Remove a reminder" };
+            default:
+                return new() { Card = "generic", Kind = "other", Title = "Update reminders" };
+        }
+    }
+
     protected override Task<ScheduleToolOutput> ExecuteTyped(Args args, ToolRunContext exec)
     {
         var sessionId = exec.Agent?.Session.Id ?? throw new ToolException("NO_AGENT", "schedule tool requires an owning agent");

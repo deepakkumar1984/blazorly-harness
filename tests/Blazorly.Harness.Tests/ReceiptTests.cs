@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Receipts;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Llm;
 using Blazorly.Harness.Services;
+using Blazorly.Harness.Tools;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blazorly.Harness.Tests;
@@ -11,6 +13,28 @@ namespace Blazorly.Harness.Tests;
 public sealed class ReceiptTests : IDisposable
 {
     private readonly List<string> _dirs = [];
+
+    [Fact]
+    public void CallView_DescribesReceiptActionsInPlainLanguage()
+    {
+        var receipt = new ReceiptTool();
+        var contract = receipt.PresentCall(JsonSerializer.SerializeToElement(new
+        {
+            action = "contract",
+            criteria = new[] { "Tests pass", "Build passes" },
+        }));
+        var listed = receipt.PresentCall(JsonSerializer.SerializeToElement(new { action = "list" }));
+        var attested = receipt.PresentCall(JsonSerializer.SerializeToElement(new
+        {
+            action = "attest",
+            criterionId = "c1",
+            status = "proven",
+        }));
+
+        Assert.Equal("Set 2 acceptance criteria", contract?.Title);
+        Assert.Equal("Review acceptance criteria and evidence", listed?.Title);
+        Assert.Equal("Mark c1 proven", attested?.Title);
+    }
 
     [Fact]
     public void DefaultContract_UsesPromptChecklist_WhenPresent()

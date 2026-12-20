@@ -86,6 +86,44 @@ public sealed class ReceiptTool : ToolDefinition<ReceiptArgs, ReceiptToolOutput>
 
     protected override bool IsConcurrencySafeTyped(ReceiptArgs args) => false;
 
+    protected override ToolCallView? PresentCallTyped(ReceiptArgs args)
+    {
+        var action = (args.Action ?? "").Trim().ToLowerInvariant();
+        return action switch
+        {
+            "contract" => new()
+            {
+                Card = "generic",
+                Kind = "other",
+                Title = args.Criteria is { Count: > 0 }
+                    ? $"Set {args.Criteria.Count} acceptance criteria"
+                    : "Set acceptance criteria",
+                Description = args.Criteria?.FirstOrDefault(),
+            },
+            "list" => new()
+            {
+                Card = "generic",
+                Kind = "read",
+                Title = "Review acceptance criteria and evidence",
+            },
+            "attest" => new()
+            {
+                Card = "generic",
+                Kind = "other",
+                Title = !string.IsNullOrWhiteSpace(args.CriterionId) && !string.IsNullOrWhiteSpace(args.Status)
+                    ? $"Mark {args.CriterionId} {args.Status}"
+                    : "Record an attestation",
+                Description = args.Note,
+            },
+            _ => new()
+            {
+                Card = "generic",
+                Kind = "other",
+                Title = "Update change receipt",
+            },
+        };
+    }
+
     protected override Task<ReceiptToolOutput> ExecuteTyped(ReceiptArgs args, ToolRunContext exec)
     {
         var session = exec.Session;
