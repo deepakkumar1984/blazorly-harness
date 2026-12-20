@@ -1,158 +1,215 @@
 <div class="wrap">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Features</nav>
 </div>
-<article class="prose prose-wrap">
-  <h1>Blazorly features</h1>
-  <p class="muted">Everything the harness actually ships: the chat UI, the toolset, multi-agent orchestration, durable sessions, the decision model, sandbox presets, and the CLI surfaces. No vapour. No “coming soon” as a heading.</p>
-</article>
-
-<section>
+<section class="page-head">
   <div class="wrap">
-    <figure class="shot">
-      <img src="/assets/img/ui-chat.webp" width="1440" height="900" alt="Blazorly chat-first web UI with live tool cards and a running session.">
-      <figcaption>Chat view: user brief, assistant plan, tool cards for read / edit / bash.</figcaption>
-    </figure>
+    <h1>What it takes to call work done.</h1>
+    <p class="lede">The feature list is a receipt of its own: every item below exists to make a change checkable, reversible, or accountable. No vapour, no coming-soon headings.</p>
+    <ul class="page-index" aria-label="On this page">
+      <li><a href="#receipts">Change Receipts</a></li>
+      <li><a href="#checkpoints">Checkpoints</a></li>
+      <li><a href="#playbooks">Earned playbooks</a></li>
+      <li><a href="#missions">Missions</a></li>
+      <li><a href="#portfolio">Portfolio &amp; cost</a></li>
+      <li><a href="#compaction">Compaction &amp; goals</a></li>
+      <li><a href="#harness">The harness</a></li>
+      <li><a href="#limits">Limits</a></li>
+    </ul>
   </div>
 </section>
 
-<article class="prose prose-wrap">
-  <h2>Chat-first web UI</h2>
-  <p>Blazorly’s primary surface is a Blazor Server app on port 5080. It is not a thin log viewer. Streaming assistant text, reasoning, and tool cards land in the transcript as they happen. A context meter shows how much of the window is used. A task list tracks the agent’s own todos. A delegations panel tracks every sub-agent.</p>
-  <p>The sidebar groups sessions by workspace. Search hits the session index, not a fuzzy title match. You can fork a settled turn, rename a session, archive it, or generate AGENTS.md docs from a repo scan without leaving the chat.</p>
-  <ul>
-    <li>Chat and trajectory views for the same session</li>
-    <li>Persistent terminal drawer per session</li>
-    <li>Stats: turns, tokens, duration, tool usage</li>
-    <li>Model and reasoning-effort chips on the session header</li>
-    <li>Permission preset chip, switchable mid-session</li>
-  </ul>
-</article>
-
-<section>
-  <div class="wrap">
-    <div class="grid-2">
-      <figure class="shot">
-        <img src="/assets/img/ui-trajectory.webp" width="1440" height="900" loading="lazy" alt="Trajectory tab: turn 1 completed with read, edit, bash; turn 2 running.">
-        <figcaption>Trajectory tab — the same session as a timeline. Chat is the other tab.</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="/assets/img/ui-settings-custom.webp" width="1440" height="900" loading="lazy" alt="Settings Providers tab with configured routes in a table.">
-        <figcaption>Settings → Providers. Four more tabs sit beside it.</figcaption>
-      </figure>
+<section class="feature-block" id="receipts" aria-labelledby="receipts-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="receipts-title">Change Receipts</h2>
+      <p>A claim becomes a record tied to a workspace state.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">Every chat has a Receipt tab. The prompt becomes a lightweight acceptance contract — one criterion, or one per bullet when you write a list — and you can edit that contract at any time.</p>
+      <div class="flow" aria-label="Receipt lifecycle">
+        <span class="on">Contract</span><b aria-hidden="true">→</b>
+        <span class="on">Evidence</span><b aria-hidden="true">→</b>
+        <span class="on">Seal</span><b aria-hidden="true">→</b>
+        <span class="on">Clean verify</span>
+      </div>
+      <ul class="check-list">
+        <li><strong>Runtime-captured evidence.</strong> bash, run_code, write, and edit results become durable <code>receipt/evidence</code> events with the tool, command, structured exit code, output excerpt, files, turn, step, and workspace seal. The model cannot supply the evidence.</li>
+        <li><strong>Evidence-gated status.</strong> The agent attests each criterion with evidence sequence numbers. Missing, failed, or stale evidence downgrades the claim to unverified with an explicit reason. The overall status is proven, partial, failed, or unverified.</li>
+        <li><strong>Freshness is part of proof.</strong> A fingerprint of path, size, and mtime binds evidence to the tree. Edit the workspace after the check and its seal no longer matches.</li>
+        <li><strong>Clean verification.</strong> Verify clean creates a detached Git worktree, applies the staged, unstaged, and untracked diff, and reruns the captured verification commands away from the live workspace. Results keep their own tree seal and go stale after later edits.</li>
+      </ul>
+      <pre class="code-line" tabindex="0"><code>blazorly receipt &lt;session-id&gt;                 # contract, status, captured checks
+blazorly receipt &lt;session-id&gt; --markdown      # paste-ready PR comment
+blazorly receipt &lt;session-id&gt; --verify        # detached-worktree check</code></pre>
+      <p class="note">Clean verification needs a Git repository and at least one captured check command. It does not install dependencies for you. Assumptions and non-goals are optional fields on the contract.</p>
     </div>
   </div>
 </section>
 
-<article class="prose prose-wrap">
-  <h2>Settings tabs</h2>
-  <p>Settings is not one long form. It is five tabs. Screenshots and field-by-field notes are in <a href="/guides/settings/">the Settings guide</a>.</p>
-  <table>
-    <thead><tr><th>Tab</th><th>What you set</th></tr></thead>
-    <tbody>
-      <tr><td>Providers</td><td>Default route plus every configured route: API type, endpoint, models, key. Per-provider keys.</td></tr>
-      <tr><td>Sessions &amp; context</td><td>JSONL vs SQLite, window size, compaction, spill, local telemetry.</td></tr>
-      <tr><td>Capabilities</td><td>Which plugins exist: web, MCP, terminals, teams, System One, tool-gate.</td></tr>
-      <tr><td>Permissions &amp; sandbox</td><td>Default preset for new sessions; optional E2B remote sandbox.</td></tr>
-    </tbody>
-  </table>
-</article>
-<section>
-  <div class="wrap grid-2">
-    <figure class="shot">
-      <img src="/assets/img/ui-settings-capabilities.webp" width="1440" height="900" loading="lazy" alt="Capabilities tab with feature toggles.">
-      <figcaption>Capabilities — a plugin that is off is absent from the tool list.</figcaption>
-    </figure>
-    <figure class="shot">
-      <img src="/assets/img/ui-settings-sandbox.webp" width="1440" height="900" loading="lazy" alt="Permissions and sandbox tab with workspace-write selected.">
-      <figcaption>Permissions &amp; sandbox — default for new chats. Live chats use /permission.</figcaption>
-    </figure>
+<section class="feature-block section--tint" id="checkpoints" aria-labelledby="checkpoints-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="checkpoints-title">Workspace checkpoints</h2>
+      <p>The workspace, not just the chat, is reversible.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">Blazorly snapshots the workspace before and after turns. A checkpoint is a manifest plus content-addressed file blobs stored under the harness home; identical states are not duplicated, and build or dependency directories stay out.</p>
+      <div class="timeline" aria-label="Checkpoint lifecycle">
+        <div class="timeline-step"><strong>Before</strong><span>turn starts</span></div>
+        <div class="timeline-step"><strong>After</strong><span>turn ends</span></div>
+        <div class="timeline-step"><strong>Preview</strong><span>added · modified · removed</span></div>
+        <div class="timeline-step"><strong>Act</strong><span>restore or fork the chat</span></div>
+      </div>
+      <ul class="check-list">
+        <li><strong>Compare before restoring.</strong> The preview lists every added, modified, and removed file before anything touches the workspace.</li>
+        <li><strong>A safety checkpoint first.</strong> Restore snapshots the current state as a <code>pre-restore</code> checkpoint, then restores files and removes files created after the checkpoint.</li>
+        <li><strong>No restore during a run.</strong> The operation refuses while a workspace agent is running.</li>
+        <li><strong>Fork the chat too.</strong> From a completed-turn checkpoint, start a new chat at the same point. The fork is a chat fork; the workspace is not copied.</li>
+      </ul>
+      <p class="note">Save a manual checkpoint from the Receipt view. Checkpoints and session history live together; they are not a Git replacement.</p>
+    </div>
   </div>
 </section>
 
-<article class="prose prose-wrap">
-  <h2>Session tabs</h2>
-  <p>Chat vs Trajectory, plus Terminal and Stats, are documented with screenshots in <a href="/guides/session-views/">session views</a>. Chat is the conversation. Trajectory is the durable log as a timeline, with a raw-events pager for the JSONL.</p>
-
-  <h2>Workspace tools</h2>
-  <p>The built-in toolset is what a coding agent needs to finish work, not a demo subset:</p>
-  <table>
-    <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><code>bash</code></td><td>Run a command. Cancel kills the process tree and records a structured abort.</td></tr>
-      <tr><td><code>read</code> / <code>write</code> / <code>edit</code></td><td>File I/O with workspace policy from the permission preset.</td></tr>
-      <tr><td><code>grep</code> / <code>glob</code></td><td>Search the tree without shelling out to a brittle find pipeline.</td></tr>
-      <tr><td><code>web_search</code> / <code>web_fetch</code></td><td>Look things up and read URLs when the brief needs them.</td></tr>
-      <tr><td><code>todo_write</code></td><td>Keep a visible task list in the session chrome.</td></tr>
-      <tr><td><code>subagent_*</code></td><td>Start, message, list, and interrupt child agents.</td></tr>
-      <tr><td><code>swarm</code> / <code>review</code></td><td>Fan-out with a reviewer; independent verdicts on the workspace.</td></tr>
-      <tr><td><code>job_*</code></td><td>Background jobs: list, read output, kill.</td></tr>
-      <tr><td><code>skill</code></td><td>Load skill instructions into the turn.</td></tr>
-      <tr><td><code>session_search</code> and traces</td><td>Query the durable log, not a screenshot of it.</td></tr>
-    </tbody>
-  </table>
-  <p>MCP servers you configure in settings are loaded as additional tools. Plugins you do not want can be disabled by name.</p>
-
-  <h2>Multi-agent orchestration</h2>
-  <p>Delegation is reserved for work that is actually large or parallel. A one-file edit stays inline. When the lead does spawn children, they run inside the parent chat:</p>
-  <ul>
-    <li><strong>swarm</strong> — a planner shards the objective, workers run in parallel, a reviewer checks the workspace. Failures re-dispatch with review notes.</li>
-    <li><strong>review</strong> — an independent agent forks from the conversation, inspects files, runs tests, and returns <code>pass</code>, <code>fail</code>, or <code>concerns</code>.</li>
-    <li><strong>Teams</strong> — spawn teammates, shared task board, batch sends.</li>
-    <li><strong>Background sub-agents</strong> — fire and poll with <code>subagent_list</code>. Settled children cold-resume later.</li>
-  </ul>
-  <p>A delegated child never hangs on <code>ask_user_question</code>: it answers itself. See <a href="/guides/multi-agent/">multi-agent orchestration</a>.</p>
-
-  <h2>Durable sessions and interruption</h2>
-  <div class="answer">
-    <p>Blazorly treats interruption as a first-class state, not an error path. The session log is append-only JSON-lines (or SQLite). Every turn ends with an explicit reason. Cancelled tools close with a durable result. Partial assistant output is committed. A process killed mid-turn leaves a log that reloads with in-memory repair and resumes. Measured: median 0.3 ms to abort mid-stream (in-process adapter); 148 ms median to abort inside a bash process-tree kill; a 132,010-event production session cold-replays in 1.29 s.</p>
+<section class="feature-block" id="playbooks" aria-labelledby="playbooks-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="playbooks-title">Earned playbooks</h2>
+      <p>Rules must pass a gate before they get to steer the next run.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">A check command that passed in a receipt becomes a workspace-scoped proposal with links to the original evidence. Nothing is adopted on the model’s word.</p>
+      <div class="flow" aria-label="Playbook adoption">
+        <span>Proposal</span><b aria-hidden="true">→</b>
+        <span>Fresh gate run</span><b aria-hidden="true">→</b>
+        <span class="on">Adopted</span>
+      </div>
+      <ul class="check-list">
+        <li><strong>Gate before adoption.</strong> Adopt runs the command against the current tree and changes the playbook to adopted only when it exits 0. A failed gate leaves it proposed and records the output.</li>
+        <li><strong>Small, visible context.</strong> Adopted rules enter future system context for that workspace as short rules — not an unbounded prompt transcript.</li>
+        <li><strong>Revocable.</strong> Revoke an adopted playbook when it stops helping. Rejected and revoked proposals stay dismissed.</li>
+        <li><strong>Stored locally.</strong> Playbooks are persisted atomically at <code>&lt;home&gt;/playbooks.json</code>.</li>
+      </ul>
+      <p class="note">The gate is one command run, not an eval-suite comparison. The full eval tools remain separate; a playbook is a small rule earned by a passing check.</p>
+    </div>
   </div>
-  <p>Headless runs map finish reasons to exit codes: 0 completed or max-tokens, 2 error or blocked, 3 aborted or interrupted. That is the contract CI should rely on. Read <a href="/guides/durable-sessions/">durable sessions</a>.</p>
+</section>
 
-  <h2>Permission presets and sandbox</h2>
-  <p>Three presets, switchable with <code>/permission</code>:</p>
-  <ul>
-    <li><code>full-access</code> (default) — tools run on the host.</li>
-    <li><code>workspace-write</code> — writes confined to the session folder. On Linux, a Landlock helper jails <code>bash</code> and <code>run_code</code>.</li>
-    <li><code>read-only</code> — mutations denied.</li>
-  </ul>
-  <p>macOS and Windows build and run without Landlock; the confining presets simply cannot jail those tools there. The UI shows when a preset is degraded. Details in <a href="/guides/permissions/">permissions and sandbox</a>.</p>
+<section class="feature-block section--tint" id="missions" aria-labelledby="missions-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="missions-title">Missions &amp; Needs you</h2>
+      <p>A limit only matters if it stops the next request.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">Give a chat a stated objective and optional budgets. When a budget is reached, Blazorly durably pauses the mission and blocks the next model request with a clear error.</p>
+      <div class="budget-lines" aria-label="Budget types">
+        <div class="budget-line"><span>Tokens</span><span class="budget-track"><i style="width:72%"></i></span><em>sum</em></div>
+        <div class="budget-line"><span>Wall time</span><span class="budget-track"><i style="width:56%"></i></span><em>elapsed</em></div>
+        <div class="budget-line"><span>Est. cost</span><span class="budget-track"><i style="width:64%"></i></span><em>priced</em></div>
+      </div>
+      <ul class="check-list">
+        <li><strong>What counts.</strong> Token usage covers input, output, and cache tokens from settled assistant responses; cost uses the priced models from the portfolio settings.</li>
+        <li><strong>Durable pause.</strong> Reaching a budget appends a mission pause and ends the turn with <code>MISSION_BUDGET</code>. The next model request is refused until the mission is changed or resumed.</li>
+        <li><strong>Saving restarts the window.</strong> Changing the mission begins a fresh budget window; the pause is not a warning that scrolls away.</li>
+        <li><strong>Needs you.</strong> A sidebar entry and <code>/inbox</code> collect pending questions, approvals, and paused or over-budget missions from active chats. Each item links back to its session, and interactions can be answered inline.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
-  <h2>Decision model — System One / JEV-1</h2>
-  <p>Optional. A small classifier handles seams a full LLM call is wasteful for:</p>
-  <ul>
-    <li><code>auto-plan</code> — does this brief need a plan before anything changes?</li>
-    <li><code>risk-gate</code> — could this call destroy data or leak secrets?</li>
-    <li><code>tool-gate</code> — which tools does the upcoming work need?</li>
-  </ul>
-  <p>The tool gate is hybrid: core + recently used + lexical relevance stay with zero extra calls. The ambiguous tail gets one System One choice, cached per brief. Any failure returns the full tool list — byte-identical to pre-gate behaviour. Stats at <code>GET /api/decisions</code>.</p>
+<section class="feature-block" id="portfolio" aria-labelledby="portfolio-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="portfolio-title">Portfolio &amp; cost</h2>
+      <p>Know the cost of a change that passed, or know that you do not know it.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">Settings → Portfolio &amp; cost is optional and off by default. Turn it on to route a few named roles to other models, add your own price table, and see cost against verified change.</p>
+      <ul class="check-list">
+        <li><strong>Role routing.</strong> Explorer and worker subagents with no explicit override, plus context compaction, can use a configured <code>provider/model</code>. Everything else keeps inheriting the chat’s route.</li>
+        <li><strong>Explicit prices.</strong> Enter input, output, cache-read, and cache-write prices in USD per million tokens. Cache prices default to input when omitted. Estimates come from durable usage events, including compaction calls and child-session usage attributed through the parent.</li>
+        <li><strong>Unknown is not zero.</strong> If a used model has no price, its cost is unknown and the total is marked incomplete. Unpriced models are listed instead of quietly counted as free.</li>
+        <li><strong>Cost per verified change.</strong> Offered only when every used model is priced and the chat’s receipt is fully proven. The number is total estimated cost divided by receipt-proven changes.</li>
+      </ul>
+      <div class="formula">
+        <span class="formula-top">Reported only when complete</span>
+        <strong>Cost per verified change</strong>
+        <p>Total estimated cost of receipt-proven sessions ÷ the number of those sessions. A missing price makes the number unavailable, not smaller.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-  <h2>Providers and routes</h2>
-  <p>Works with DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and any OpenAI-compatible endpoint. Custom routes live in Settings. Z.ai ships two routes: pay-as-you-go and GLM Coding Plan. Model lists are discovered live from each provider’s API. Keys resolve per request.</p>
+<section class="feature-block section--tint" id="compaction" aria-labelledby="compaction-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="compaction-title">Compaction &amp; goals</h2>
+      <p>No state change happens behind the next action.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">Context compression is a context mutation, so manual <code>/compact</code>, automatic threshold compaction, and context-overflow recovery share one per-chat gate.</p>
+      <ul class="check-list">
+        <li><strong>Next action waits.</strong> The agent waits for the gate before claiming queued input, so a turn, model step, or tool call cannot start on the pre-summary surface. Manual <code>/compact</code> returns only after the summary is durable.</li>
+        <li><strong>Messages stay queued.</strong> A follow-up sent while a summary is running stays visible in the inbox and starts afterwards. Session snapshots expose <code>compacting</code>, and the composer says that messages are queued.</li>
+        <li><strong>Goals update as partial updates.</strong> Blank optional fields leave existing values alone; a non-blank objective or <code>max_goal_rounds</code> applies on any update, including resume. A completed goal can be replaced with <code>create</code>; an active one is still protected.</li>
+        <li><strong>Clear state.</strong> An edit note no longer becomes a blocked reason, resume and complete clear a stale reason, and every update response names the resulting status and round count.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
-  <h2>CLI surfaces</h2>
-  <pre><code>blazorly                 # web UI, port 5080
-blazorly run "job"       # headless, cwd is the workspace
-blazorly sessions        # list / import / seed
-blazorly init            # draft AGENTS.md (dry-run; --write to create)
-blazorly eval            # scored task benchmarks
-blazorly decisions       # System One doctor / probe
-blazorly serve-stdio     # JSON-RPC automation protocol
-blazorly serve-acp       # Agent Client Protocol for editors
-blazorly update          # checksum-verified self-update</code></pre>
-  <p>More in <a href="/guides/headless-ci/">headless, CI, and editors</a>.</p>
+<section class="feature-block" id="harness" aria-labelledby="harness-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="harness-title">A full harness, underneath</h2>
+      <p>The runtime around the receipt is not an afterthought.</p>
+    </div>
+    <div class="feature-body">
+      <p class="feature-lead">The browser interface at <code>localhost:5080</code> is a real working surface: streaming turns, live tool cards, a terminal drawer, a context meter, task list, and sub-agent activity.</p>
+      <div class="timeline" aria-label="Core harness surfaces">
+        <div class="timeline-step"><strong>Chat</strong><span>conversation and tools</span></div>
+        <div class="timeline-step"><strong>Trajectory</strong><span>turn timeline and raw events</span></div>
+        <div class="timeline-step"><strong>Receipt</strong><span>contract, evidence, checkpoints</span></div>
+        <div class="timeline-step"><strong>Inbox</strong><span>questions, approvals, missions</span></div>
+      </div>
+      <ul class="check-list">
+        <li><strong>Workspace toolset.</strong> bash, read/write/edit, grep/glob, web search and fetch, jobs, skills, and every tool your MCP servers expose.</li>
+        <li><strong>Multi-agent without sidebar noise.</strong> Subagents, teams, swarms, and independent reviewers stay inside the parent chat; failed swarm tasks re-dispatch with review notes.</li>
+        <li><strong>Permission presets.</strong> <code>full-access</code> runs on the host, <code>workspace-write</code> confines writes to the session folder, and <code>read-only</code> denies mutations. Switch mid-session with <code>/permission</code>. Linux adds Landlock confinement for bash and run_code; the UI shows when a preset is degraded.</li>
+        <li><strong>Durable sessions.</strong> Append-only logs in JSONL or SQLite. Stop, timeout, and process kill leave a log you can reload and resume; partial assistant output is kept and cancelled tools close with a result.</li>
+        <li><strong>Models and providers.</strong> DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and custom OpenAI-compatible routes. Model lists come from each provider’s API; keys resolve per request.</li>
+        <li><strong>Headless and editor protocols.</strong> <code>blazorly run</code> for CI with truthful exit codes, <code>serve-stdio</code> for JSON-RPC automation, and <code>serve-acp</code> for editor clients.</li>
+      </ul>
+      <p class="note">A desktop shell is available for macOS Apple Silicon; the CLI covers Linux, macOS, and Windows on x64 and arm64. The browser UI is served by the local engine in both cases.</p>
+    </div>
+  </div>
+</section>
 
-  <h2>What it is not</h2>
-  <ul>
-    <li>Not a hosted cloud agent. There is no Blazorly account.</li>
-    <li>Not an IDE. Editors talk to it over ACP or JSON-RPC.</li>
-    <li>Not tied to one model vendor.</li>
-    <li>Not a wrapper that throws away the turn when you hit Stop.</li>
-  </ul>
-</article>
+<section class="feature-block section--tint" id="limits" aria-labelledby="limits-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="limits-title">Limits, stated plainly</h2>
+      <p>Proof only matters when the boundaries are honest.</p>
+    </div>
+    <div class="feature-body">
+      <ul class="check-list">
+        <li><strong>Clean verification needs Git and a captured check command.</strong> It applies staged, unstaged, and untracked changes to a detached worktree and reruns those commands. It does not install dependencies.</li>
+        <li><strong>A playbook gate is one command run.</strong> It is not a full eval comparison or a guarantee that the rule generalises beyond the tree it was earned on.</li>
+        <li><strong>Portfolio routing is scoped.</strong> Only explorer, worker, and the compaction role are routed; other calls inherit the chat model.</li>
+        <li><strong>The native desktop app is macOS Apple Silicon only.</strong> Windows and Linux users should use the CLI and the browser interface.</li>
+        <li><strong>“Verified” means the criteria passed under the recorded conditions.</strong> It is evidence, not a claim of universal correctness.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
-<section class="cta-band">
+<section class="cta-band" aria-labelledby="feature-cta-title">
   <div class="wrap">
-    <h2>Install the binary and open the UI.</h2>
-    <a class="btn btn-primary" href="/install/">Install Blazorly</a>
+    <h2 id="feature-cta-title">Put a receipt under your next change.</h2>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/Blazorly.Harness-0.27.0-arm64.dmg" data-desktop-download>Download for macOS</a>
+      <a class="btn btn-secondary" href="/install/#cli">Install the CLI</a>
+    </div>
   </div>
 </section>

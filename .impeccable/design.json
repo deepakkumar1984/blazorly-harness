@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T22:35:12Z",
+  "title": "Design System: Blazorly — Inspection Docket",
+  "extensions": {
+    "colorMeta": {
+      "inspection-paper": {
+        "role": "neutral",
+        "displayName": "Inspection Paper",
+        "canonical": "#edf1ed",
+        "tonalRamp": [
+          "#242e24",
+          "#3a4b3a",
+          "#536a53",
+          "#6b8a6b",
+          "#8ca68c",
+          "#afc1af",
+          "#d3d9d3",
+          "#eceeec"
+        ]
+      },
+      "paper-bright": {
+        "role": "neutral",
+        "displayName": "Paper Bright",
+        "canonical": "#f8fbf8",
+        "tonalRamp": [
+          "#1e341e",
+          "#305430",
+          "#457845",
+          "#599c59",
+          "#7db57d",
+          "#a4cba4",
+          "#d0ddd0",
+          "#eaf0ea"
+        ]
+      },
+      "paper-deep": {
+        "role": "neutral",
+        "displayName": "Paper Deep",
+        "canonical": "#dde5df",
+        "tonalRamp": [
+          "#232e26",
+          "#394b3e",
+          "#526b58",
+          "#6a8b72",
+          "#8ba792",
+          "#aec1b3",
+          "#d3d9d5",
+          "#ecefec"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Dense Ink",
+        "canonical": "#11130f",
+        "tonalRamp": [
+          "#292e24",
+          "#424a3b",
+          "#5e6953",
+          "#7a896c",
+          "#99a58d",
+          "#b8c0af",
+          "#d6d9d3",
+          "#edeeec"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#353b30",
+        "tonalRamp": [
+          "#282d25",
+          "#42493b",
+          "#5d6855",
+          "#79876e",
+          "#98a38f",
+          "#b7bfb0",
+          "#d6d9d4",
+          "#edeeec"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#596052",
+        "tonalRamp": [
+          "#292c26",
+          "#42483d",
+          "#5e6657",
+          "#7a8471",
+          "#99a191",
+          "#b8bdb2",
+          "#d6d8d4",
+          "#edeeec"
+        ]
+      },
+      "verified-signal": {
+        "role": "primary",
+        "displayName": "Verified Signal",
+        "canonical": "#d8ff3f",
+        "tonalRamp": [
+          "#3c4908",
+          "#62770d",
+          "#8baa13",
+          "#b5dc18",
+          "#c9eb47",
+          "#daf17e",
+          "#e5efbe",
+          "#f4f8e2"
+        ]
+      },
+      "stale-flag": {
+        "role": "secondary",
+        "displayName": "Stamp Vermilion",
+        "canonical": "#ff4b2b",
+        "tonalRamp": [
+          "#491208",
+          "#771d0d",
+          "#aa2a13",
+          "#dc3618",
+          "#eb6047",
+          "#f1907e",
+          "#efc5be",
+          "#f8e6e2"
+        ]
+      },
+      "stale-flag-ink": {
+        "role": "secondary",
+        "displayName": "Stale Flag Ink",
+        "canonical": "#b52f16",
+        "tonalRamp": [
+          "#491309",
+          "#761f0e",
+          "#a82c14",
+          "#da391b",
+          "#e96249",
+          "#f09180",
+          "#e9c9c3",
+          "#f6e7e5"
+        ]
+      },
+      "blueprint-blue": {
+        "role": "tertiary",
+        "displayName": "Blueprint Blue",
+        "canonical": "#2148de",
+        "tonalRamp": [
+          "#0b1747",
+          "#112573",
+          "#1835a4",
+          "#2045d5",
+          "#4d6de5",
+          "#8399ed",
+          "#c4cce8",
+          "#e5e8f5"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles and section headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Feature names, step names, receipt rows."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Evidence prose and explanatory copy."
+      },
+      "label": {
+        "displayName": "Label / Mono",
+        "purpose": "Index links, field labels, metadata, controls, and evidence identifiers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "paper-lift",
+        "value": "0 24px 70px rgba(17, 19, 15, 0.17)",
+        "purpose": "Receipt sheet, social artwork, and framed screenshots only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "paper-state",
+        "value": "220ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Stamp rotation and background-color change on receipt state."
+      },
+      {
+        "name": "control-state",
+        "value": "160ms ease",
+        "purpose": "Button background and text color swap."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "layout-1040",
+        "value": "1040px"
+      },
+      {
+        "name": "nav-900",
+        "value": "900px"
+      },
+      {
+        "name": "phone-620",
+        "value": "620px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action: download or install.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Download for macOS <svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M8 2.5v9M4.75 8.5 8 11.75l3.25-3.25M3 13.5h10\"/></svg></button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:11px 17px;border:1px solid var(--ink);border-radius:0;font-family:var(--mono);font-size:11px;font-weight:600;line-height:1;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:background-color 160ms ease,color 160ms ease}.ds-btn-primary{background:var(--signal);color:var(--ink)}.ds-btn-primary:hover{background:var(--ink);color:var(--signal)}.ds-btn:focus-visible{outline:3px solid var(--blue);outline-offset:3px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary action: CLI install or return to feature detail.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Install the CLI</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:11px 17px;border:1px solid var(--ink);border-radius:0;font-family:var(--mono);font-size:11px;font-weight:600;line-height:1;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:background-color 160ms ease,color 160ms ease}.ds-btn-secondary{background:transparent;color:var(--ink)}.ds-btn-secondary:hover{background:var(--ink);color:var(--paper)}.ds-btn:focus-visible{outline:3px solid var(--blue);outline-offset:3px}"
+    },
+    {
+      "name": "Header Navigation",
+      "kind": "nav",
+      "refersTo": "nav-cta",
+      "description": "Sticky document-control rail with a primary download action.",
+      "html": "<header class=\"ds-nav\"><a class=\"ds-logo\" href=\"#\"><span class=\"ds-mark\">B</span>Blazorly</a><nav class=\"ds-links\"><a href=\"#\">Features</a><a href=\"#\">Difference</a><a href=\"#\">Install</a><a href=\"#\">GitHub</a><a class=\"ds-navcta\" href=\"#\">Download</a></nav></header>",
+      "css": ".ds-nav{display:flex;align-items:center;gap:22px;min-height:72px;padding:0 40px;background:var(--paper);border-bottom:1px solid var(--ink);font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}.ds-logo{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-family:var(--display);font-size:1.72rem;font-weight:900;letter-spacing:0;line-height:1;text-transform:uppercase}.ds-mark{display:inline-grid;place-items:center;width:32px;height:32px;background:var(--ink);color:var(--signal);font-family:var(--display);font-weight:900;line-height:1}.ds-links{display:flex;align-items:center;gap:2px;margin-left:auto}.ds-links a{display:inline-flex;align-items:center;min-height:38px;padding:7px 10px;color:var(--ink);text-decoration:none}.ds-links a:hover{background:var(--ink);color:var(--paper)}.ds-navcta{margin-left:10px;border:1px solid var(--ink);background:var(--signal);color:var(--ink)!important}.ds-navcta:hover{background:var(--ink)!important;color:var(--signal)!important}"
+    },
+    {
+      "name": "Change Receipt",
+      "kind": "card",
+      "refersTo": "receipt-sheet",
+      "description": "Signature hero artifact; its edit simulation makes the proof stale.",
+      "html": "<aside class=\"ds-receipt\"><header><h3>Change receipt</h3><span>BLZ-027 / example</span></header><div class=\"ds-stamp\">PROVEN</div><ul><li><span class=\"ds-square\"></span><div><strong>All 27 tests pass</strong><code>bash · dotnet test · exit 0</code></div><em>PROVEN</em></li><li><span class=\"ds-square\"></span><div><strong>Type check passes</strong><code>bash · npx tsc --noEmit · exit 0</code></div><em>PROVEN</em></li></ul><footer><span>Workspace seal</span><code>6F3A · 9C21 · MATCH</code></footer><button class=\"ds-toggle\">Simulate an edit</button></aside>",
+      "css": ".ds-receipt{box-sizing:border-box;width:100%;max-width:400px;padding:0 22px 18px;background:var(--paper-bright);border:1px solid var(--ink);box-shadow:0 24px 70px rgba(17,19,15,.17);color:var(--ink)}.ds-receipt header{display:flex;align-items:start;justify-content:space-between;gap:18px;padding:19px 0 15px;border-bottom:2px solid var(--ink)}.ds-receipt h3{margin:0;font-family:var(--display);font-size:2.45rem;font-weight:900;line-height:.9;text-transform:uppercase}.ds-receipt header span{font-family:var(--mono);font-size:11px;color:var(--muted)}.ds-stamp{display:inline-block;margin:18px 0 8px;padding:5px 9px 2px;background:var(--signal);border:2px solid var(--ink);font-family:var(--display);font-size:2rem;font-weight:900;line-height:.92;text-transform:uppercase;transform:rotate(-3deg)}.ds-receipt ul{padding:0;margin:0;list-style:none}.ds-receipt li{display:grid;grid-template-columns:15px 1fr auto;gap:11px;padding:15px 0;border-bottom:1px solid rgba(17,19,15,.22)}.ds-square{width:11px;height:11px;margin-top:5px;background:var(--signal);border:1px solid var(--ink)}.ds-receipt strong{display:block;font-family:var(--sans);font-size:15px;line-height:1.25}.ds-receipt code{display:block;margin-top:4px;color:var(--muted);font-family:var(--mono);font-size:10.5px}.ds-receipt em{font-family:var(--mono);font-size:10px;font-style:normal;font-weight:600;letter-spacing:.05em}.ds-receipt footer{display:flex;justify-content:space-between;gap:18px;padding:15px 0;border-bottom:1px solid var(--ink);font-family:var(--mono);font-size:11px}.ds-toggle{display:inline-flex;align-items:center;min-height:34px;margin-top:16px;padding:4px 10px;background:var(--paper);border:1px solid var(--ink);color:var(--ink);font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}.ds-toggle:hover{background:var(--ink);color:var(--paper)}"
+    },
+    {
+      "name": "Install Command Block",
+      "kind": "custom",
+      "refersTo": "install-command",
+      "description": "Copyable CLI or desktop install commands in a paper-like dark block.",
+      "html": "<div class=\"ds-command\"><div class=\"ds-tabs\"><button aria-selected=\"true\">Linux &amp; macOS</button><button>Windows</button></div><div class=\"ds-commandrow\"><code>curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.sh | bash</code><button class=\"ds-copy\">Copy</button></div></div>",
+      "css": ".ds-command{box-sizing:border-box;width:100%;background:var(--ink);color:var(--paper);border:1px solid var(--ink);font-family:var(--mono);font-size:12px}.ds-tabs{display:flex;border-bottom:1px solid rgba(240,239,231,.3)}.ds-tabs button{flex:1;min-height:40px;padding:9px 12px;border:0;border-right:1px solid rgba(240,239,231,.3);background:transparent;color:rgba(240,239,231,.62);font:600 11px/1.2 var(--mono);letter-spacing:.04em;text-align:left;text-transform:uppercase;cursor:pointer}.ds-tabs button[aria-selected=\"true\"]{background:var(--signal);color:var(--ink)}.ds-commandrow{display:flex;align-items:center;gap:12px;padding:12px 14px}.ds-commandrow code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;color:var(--paper)}.ds-copy{flex:none;min-width:46px;min-height:32px;border:1px solid rgba(240,239,231,.5);background:transparent;color:var(--paper);font:600 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;cursor:pointer}.ds-copy:hover{border-color:var(--signal);color:var(--signal)}"
+    },
+    {
+      "name": "Page Index",
+      "kind": "nav",
+      "description": "Ruled in-page contents rail on inner pages.",
+      "html": "<ul class=\"ds-index\"><li><a href=\"#receipts\">Change Receipts</a></li><li><a href=\"#checkpoints\">Checkpoints</a></li><li><a href=\"#playbooks\">Earned playbooks</a></li></ul>",
+      "css": ".ds-index{display:flex;flex-wrap:wrap;gap:0 22px;margin:27px 0 0;padding:14px 0 0;border-top:1px solid rgba(17,19,15,.22);list-style:none}.ds-index a{display:inline-flex;padding:4px 0;color:var(--ink);text-decoration:none;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}.ds-index a:hover{color:var(--blue);text-decoration:underline;text-underline-offset:4px}"
+    },
+    {
+      "name": "Flow Tag",
+      "kind": "chip",
+      "description": "Short process labels: contract, evidence, seal, verify, proposal, gate, adopted.",
+      "html": "<div class=\"ds-flow\"><span class=\"ds-tag on\">Contract</span><b>→</b><span class=\"ds-tag on\">Evidence</span><b>→</b><span class=\"ds-tag on\">Seal</span><b>→</b><span class=\"ds-tag on\">Clean verify</span></div>",
+      "css": ".ds-flow{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:20px 0 24px}.ds-tag{display:inline-flex;align-items:center;min-height:32px;padding:4px 10px;border:1px solid var(--ink);font-family:var(--mono);font-size:11px;font-weight:600;line-height:1.2;letter-spacing:.05em;text-transform:uppercase}.ds-tag.on{background:var(--signal)}.ds-flow b{font-family:var(--mono);font-size:15px;font-weight:400;color:var(--muted)}"
+    },
+    {
+      "name": "Section Steps",
+      "kind": "custom",
+      "description": "Numbered evidence operations with a title column and an explanation column.",
+      "html": "<ol class=\"ds-steps\"><li><span class=\"ds-stepno\">01</span><h3>Set the contract</h3><p>A prompt becomes an acceptance contract: one criterion, or one per bullet. Edit it inline.</p></li><li><span class=\"ds-stepno\">02</span><h3>Capture the run</h3><p>Bash, run_code, write, and edit results become runtime-captured evidence.</p></li></ol>",
+      "css": ".ds-steps{margin:0;padding:0;list-style:none;border-top:1px solid var(--ink)}.ds-steps li{display:grid;grid-template-columns:80px minmax(180px,.75fr) minmax(0,1.25fr);column-gap:26px;padding:26px 0 28px;border-bottom:1px solid rgba(17,19,15,.22)}.ds-stepno{color:var(--ink);font-family:var(--display);font-size:2.8rem;font-weight:900;line-height:.8}.ds-steps h3{max-width:14ch;margin:0;font-family:var(--display);font-size:1.85rem;font-weight:800;line-height:.98;text-transform:uppercase}.ds-steps p{max-width:52ch;margin:0;color:var(--ink-soft);font-family:var(--sans);font-size:17px;line-height:1.56}.ds-steps h3:focus-visible,.ds-steps a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Inspection Docket",
+    "overview": "This is the working paperwork of a change-control desk, not a dark developer landing page. The site behaves like a controlled document: a cool paper field, dense ink type, numbered operations, stamped status cells, and a receipt sheet that reads as evidence rather than decoration. The reader should feel that the product's claim could be checked, not merely admired.\n\nThe world owns the page's structure. Chartreuse marks verified states, primary action, and the install band; vermilion is reserved for proof that has gone stale. The signature moment is a Change Receipt placed directly in the hero: criteria, evidence rows, a workspace seal, and a control that makes the whole record go stale after an edit. That is product truth rendered as a live object, not a screenshot of one.\n\nTypography comes from industrial form-making: compressed heavy headlines, a highly legible humanist body, and mono for identifiers, evidence, and measurements. The density is deliberate, but the reading path stays plain: a visitor can understand the difference, see the receipt, and download the app without decoding the metaphor.",
+    "keyCharacteristics": [
+      "Cool green-grey inspection paper with ink-black rules and square corners.",
+      "Chartreuse for verified state and primary action; vermilion only when proof is stale.",
+      "Numbered operations only where the numbers describe a real sequence.",
+      "One live Change Receipt carries the proof story; no stock feature-card grid.",
+      "Self-hosted Saira Condensed, Atkinson Hyperlegible Next, and Spline Sans Mono type."
+    ],
+    "rules": [
+      {
+        "name": "The Rare Stamp Rule",
+        "body": "Vermilion (and its dark text token) appears only when evidence has become stale. It is not an alert color, hover accent, or decorative mark.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal Surface Rule",
+        "body": "Chartreuse can own a full field — the install band — and otherwise marks primary actions and verified state. Do not scatter it as a generic highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cool Ground Rule",
+        "body": "The page field stays a cool green-grey inspection paper. Do not warm it toward cream or beige.",
+        "section": "colors"
+      },
+      {
+        "name": "The Heading Carries the Weight Rule",
+        "body": "Headings stand on their own. No kicker, eyebrow, or decorative label appears above a heading.",
+        "section": "typography"
+      },
+      {
+        "name": "The Measurement Rule",
+        "body": "Mono type is for code, identifiers, evidence, timestamps, and numeric metadata. It is not a costume for technical tone.",
+        "section": "typography"
+      },
+      {
+        "name": "The Dossier Spine Rule",
+        "body": "Sections are separated by rules and document labels, never by a grid of floating cards. Use the full page width for a statement, a receipt, or a numbered operation before introducing another column.",
+        "section": "layout"
+      },
+      {
+        "name": "The Sheet-on-Desk Rule",
+        "body": "Only a paper object may cast a shadow. Navigation, cards, list rows, and install blocks stay flat.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Flat Rectangle Rule",
+        "body": "Use square corners and ink borders. Do not soften the interface into pill buttons, rounded cards, or soft-shadowed tiles.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep the page field on Inspection Paper with ink-black text and 1px ink rules.",
+      "Do use Verified Signal for primary actions, verified stamps, criterion marks, and the install band.",
+      "Do reserve Stamp Vermilion and Stale Flag Ink for stale proof; pair every stale state with explicit UNVERIFIED/CHANGED language.",
+      "Do set display headings in self-hosted Saira Condensed and body copy in Atkinson Hyperlegible Next; keep metadata in Spline Sans Mono.",
+      "Do use the live receipt, evidence lines, timestamps, seals, and the edit simulation as content a visitor can inspect.",
+      "Do state platform and verification limits next to the download and in the FAQ: macOS Apple Silicon desktop; Git plus a captured check command for clean verification.",
+      "Do keep button corners and panel corners square, with a 3px blueprint-blue focus outline."
+    ],
+    "donts": [
+      "Don't warm the ground toward cream, beige, or parchment; the field is cool inspection paper.",
+      "Don't add a kicker or eyebrow above a heading, or number a section unless the sequence itself matters.",
+      "Don't use gradient text, glass blur, neon glows, drop-shadowed rounded cards, or icon-tile feature grids.",
+      "Don't use vermilion as general decoration or a generic error color; it means the proof went stale.",
+      "Don't use emoji or Unicode glyphs as icons; directional arrows are punctuation, while interface icons are inline SVG.",
+      "Don't print \"verified\" in a mutable state without its evidence status; never show a chartreuse verified fill for stale content.",
+      "Don't let a paragraph run past roughly 80 characters; use 46–60ch measures for long-form site copy."
+    ]
+  }
+}

@@ -1,96 +1,148 @@
 <div class="wrap">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Install</nav>
 </div>
-<article class="prose prose-wrap">
-  <h1>Install Blazorly</h1>
-  <p class="muted">One self-contained binary. No .NET SDK, no Docker, no Python. Linux, macOS, and Windows on x64 and arm64. Re-run the installer to upgrade — it verifies the checksum and swaps the binary atomically.</p>
-
-  <h2>Linux and macOS</h2>
-  <div class="install-box" style="margin:16px 0">
-    <div class="install-row">
-      <code id="cmd-unix">curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.sh | bash</code>
-      <button class="copy" type="button" data-copy="#cmd-unix">Copy</button>
-    </div>
-  </div>
-  <p>That puts <code>blazorly</code> on your PATH. The app lives in <code>~/.blazorly/app/current</code>. Session data lives in <code>~/.blazorly</code>.</p>
-
-  <h2>Windows</h2>
-  <div class="install-box" style="margin:16px 0">
-    <div class="install-row">
-      <code id="cmd-win">powershell -c "irm https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.ps1 | iex"</code>
-      <button class="copy" type="button" data-copy="#cmd-win">Copy</button>
-    </div>
-  </div>
-  <p>Data directory: <code>%LOCALAPPDATA%\blazorly</code>.</p>
-
-  <h2>Start the UI</h2>
-  <pre><code>blazorly</code></pre>
-  <p>The first run creates <code>~/.blazorly/settings.json</code> and serves the chat UI at <code>http://localhost:5080</code>. Flags:</p>
-  <ul>
-    <li><code>--port &lt;n&gt;</code> — bind this port (default 5080)</li>
-    <li><code>--host &lt;ip&gt;</code> — bind address (default localhost; <code>0.0.0.0</code> for all interfaces)</li>
-    <li><code>--token &lt;secret&gt;</code> — pin the console access token (default: fresh random token each boot, printed in the startup URL)</li>
-    <li><code>--no-open</code> — do not open a browser tab</li>
-  </ul>
-
-  <h2>Set a provider</h2>
-  <p>Open <strong>Settings</strong> from the sidebar. On the <strong>Providers</strong> tab, click “Add provider”, pick a provider, paste a key, List models, tick the ones to keep, Save — then pick the default model at the top and Save again. The other tabs (sessions, capabilities, sandbox) are optional on day one — see <a href="/guides/settings/">Settings tabs</a>.</p>
-</article>
-<section>
+<section class="page-head">
   <div class="wrap">
-    <figure class="shot">
-      <img src="/assets/img/ui-settings-provider.webp" width="1440" height="900" alt="Blazorly Settings Model and API tab used to configure a provider after install.">
-      <figcaption>First run: Model &amp; API, then Save. You do not need the other four tabs yet.</figcaption>
-    </figure>
+    <h1>Install the harness.</h1>
+    <p class="lede">Start with the macOS desktop app, or put the single binary on any supported machine. One engine, one session store, either surface.</p>
+    <ul class="page-index" aria-label="On this page">
+      <li><a href="#desktop">Desktop app</a></li>
+      <li><a href="#cli">CLI</a></li>
+      <li><a href="#provider">Provider</a></li>
+      <li><a href="#headless">Headless</a></li>
+      <li><a href="#source">Build from source</a></li>
+      <li><a href="#upgrade">Upgrade</a></li>
+    </ul>
   </div>
 </section>
-<article class="prose prose-wrap">
-  <p>Or write the file:</p>
-  <pre><code>{
-  "provider": "deepseek",
-  "model": "deepseek-v4-flash",
-  "apiKey": "sk-…"
-}</code></pre>
-  <p>Works with DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and any OpenAI-compatible endpoint. Extra routes live under Settings → Custom providers.</p>
-  <p>API keys resolve per request. Environment variables (<code>DEEPSEEK_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>XAI_API_KEY</code>, <code>GEMINI_API_KEY</code>, …) take precedence if the settings field is empty. A provider’s key is never sent to another route.</p>
 
-  <h2>Headless, from a repo</h2>
-  <pre><code>blazorly run "summarize this repo"</code></pre>
-  <p>The invoking directory becomes the workspace. Useful flags: <code>--workspace</code>, <code>--provider</code>, <code>--model</code>, <code>--resume</code>, <code>--timeout</code>, <code>--json</code>, <code>--quiet</code>.</p>
-  <p>Exit codes: <code>0</code> completed, <code>2</code> error or blocked, <code>3</code> aborted or interrupted, <code>1</code> harness failure.</p>
+<section class="install-page-section" id="desktop" aria-labelledby="desktop-title">
+  <div class="wrap">
+    <h2 id="desktop-title">Desktop app for macOS</h2>
+    <p>Blazorly Harness is the native shell around the local engine. It attaches to an engine already running on this machine, or starts its own and stops it when the app quits. The browser UI and the desktop app share the same sessions.</p>
 
-  <h2>Essential settings</h2>
-  <table>
-    <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><code>provider</code> / <code>model</code></td><td>deepseek / deepseek-v4-flash</td><td>LLM route for new sessions</td></tr>
-      <tr><td><code>apiKey</code></td><td>—</td><td>Or the provider’s environment variable</td></tr>
-      <tr><td><code>sandboxMode</code></td><td>full-access</td><td><code>full-access</code>, <code>workspace-write</code>, or <code>read-only</code></td></tr>
-      <tr><td><code>contextWindowTokens</code></td><td>65536</td><td>Compaction and context-meter window</td></tr>
-      <tr><td><code>enableTeams</code></td><td>false until set</td><td>Teammate tools</td></tr>
-      <tr><td><code>enableSystemOne</code></td><td>false until set</td><td>Decision-model seams</td></tr>
-      <tr><td><code>disabledPlugins</code></td><td>[]</td><td>Turn off plugins you do not need, e.g. <code>["terminals","lsp"]</code></td></tr>
-    </tbody>
-  </table>
+    <div class="download-panel">
+      <div>
+        <h3>Blazorly Harness for macOS</h3>
+        <p>Apple Silicon (arm64) · <span data-desktop-version>v0.27.0</span> · <span data-desktop-size>176 MB</span></p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/Blazorly.Harness-0.27.0-arm64.dmg" data-desktop-download>
+        Download .dmg
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v9M4.75 8.5 8 11.75l3.25-3.25M3 13.5h10"/></svg>
+      </a>
+    </div>
+    <p class="checksum-row">
+      <span>Verify the download:</span>
+      <a href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/SHA256SUMS-desktop" data-desktop-checksum>SHA256SUMS-desktop</a>
+      <a href="https://github.com/deepakkumar1984/blazorly-harness/releases">All release assets</a>
+      <span>The app is ad-hoc signed today. On first launch, right-click → Open.</span>
+    </p>
+    <p>Or install from Terminal. The installer downloads the latest macOS asset, verifies its SHA-256 checksum, and replaces the app in <code>/Applications</code>:</p>
+    <div class="install-box" role="region" aria-label="Desktop install command">
+      <div class="install-row">
+        <code id="cmd-desktop-unix" tabindex="0">curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install-desktop.sh | bash</code>
+        <button class="copy" type="button" data-copy="#cmd-desktop-unix">Copy</button>
+      </div>
+    </div>
+    <p class="note">The desktop app is macOS Apple Silicon only in this release. Windows and Linux desktop builds are not shipped; use the CLI below and open the UI in your browser.</p>
+  </div>
+</section>
 
-  <h2>Build from source</h2>
-  <p>Requires .NET SDK 10.0. Linux needs <code>cc</code>/<code>gcc</code> for the Landlock sandbox helper (compiled on first use).</p>
-  <pre><code>git clone https://github.com/deepakkumar1984/blazorly-harness.git
+<section class="install-page-section section--tint" id="cli" aria-labelledby="cli-title">
+  <div class="wrap">
+    <h2 id="cli-title">The CLI — Linux, macOS, Windows</h2>
+    <p>One self-contained binary for six platform and architecture pairs. You do not need the .NET SDK, Docker, or Python to use a release binary. The command below installs <code>blazorly</code> on your PATH; re-run it to upgrade in place.</p>
+
+    <div class="install-box" role="region" aria-label="CLI install commands">
+      <div class="install-tabs" role="tablist" aria-label="CLI install platform">
+        <button type="button" role="tab" aria-selected="true" data-install-tab="install-unix">Linux &amp; macOS</button>
+        <button type="button" role="tab" aria-selected="false" data-install-tab="install-win">Windows</button>
+      </div>
+      <div class="install-pane active" data-install-pane="install-unix" role="tabpanel">
+        <div class="install-row">
+          <code id="cmd-install-unix" tabindex="0">curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.sh | bash</code>
+          <button class="copy" type="button" data-copy="#cmd-install-unix">Copy</button>
+        </div>
+      </div>
+      <div class="install-pane" data-install-pane="install-win" role="tabpanel">
+        <div class="install-row">
+          <code id="cmd-install-win" tabindex="0">powershell -c "irm https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.ps1 | iex"</code>
+          <button class="copy" type="button" data-copy="#cmd-install-win">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <p>Then start the local engine and browser UI:</p>
+    <pre class="code-line" tabindex="0"><code>blazorly</code></pre>
+    <p>The app lives under <code>~/.blazorly</code> (Windows: <code>%LOCALAPPDATA%\\blazorly</code>) unless <code>BLAZORLY_HOME</code> points elsewhere. The browser UI opens at <code>http://localhost:5080</code>.</p>
+    <div class="option-grid">
+      <div>
+        <h3>Bind and access</h3>
+        <p><code>--port &lt;n&gt;</code>, <code>--host &lt;ip&gt;</code>, <code>--token &lt;secret&gt;</code>, and <code>--no-open</code>. The default host is localhost.</p>
+      </div>
+      <div>
+        <h3>Data</h3>
+        <p>Settings, sessions, attachments, checkpoints, playbooks, and keys stay under the harness home. There is no hosted control plane.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="install-page-section" id="provider" aria-labelledby="provider-title">
+  <div class="wrap">
+    <h2 id="provider-title">Set a provider</h2>
+    <p>Open <strong>Settings → Providers</strong> from the sidebar. Add a route, paste the key, discover or list models, select the default model, and save. Extra routes stay in the same list.</p>
+    <p>Provider routes include DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and custom OpenAI-compatible endpoints. Keys resolve per request; environment variables are used when the saved key is empty. A provider’s key is not sent to another route.</p>
+    <p>If you prefer a file, settings live in <code>~/.blazorly/settings.json</code>. The essential fields are <code>provider</code>, <code>model</code>, and <code>apiKey</code> (or the provider’s environment variable).</p>
+    <p>The rest of the settings are optional on day one: permissions and sandbox, sessions and context, token saver, appearance, remote access, capabilities, and Updates have their own tabs.</p>
+  </div>
+</section>
+
+<section class="install-page-section section--tint" id="headless" aria-labelledby="headless-title">
+  <div class="wrap">
+    <h2 id="headless-title">Headless, from a repository</h2>
+    <p>The invoking directory becomes the workspace.</p>
+    <pre class="code-line" tabindex="0"><code>blazorly run "summarize this repo"</code></pre>
+    <p>Useful flags: <code>--workspace</code>, <code>--provider</code>, <code>--model</code>, <code>--resume</code>, <code>--timeout</code>, <code>--json</code>, <code>--quiet</code>.</p>
+    <p>Exit codes are part of the contract: <code>0</code> completed, <code>2</code> error or blocked, <code>3</code> aborted or interrupted, <code>1</code> harness failure.</p>
+    <div class="option-grid">
+      <div>
+        <h3>Automation</h3>
+        <p><code>blazorly serve-stdio</code> speaks JSON-RPC; <code>blazorly serve-acp</code> is the Agent Client Protocol for editors.</p>
+      </div>
+      <div>
+        <h3>Receipts from the terminal</h3>
+        <p><code class="wrap-code"><span class="nw">blazorly</span> <span class="nw">receipt</span> <span class="nw">&lt;session-id&gt;</span> <span class="nw">--verify</span></code> runs the clean-worktree check. Add <code>--json</code> or <code>--markdown</code> for exports.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="install-page-section" id="source" aria-labelledby="source-title">
+  <div class="wrap">
+    <h2 id="source-title">Build from source</h2>
+    <p>Requires the .NET SDK 11.0. Linux uses <code>cc</code>/<code>gcc</code> to compile the Landlock sandbox helper on first use; macOS and Windows build and run without it.</p>
+    <pre class="code-line" tabindex="0"><code>git clone https://github.com/deepakkumar1984/blazorly-harness.git
 cd blazorly-harness
 dotnet build Blazorly.Harness.slnx
 dotnet test
 dotnet run --project src/Blazorly.Harness
 dotnet run --project src/Blazorly.Harness.Cli -- run "hello"</code></pre>
+    <p>The source tree also contains the marketing site (<code>website/</code>), the desktop shell (<code>desktop/</code>), and the installers under <code>installer/</code>.</p>
+  </div>
+</section>
 
-  <h2>Upgrade and verify</h2>
-  <pre><code>blazorly update
+<section class="install-page-section section--tint" id="upgrade" aria-labelledby="upgrade-title">
+  <div class="wrap">
+    <h2 id="upgrade-title">Upgrade and verify</h2>
+    <p>The CLI can update itself; the installer also replaces the binary if you run it again.</p>
+    <pre class="code-line" tabindex="0"><code>blazorly update
 blazorly --version</code></pre>
-  <p>The installer also upgrades in place if you re-run it. Set <code>BLAZORLY_INSTALL_BASE</code> to a local <code>dist/</code> folder to test unpublished builds. <code>BLAZORLY_SKIP_VERIFY=1</code> skips the checksum gate — do not use that on a machine you care about.</p>
-
-  <h2>Next</h2>
-  <ul>
-    <li><a href="/guides/getting-started/">Getting started</a> — first useful session</li>
-    <li><a href="/guides/permissions/">Permissions and sandbox</a></li>
-    <li><a href="/guides/headless-ci/">Headless, CI, and editors</a></li>
-  </ul>
-</article>
+    <p>Release checksums are published next to the archives. The installer verifies them before replacing the binary. For local testing, <code>BLAZORLY_INSTALL_BASE</code> can point at a <code>dist/</code> folder with unpublished builds.</p>
+    <div class="page-cta">
+      <a class="btn btn-secondary" href="/guides/getting-started/">First session</a>
+      <a class="btn btn-secondary" href="/guides/permissions/">Permissions</a>
+      <a class="btn btn-secondary" href="/guides/headless-ci/">CI &amp; editors</a>
+    </div>
+  </div>
+</section>

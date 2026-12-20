@@ -1,73 +1,152 @@
 <div class="wrap">
-  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Compare</nav>
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Difference</nav>
 </div>
-<article class="prose prose-wrap">
-  <h1>Blazorly compared to other coding agents</h1>
-  <p class="muted">Same job, different harness. This page states where Blazorly sits next to Claude Code, Cursor, OpenCode, and Aider — without pretending one tool wins every axis.</p>
-
-  <div class="answer">
-    <p>Blazorly is a local, model-agnostic agentic coding harness with a browser UI, durable session logs, and multi-agent fan-out. Claude Code is Anthropic’s CLI/TUI harness, tightly integrated with Claude. Cursor is an IDE with an in-house agent. OpenCode is an open-source, model-agnostic CLI/IDE. Aider is a git-centric terminal pair programmer. Choose Blazorly when you want a self-contained binary, a chat UI you can open from any browser, interruption that keeps the log honest, and swarms that stay inside one session.</p>
-  </div>
-
-  <h2>Feature matrix</h2>
-</article>
-<section>
+<section class="page-head">
   <div class="wrap">
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th></th>
-            <th>Blazorly</th>
-            <th>Claude Code</th>
-            <th>Cursor</th>
-            <th>OpenCode</th>
-            <th>Aider</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr><td>Primary surface</td><td>Browser UI + CLI</td><td>CLI / TUI</td><td>Forked IDE</td><td>CLI / IDE / desktop</td><td>Terminal</td></tr>
-          <tr><td>Model choice</td><td class="yes">Bring your own</td><td>Claude-first</td><td>Cursor + BYOK</td><td class="yes">Bring your own</td><td class="yes">Bring your own</td></tr>
-          <tr><td>Runs locally</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Install shape</td><td>Single binary, 6 platforms</td><td>Native installer</td><td>IDE download</td><td>Node / app</td><td>Python package</td></tr>
-          <tr><td>Multi-agent swarms</td><td class="yes">Built-in, in-chat</td><td>Sub-agents</td><td>Background agents</td><td>Varies by version</td><td class="no">Not the product</td></tr>
-          <tr><td>Durable cancel / crash resume</td><td class="yes">First-class log contract</td><td>Session files</td><td>Composer history</td><td>Session store</td><td>Git as memory</td></tr>
-          <tr><td>Permission presets</td><td class="yes">full / workspace-write / read-only</td><td>Allow/deny prompts</td><td>IDE sandbox</td><td>Tool permissions</td><td>Git-scoped edits</td></tr>
-          <tr><td>Editor protocol</td><td>ACP + JSON-RPC</td><td>CLI; IDE extensions</td><td>Is the editor</td><td>IDE option</td><td>Editor plugins</td></tr>
-          <tr><td>Headless CI</td><td class="yes"><code>blazorly run</code> + exit codes</td><td>CLI non-interactive</td><td>Limited</td><td>CLI</td><td class="yes">Yes</td></tr>
-          <tr><td>License</td><td>MIT</td><td>Proprietary</td><td>Proprietary</td><td>MIT (typical)</td><td>Apache-2.0</td></tr>
-          <tr><td>Hosted account required</td><td class="yes">No</td><td>Anthropic account</td><td>Cursor account</td><td>No</td><td>No</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="caption">Other products move. This matrix describes the job each tool is built for, not a score. Verify current features on each vendor’s site before a buy-or-build decision.</p>
+    <h1>The difference is what survives “done.”</h1>
+    <p class="lede">Most coding agents compete on the model, speed, and the shape of the chat. Those matter. They do not answer the question that matters after the agent says it finished: what can you check, undo, and measure?</p>
+    <ul class="page-index" aria-label="On this page">
+      <li><a href="#contrast">The contrast</a></li>
+      <li><a href="#mechanism">How the proof works</a></li>
+      <li><a href="#fit">When another harness fits</a></li>
+      <li><a href="#try">Try the smallest test</a></li>
+    </ul>
   </div>
 </section>
-<article class="prose prose-wrap">
-  <h2>When Blazorly is the right harness</h2>
-  <ul>
-    <li>You want a <strong>browser UI</strong> on localhost, not only a TUI, and you still want a CLI for CI.</li>
-    <li>You pick the model — cloud, local, or a custom OpenAI-compatible route — and you do not want the harness to own the vendor relationship.</li>
-    <li>You interrupt agents constantly and care that Stop, timeout, and process-kill leave a log you can resume.</li>
-    <li>You need swarms and reviewers without a sidebar full of child chats.</li>
-    <li>You want a single binary you can checksum, not a Node or Python tree.</li>
-  </ul>
 
-  <h2>When a different tool is a better fit</h2>
-  <ul>
-    <li><strong>Claude Code</strong> — you already live in Anthropic’s models and want their CLI, memory, and ecosystem as the default path.</li>
-    <li><strong>Cursor</strong> — the agent should sit inside the editor with inline diffs as the primary loop.</li>
-    <li><strong>Aider</strong> — you want a small, git-native pair programmer and you are happy in the terminal.</li>
-    <li><strong>OpenCode</strong> — you want an open-source CLI/IDE with a large provider catalog and you do not need Blazorly’s interruption contract or in-chat swarm UI.</li>
-  </ul>
+<section class="section" id="contrast" aria-labelledby="contrast-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="contrast-title">A category contrast, not a scorecard.</h2>
+      <p>If you are considering Claude Code, Cursor, OpenCode, or Aider, the useful question is not which has more checkboxes. It is what each gives you after the turn has finished.</p>
+    </div>
+    <table class="compare-table">
+      <caption class="sr-only">A contrast between the usual coding-agent finish line and Blazorly</caption>
+      <thead>
+        <tr>
+          <th scope="col">The usual agent loop</th>
+          <th scope="col">Blazorly</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>A confident summary, maybe a list of edits.</td>
+          <td>A receipt tied to criteria, runtime-captured evidence, and a workspace seal.</td>
+        </tr>
+        <tr>
+          <td>A conversation transcript.</td>
+          <td>An append-only session log plus content-addressed workspace checkpoints.</td>
+        </tr>
+        <tr>
+          <td>Prompt notes that grow without evidence.</td>
+          <td>Earned playbooks: proposal → fresh passing gate → adopted; revocable.</td>
+        </tr>
+        <tr>
+          <td>Tokens to total later.</td>
+          <td>An explicit price table and cost per verified change when the receipt and prices are complete.</td>
+        </tr>
+        <tr>
+          <td>A warning when the budget is gone, if anything.</td>
+          <td>A durable mission pause. The next model request is blocked, and the mission joins <strong>Needs you</strong>.</td>
+        </tr>
+        <tr>
+          <td>New messages race the summary while context compacts.</td>
+          <td>The next action waits for the summary. Messages stay queued.</td>
+        </tr>
+        <tr>
+          <td>A hosted dashboard owns the record.</td>
+          <td>The record lives on your machine. MIT licensed. No hosted account.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="section-footnote">This contrasts the defaults of the category with what Blazorly implements. It is not a feature audit of a named vendor; product capabilities change, so evaluate the tool in front of you.</p>
+  </div>
+</section>
 
-  <h2>What is unique, in one paragraph</h2>
-  <p>The interruption contract is the part most harnesses treat as an afterthought. Blazorly states it as invariants and measures it: every turn ends with a reason; pending tools close; partial assistant text is kept; a killed process reloads and continues. That is why the homepage quotes 0.3 ms, 148 ms, and 132k events. Those numbers are from the project’s own evals and a production session replay, not a marketing benchmark suite.</p>
+<section class="section section--ink" id="mechanism" aria-labelledby="mechanism-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="mechanism-title">Proof has to be a mechanism, not a tone.</h2>
+      <p>It is easy to say an agent is transparent. The hard part is capturing evidence the model cannot author, attaching it to the exact workspace state, and invalidating it when that state changes.</p>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <span class="step-no" aria-hidden="true">01</span>
+        <h3>Evidence from the tool result</h3>
+        <p>The harness records the command and its structured exit code, the output excerpt, the files, the turn, and the step. The model can cite evidence; it cannot write the evidence in.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">02</span>
+        <h3>A seal on the tree</h3>
+        <p>Path, size, and mtime make a workspace fingerprint. It is not a promise that the future will match the past; it is a test for whether the past still applies now.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">03</span>
+        <h3>A second run away from your files</h3>
+        <p>Clean verification applies the change to a detached Git worktree and runs the captured checks there. Your live workspace is not the proving ground.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">04</span>
+        <h3>The same rule everywhere</h3>
+        <p>Checkpoints are previewed before restore. Playbooks pass a gate before adoption. Budgets pause the next request. Compaction blocks the next action. The harness does not take the model’s word for a state change.</p>
+      </li>
+    </ol>
+    <p class="claim-foot"><strong>If you cannot inspect it, it is not the difference.</strong> It is just another sentence in the chat.</p>
+  </div>
+</section>
 
-  <h2>Related</h2>
-  <ul>
-    <li><a href="/guides/what-is-an-agent-harness/">What is an agentic coding harness?</a></li>
-    <li><a href="/features/">Feature list</a></li>
-    <li><a href="/install/">Install</a></li>
-  </ul>
-</article>
+<section class="section" id="fit" aria-labelledby="fit-title">
+  <div class="wrap feature-grid">
+    <div class="feature-aside">
+      <h2 id="fit-title">When another harness is the better fit</h2>
+      <p>Blazorly is deliberately not every tool.</p>
+    </div>
+    <div class="feature-body">
+      <ul class="check-list">
+        <li><strong>You want a hosted agent with no local setup.</strong> A hosted product can be the simpler choice when local data, local keys, and workspace access are not requirements.</li>
+        <li><strong>You work inside one editor and want it to be the main loop.</strong> An editor-native assistant is a better shape when inline edits are the job.</li>
+        <li><strong>You are standardized on one model vendor’s own agent.</strong> The deepest integration for a vendor’s models is often that vendor’s own harness.</li>
+        <li><strong>You only need autocomplete.</strong> Blazorly runs a workspace task, captures evidence, and keeps a session. It is not an autocomplete plugin.</li>
+      </ul>
+      <p class="note">The reason to choose Blazorly is narrower and clearer: you run agents on your own machines and you need the record of what they proved.</p>
+      <div class="page-cta">
+        <a class="btn btn-secondary" href="/features/">Read the feature dossier</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section--tint" id="try" aria-labelledby="try-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="try-title">Try the smallest test.</h2>
+      <p>A demo does not need a testimonial. Give Blazorly a task with a check command and look at what it leaves behind.</p>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <span class="step-no" aria-hidden="true">01</span>
+        <h3>Install it</h3>
+        <p>Take the macOS desktop app, or install the CLI on Linux, macOS, or Windows. Point the harness at a repository you can throw away.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">02</span>
+        <h3>Ask for a change with a check</h3>
+        <p>For example: fix a failing test and run the suite. Open the Receipt tab and read the contract, evidence, and seal.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">03</span>
+        <h3>Verify clean, then edit a file</h3>
+        <p>Run Verify clean. Then change any file the seal covers. The claim should drop to unverified and tell you why.</p>
+      </li>
+      <li class="step">
+        <span class="step-no" aria-hidden="true">04</span>
+        <h3>Roll back if it was wrong</h3>
+        <p>Preview the nearest checkpoint, inspect added, modified, and removed files, and restore with a safety checkpoint first.</p>
+      </li>
+    </ol>
+    <div class="page-cta">
+      <a class="btn btn-primary" href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/Blazorly.Harness-0.27.0-arm64.dmg" data-desktop-download>Download for macOS</a>
+      <a class="btn btn-secondary" href="/install/#cli">Install the CLI</a>
+    </div>
+  </div>
+</section>

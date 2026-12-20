@@ -1,20 +1,20 @@
 # Blazorly
 
-> Blazorly is an open-source agentic coding harness you run locally. Chat UI or headless CLI. Bring your own model. MIT licensed.
+> Blazorly is a local coding harness that leaves a receipt: runtime-captured evidence, a workspace seal, reversible checkpoints, earned playbooks, and budgets that stop the next request. Open source, MIT licensed, no hosted control plane.
 
-Blazorly is the runtime around a coding model: tools, durable sessions, sandbox presets, and multi-agent fan-out. It is not a hosted cloud agent and not an IDE. Install is a self-contained binary for Linux, macOS, and Windows (x64 and arm64).
+Blazorly is the runtime around a coding model: tools, durable sessions, permission presets, sub-agents, and verifiable change records. It is not a hosted cloud agent and not an IDE. The CLI is a self-contained binary for Linux, macOS, and Windows (x64 and arm64); the desktop app is macOS Apple Silicon.
 
 ## Product
-- [Home](https://blazorly.dev/): What Blazorly is, demo, install commands
-- [Features](https://blazorly.dev/features/): UI, tools, swarms, durability, System One, CLI
-- [Install](https://blazorly.dev/install/): One-command install, settings, providers
-- [Compare](https://blazorly.dev/compare/): vs Claude Code, Cursor, OpenCode, Aider
+- [Home](https://blazorly.dev/): Proof, not promises. Change Receipts, checkpoints, and install paths
+- [Features](https://blazorly.dev/features/): What it takes to call work done
+- [Why Blazorly](https://blazorly.dev/compare/): The difference after “done”
+- [Install](https://blazorly.dev/install/): macOS desktop download, CLI, providers, headless
 - [About](https://blazorly.dev/about/): License, evidence, source
 
 ## Guides
 - [What is an agentic coding harness?](https://blazorly.dev/guides/what-is-an-agent-harness/)
 - [Getting started](https://blazorly.dev/guides/getting-started/)
-- [Settings tabs](https://blazorly.dev/guides/settings/): Model & API, custom providers, sessions, capabilities, sandbox
+- [Settings tabs](https://blazorly.dev/guides/settings/)
 - [Chat vs Trajectory](https://blazorly.dev/guides/session-views/)
 - [Multi-agent orchestration](https://blazorly.dev/guides/multi-agent/)
 - [Durable sessions](https://blazorly.dev/guides/durable-sessions/)
@@ -22,10 +22,13 @@ Blazorly is the runtime around a coding model: tools, durable sessions, sandbox 
 - [Headless, CI, and editors](https://blazorly.dev/guides/headless-ci/)
 
 ## Key facts
-- Single binary, six platforms; no SDK, no Docker
-- Web UI at http://localhost:5080; `blazorly run` for CI (exit 0/2/3)
-- Permission presets: full-access, workspace-write, read-only
-- Interruption is durable: median 0.3 ms mid-stream cancel; 132,010-event session cold-replays in 1.29 s
-- Providers: DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, OpenAI-compatible routes
+- Change Receipts bind an acceptance contract to runtime-captured tool evidence and a workspace seal. Edits after capture downgrade the claim.
+- Clean verification applies the staged, unstaged, and untracked diff to a detached Git worktree and reruns captured check commands. Requires Git and a captured check command.
+- Workspace checkpoints snapshot before and after turns; preview and restore takes a pre-restore safety checkpoint. Playbooks need a fresh passing gate before adoption.
+- Missions can enforce token, wall-time, and estimated-cost budgets; the next model request is blocked at the limit. The Needs-you inbox collects pending questions, approvals, and paused missions.
+- Model portfolio routing covers explorer/worker subagents and compaction. Cost per verified change is reported only when every used model is priced and a receipt is fully proven; unknown stays unknown.
+- Manual /compact, automatic threshold compaction, and overflow recovery share one per-chat gate; queued messages wait for the summary.
+- Desktop app: macOS Apple Silicon. CLI: Linux, macOS, Windows on x64 and arm64. Browser UI: http://localhost:5080.
+- Providers: DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and OpenAI-compatible routes.
 - Source: https://github.com/deepakkumar1984/blazorly-harness
 - Full text for agents: https://blazorly.dev/llms-full.txt

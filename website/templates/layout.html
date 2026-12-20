@@ -9,7 +9,7 @@
   <link rel="canonical" href="{{ canonical }}">
   <link rel="alternate" type="text/plain" href="{{ origin }}/llms.txt" title="LLM index">
   <meta name="author" content="Blazorly">
-  <meta name="theme-color" content="#0d1117">
+  <meta name="theme-color" content="#edf1ed">
   <meta property="og:type" content="{{ og_type }}">
   <meta property="og:site_name" content="Blazorly">
   <meta property="og:title" content="{{ og_title }}">
@@ -18,13 +18,16 @@
   <meta property="og:image" content="{{ origin }}/assets/img/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Blazorly — an agentic coding harness you run yourself">
+  <meta property="og:image:alt" content="Blazorly — proof, not promises. A local coding agent that leaves a receipt.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ og_title }}">
   <meta name="twitter:description" content="{{ description }}">
   <meta name="twitter:image" content="{{ origin }}/assets/img/og.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/assets/img/og.png">
+  <link rel="preload" href="/assets/fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/saira-condensed-900.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/spline-sans-mono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="application/ld+json">{{ jsonld }}</script>
 </head>
@@ -33,17 +36,17 @@
   <header class="site-header">
     <div class="wrap nav">
       <a class="logo" href="/">
-        <span class="logo-mark" aria-hidden="true">B</span>
-        Blazorly
+        <span class="logo-mark" aria-hidden="true">B</span><span>Blazorly</span>
       </a>
-      <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">Menu</button>
+      <span class="doc-id" aria-hidden="true">BLZ / CHANGE CONTROL</span>
+      <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">Index</button>
       <ul class="nav-links" id="site-nav" data-nav>
         <li><a href="/features/"{{ nav_features }}>Features</a></li>
+        <li><a href="/compare/"{{ nav_compare }}>Difference</a></li>
         <li><a href="/install/"{{ nav_install }}>Install</a></li>
         <li><a href="/guides/"{{ nav_guides }}>Guides</a></li>
-        <li><a href="/compare/"{{ nav_compare }}>Compare</a></li>
         <li><a href="https://github.com/deepakkumar1984/blazorly-harness">GitHub</a></li>
-        <li><a class="nav-cta" href="/install/">Get the binary</a></li>
+        <li><a class="nav-cta" href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/Blazorly.Harness-0.27.0-arm64.dmg" data-desktop-download aria-label="Download Blazorly Harness for macOS">Download</a></li>
       </ul>
     </div>
   </header>
@@ -51,41 +54,58 @@
     {{ content }}
   </main>
   <footer class="site-footer">
-    <div class="wrap footer-grid">
-      <div>
-        <a class="logo" href="/"><span class="logo-mark" aria-hidden="true">B</span> Blazorly</a>
-        <p>An open-source agentic coding harness. Chat UI or headless CLI. Your machine, your keys, your workspace.</p>
+    <div class="wrap">
+      <div class="footer-top">
+        <div>
+          <a class="logo" href="/"><span class="logo-mark" aria-hidden="true">B</span> Blazorly</a>
+          <p class="footer-note">A local coding harness that leaves a receipt. Open source, MIT licensed. Your machine, your keys, your workspace.</p>
+        </div>
+        <p class="footer-stamp" aria-hidden="true">Proof,<br>not promises.</p>
       </div>
-      <div>
-        <strong>Product</strong>
-        <ul>
-          <li><a href="/features/">Features</a></li>
-          <li><a href="/install/">Install</a></li>
-          <li><a href="/compare/">Compare</a></li>
-          <li><a href="/about/">About</a></li>
-        </ul>
+      <div class="footer-grid">
+        <div>
+          <strong>Product</strong>
+          <ul>
+            <li><a href="/features/">Features</a></li>
+            <li><a href="/compare/">Why Blazorly</a></li>
+            <li><a href="/install/">Install</a></li>
+            <li><a href="/about/">About</a></li>
+          </ul>
+        </div>
+        <div>
+          <strong>Get started</strong>
+          <ul>
+            <li><a href="https://github.com/deepakkumar1984/blazorly-harness/releases/download/v0.27.0/Blazorly.Harness-0.27.0-arm64.dmg" data-desktop-download>Download for macOS</a></li>
+            <li><a href="/install/#cli">Install the CLI</a></li>
+            <li><a href="/guides/getting-started/">Getting started</a></li>
+            <li><a href="/guides/what-is-an-agent-harness/">What is a harness?</a></li>
+          </ul>
+        </div>
+        <div>
+          <strong>Guides</strong>
+          <ul>
+            <li><a href="/guides/settings/">Settings tabs</a></li>
+            <li><a href="/guides/session-views/">Chat vs Trajectory</a></li>
+            <li><a href="/guides/durable-sessions/">Durable sessions</a></li>
+            <li><a href="/guides/headless-ci/">Headless &amp; CI</a></li>
+          </ul>
+        </div>
+        <div>
+          <strong>Developers</strong>
+          <ul>
+            <li><a href="https://github.com/deepakkumar1984/blazorly-harness">Source on GitHub</a></li>
+            <li><a href="https://github.com/deepakkumar1984/blazorly-harness/releases">Releases</a></li>
+            <li><a href="/llms.txt">llms.txt</a></li>
+            <li><a href="/llms-full.txt">llms-full.txt</a></li>
+          </ul>
+        </div>
       </div>
-      <div>
-        <strong>Guides</strong>
-        <ul>
-          <li><a href="/guides/what-is-an-agent-harness/">What is an agent harness?</a></li>
-          <li><a href="/guides/getting-started/">Getting started</a></li>
-          <li><a href="/guides/settings/">Settings tabs</a></li>
-          <li><a href="/guides/session-views/">Chat vs Trajectory</a></li>
-          <li><a href="/guides/durable-sessions/">Durable sessions</a></li>
-        </ul>
-      </div>
-      <div>
-        <strong>Developers</strong>
-        <ul>
-          <li><a href="https://github.com/deepakkumar1984/blazorly-harness">Source on GitHub</a></li>
-          <li><a href="https://github.com/deepakkumar1984/blazorly-harness/releases">Releases</a></li>
-          <li><a href="/llms.txt">llms.txt</a></li>
-          <li><a href="/llms-full.txt">llms-full.txt</a></li>
-        </ul>
+      <div class="legal">
+        <span>MIT License · © 2026 Blazorly</span>
+        <span>Local-first · no hosted control plane</span>
+        <span>Last updated {{ date }}</span>
       </div>
     </div>
-    <div class="wrap legal">MIT License · © 2026 Blazorly · Last updated {{ date }}</div>
   </footer>
   <script src="/assets/js/site.js" defer></script>
 </body>

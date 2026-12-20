@@ -1,7 +1,7 @@
 {
   "name": "blazorly-harness",
   "main": "src/index.ts",
-  "compatibility_date": "2026-07-15",
+  "compatibility_date": "2026-12-15",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

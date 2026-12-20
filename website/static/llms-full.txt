@@ -1,62 +1,63 @@
 # Blazorly — full text for coding agents
 
-Blazorly is an open-source agentic coding harness (MIT). Give it a task and it reads, writes, runs commands, searches the web, and orchestrates sub-agents. Surfaces: Blazor web UI (default port 5080), headless CLI (`blazorly run`), JSON-RPC (`serve-stdio`), Agent Client Protocol (`serve-acp`).
+Blazorly is an open-source local coding harness (MIT). Its difference is proof, not promises: a coding task should be checkable, reversible, and measured by what it actually proved. It runs a coding agent on your machine with tools, durable sessions, permission presets, sub-agents, and verifiable change records. Surfaces: web UI at http://localhost:5080, a macOS desktop shell (Apple Silicon), headless CLI (blazorly run), JSON-RPC (serve-stdio), and Agent Client Protocol (serve-acp).
 
-Install (Linux/macOS):
+## Install
+
+macOS desktop app (Apple Silicon):
+https://github.com/deepakkumar1984/blazorly-harness/releases/latest
+or
+curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install-desktop.sh | bash
+
+CLI — Linux / macOS:
 curl -fsSL https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.sh | bash
 
-Install (Windows PowerShell):
+CLI — Windows PowerShell:
 powershell -c "irm https://raw.githubusercontent.com/deepakkumar1984/blazorly-harness/main/installer/install.ps1 | iex"
 
-Data: ~/.blazorly (Windows: %LOCALAPPDATA%\blazorly). No Docker, no Python, no .NET SDK required to use a release binary.
+Data: ~/.blazorly (Windows: %LOCALAPPDATA%\blazorly), or BLAZORLY_HOME. No Docker, Python, or .NET SDK is needed to use a release binary. The desktop app is macOS Apple Silicon only today. The CLI covers Linux, macOS, and Windows on x64 and arm64.
 
 Quick start:
 blazorly
-# then set provider + apiKey in Settings or ~/.blazorly/settings.json
+Then open Settings → Providers, add a route and key, select the default model, and open a workspace. The first run creates ~/.blazorly/settings.json unless it exists. A minimal settings file has provider, model, and apiKey. Environment variables can supply keys; a provider's key is not sent to another route.
 
-{
-  "provider": "deepseek",
-  "model": "deepseek-v4-flash",
-  "apiKey": "sk-…"
-}
+## The difference: verifiable autonomy
 
-Settings UI (sidebar → Settings), five tabs:
-- Model & API: provider, load models from the API, base URL, key (per provider)
-- Custom providers: extra OpenAI-compatible routes
-- Sessions & context: jsonl vs sqlite, context window, compaction, spill, local telemetry
-- Capabilities: plugin toggles (web, skills, terminals, MCP, teams, System One, tool-gate, …)
-- Permissions & sandbox: default preset for new sessions; optional E2B
+Change Receipts — Every chat has a Receipt tab. The prompt becomes a lightweight acceptance contract (one criterion, or one per bullet/list item); edit it inline. Runtime-captured evidence from bash, run_code, write, and edit results records tool, command, structured exit code, output excerpt, files, turn, step, and a workspace seal. Evidence is never written by the model. A claim is proven only when the cited evidence is present, passed, and still matches the path/size/mtime fingerprint of the tree. Missing, failed, or stale evidence downgrades a criterion to unverified with a reason. Overall status is proven, partial, failed, or unverified.
 
-Session chrome: Chat tab (conversation + tool cards) and Trajectory tab (turn timeline; raw events pages the log). Terminal drawer and Stats sit next to those tabs. Header chips: provider/model, effort, permission, context meter.
+Clean verification — Verify clean (or blazorly receipt <session-id> --verify) creates a detached Git worktree, applies staged, unstaged, and untracked changes, and reruns the captured check commands away from the live workspace. Results carry their own tree seal and become stale after later edits. This requires Git plus at least one captured check command; it does not install dependencies.
 
-Providers: DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, custom OpenAI-compatible routes. Keys resolve per request; env vars win if settings field is empty.
+Workspace checkpoints — Content-addressed blobs plus immutable manifests stored under the harness home. Snapshots are taken before and after turns, ignoring build/dependency directories; identical states are not duplicated. A preview shows added, modified, and removed files. Restore takes a pre-restore safety checkpoint first and refuses while a workspace agent is running. Fork chat starts from a completed-turn checkpoint; it is a chat fork, not a copied workspace.
 
-Permission presets (switch with /permission):
-- full-access (default): tools on the host
-- workspace-write: writes confined to the session folder; Linux Landlock jails bash/run_code
-- read-only: no mutations
+Earned playbooks — Check commands that passed in receipts become workspace-scoped proposals linked to their evidence. Adoption runs the command against the current tree and succeeds only on exit 0; a failed gate leaves it proposed with the output recorded. Adopted playbooks enter future system context as short rules and can be revoked. Stored atomically at <home>/playbooks.json. The gate is one command run, not a full eval-suite comparison.
 
-CLI:
-blazorly                 # UI
-blazorly run "job"       # headless; cwd is workspace
-blazorly sessions
-blazorly init            # draft AGENTS.md (dry-run; --write to create)
-blazorly eval
-blazorly decisions
-blazorly serve-stdio
-blazorly serve-acp
-blazorly update
-blazorly --version
+Missions and Needs you — A mission is an objective with optional token, wall-clock, and estimated-cost budgets. Token usage includes input/output/cache tokens from settled assistant responses; cost uses the configured portfolio prices. Reaching a budget durably pauses the mission and blocks the next model request with MISSION_BUDGET. Saving the mission restarts its budget window. /inbox (and the Needs-you sidebar entry) collects pending questions/approvals and paused or over-budget missions; items link back to their session and can be answered inline.
 
-Headless exit codes: 0 completed/max-tokens, 2 error/blocked, 3 aborted/interrupted, 1 harness failure.
+Model portfolio and cost per verified change — Settings → Portfolio & cost is optional. Explorer and worker subagents without an explicit model override, plus context compaction, can route to a configured provider/model; everything else inherits the chat route. Enter input, output, cache-read, and cache-write prices in USD per million tokens (cache prices default to input). Usage comes from durable events, including compaction and child-session usage attributed to the parent. Cost per verified change appears only when all used models are priced and the chat's receipt is fully proven. Unpriced usage is unknown, never zero.
 
-Tools include: bash, read, write, edit, grep, glob, web_search, web_fetch, todo_write, subagent_start/send/list/interrupt, swarm, review, job_list/output/kill, skill, session_search and traces, MCP tools you configure.
+Synchronized compaction — Manual /compact, automatic threshold compaction, and context-overflow recovery share one per-chat gate. The driver waits before claiming queued input, so the next model step or tool call cannot start on the pre-summary surface. /compact returns only after the summary is written. A message sent during compaction remains queued. session.snapshot exposes compacting.
 
-Multi-agent: swarm (planner + parallel workers + reviewer; failed tasks re-dispatch), review (pass|fail|concerns), teams (enableTeams), background sub-agents. Children render in the parent chat Agents panel. Delegated children answer ask_user_question themselves.
+Goal tool — Long-running session objectives with max_goal_rounds, continuation, pause/resume/complete/block. Updates are partial: blank optional fields leave values alone; a non-blank objective or max_goal_rounds applies on any update. A completed goal can be replaced with create; an active goal is protected. Edit notes are not blocked reasons.
 
-Durable sessions: append-only JSONL or SQLite. Turns end with completed | aborted(cause) | interrupted | error | blocked | max-tokens. Cancelled tools close. Partial assistant text is kept. Process kill reloads with in-memory repair. Measured: median 0.3 ms mid-stream cancel (in-process); 148 ms median bash process-tree kill; 132,010-event production session cold-replays in 1.29 s.
+## The harness
 
-System One / JEV-1 (optional): auto-plan, risk-gate, tool-gate. Tool gate is hybrid; failure returns the full tool list.
+Interface — Chat UI at localhost:5080 with streaming turns, live tool cards, trajectory view, terminal drawer, context meter, task list, and sub-agent activity. The desktop app is the macOS Apple Silicon native shell around the same local engine and session store.
+
+Tools — bash, read/write/edit, grep/glob, web search and fetch, jobs, skills, todo_write, subagents, teams/swarms/review, session history, and configured MCP tools. Multi-agent work stays inside the parent chat; failed swarm tasks re-dispatch with review notes.
+
+Models and providers — DeepSeek, OpenAI, Anthropic, xAI, Ollama, LM Studio, and any OpenAI-compatible route. Model lists are discovered per provider API; keys resolve per request.
+
+Permissions — full-access, workspace-write, and read-only presets, switchable mid-session with /permission. Linux adds a Landlock helper for bash/run_code; the UI shows a degraded preset where confinement is unavailable. macOS and Windows run without Landlock.
+
+Durable sessions — Append-only logs in JSONL or SQLite. Turns end with a reason. Cancelled tools close with a result; partial assistant output is kept; stop, timeout, and process kill leave a session that reloads and can resume.
+
+Headless / automation — blazorly run "job" uses the current directory as the workspace. Flags include --workspace, --provider, --model, --resume, --timeout, --json, --quiet. Exit codes: 0 completed, 2 error or blocked, 3 aborted or interrupted, 1 harness failure. blazorly serve-stdio provides JSON-RPC; blazorly serve-acp provides Agent Client Protocol. blazorly receipt <session-id> [--verify|--json|--markdown] exports receipts.
+
+Settings include Providers, Sessions & context, Capabilities, Permissions & sandbox, Token saver, Answers, Appearance, Portfolio & cost, Remote access, Remote services, and Updates. The user chooses which tools and features are available; disabled plugins are absent from the tool schema.
+
+## Honest limits
+
+Clean verification requires Git and a captured check command. Playbook adoption gates one command, not a full eval suite. Portfolio routing covers explorer, worker, and compaction roles only. The native desktop app is macOS Apple Silicon only. "Verified" means the recorded criteria passed under those conditions; it is not a claim of universal correctness.
 
 Source: https://github.com/deepakkumar1984/blazorly-harness
 Site: https://blazorly.dev/

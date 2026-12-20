@@ -2,71 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>OG</title>
+  <title>Blazorly — proof, not promises.</title>
   <style>
+    @font-face { font-family: "Saira Condensed"; src: url("../static/fonts/saira-condensed-900.woff2") format("woff2"); font-weight: 900; }
+    @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("../static/fonts/atkinson-hyperlegible-next.woff2") format("woff2"); font-weight: 400 700; }
+    @font-face { font-family: "Spline Sans Mono"; src: url("../static/fonts/spline-sans-mono.woff2") format("woff2"); font-weight: 400 700; }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body {
-      width: 1200px; height: 630px;
-      background: #0d1117;
-      color: #e6edf3;
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      overflow: hidden;
-      position: relative;
-    }
-    body::before {
-      content: "";
-      position: absolute; inset: 0;
-      background:
-        radial-gradient(700px 360px at 82% 18%, rgba(79,143,247,.28), transparent 60%),
-        radial-gradient(520px 280px at 8% 88%, rgba(63,185,80,.12), transparent 55%),
-        linear-gradient(180deg, #0d1117 0%, #0a0d12 100%);
+      width: 1200px; height: 630px; overflow: hidden; position: relative;
+      background: #edf1ed; color: #11130f;
+      font-family: "Atkinson Hyperlegible Next", sans-serif;
     }
     .grid {
-      position: absolute; inset: 0; opacity: .18;
-      background-image:
-        linear-gradient(rgba(230,237,243,.08) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(230,237,243,.08) 1px, transparent 1px);
-      background-size: 48px 48px;
-      mask-image: radial-gradient(ellipse at 70% 40%, #000 20%, transparent 75%);
+      position: absolute; inset: 0; pointer-events: none;
+      background-image: linear-gradient(90deg, rgba(17,19,15,.08) 1px, transparent 1px);
+      background-size: 80px 100%; opacity: .8;
     }
-    .wrap {
-      position: relative; z-index: 1;
-      height: 630px; padding: 56px 64px;
-      display: flex; flex-direction: column; justify-content: space-between;
-    }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 650; font-size: 22px; }
-    .mark {
-      width: 36px; height: 36px; border-radius: 10px; background: #4f8ff7; color: #fff;
-      display: inline-flex; align-items: center; justify-content: center; font-weight: 750;
-    }
-    h1 {
-      margin: 24px 0 0; font-size: 64px; line-height: 1.05; letter-spacing: -0.035em;
-      max-width: 920px; font-weight: 700;
-    }
-    p { margin: 18px 0 0; font-size: 26px; color: #9aa4b2; max-width: 820px; line-height: 1.35; }
-    .meta { display: flex; gap: 10px; flex-wrap: wrap; }
-    .chip {
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 16px; color: #9aa4b2;
-      border: 1px solid #3d444d; border-radius: 999px; padding: 7px 14px; background: #151b23;
-    }
-    .chip.ok { color: #3fb950; border-color: #3fb950; background: rgba(63,185,80,.12); }
+    .wrap { position: relative; z-index: 1; height: 630px; padding: 42px 56px 36px; display: flex; flex-direction: column; justify-content: space-between; }
+    .top { display: flex; align-items: center; justify-content: space-between; font: 600 12px/1 "Spline Sans Mono", monospace; letter-spacing: .07em; text-transform: uppercase; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .mark { width: 32px; height: 32px; display: grid; place-items: center; background: #11130f; color: #d8ff3f; font: 900 28px/1 "Saira Condensed", sans-serif; }
+    .content { display: grid; grid-template-columns: 1fr 325px; gap: 50px; align-items: center; }
+    h1 { margin: 0 0 24px; font: 900 151px/.77 "Saira Condensed", sans-serif; text-transform: uppercase; letter-spacing: -.02em; }
+    h1 span { display: block; }
+    h1 .shift { padding-left: .24em; }
+    h1 .markline { display: inline; background: linear-gradient(transparent 62%, #d8ff3f 62% 96%, transparent 96%); }
+    p { margin: 0; max-width: 44ch; color: #353b30; font-size: 25px; line-height: 1.28; }
+    .receipt { background: #f8fbf8; border: 1px solid #11130f; box-shadow: 0 22px 50px rgba(17,19,15,.16); padding: 14px 18px 15px; transform: rotate(1.5deg); }
+    .rh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-bottom: 2px solid #11130f; padding-bottom: 9px; }
+    .rh strong { font: 900 35px/.85 "Saira Condensed", sans-serif; text-transform: uppercase; }
+    .rh span { font: 600 9px/1 "Spline Sans Mono", monospace; color: #596052; }
+    .stamp { display: inline-block; margin: 16px 0; padding: 5px 9px 1px; border: 2px solid #11130f; background: #d8ff3f; font: 900 36px/.9 "Saira Condensed", sans-serif; text-transform: uppercase; transform: rotate(-3deg); }
+    .line { border-top: 1px solid rgba(17,19,15,.25); padding: 10px 0; }
+    .line strong { display: block; font-size: 14px; line-height: 1.2; }
+    .line code { display: block; margin-top: 4px; color: #596052; font: 10px/1.45 "Spline Sans Mono", monospace; }
+    .bottom { display: flex; justify-content: space-between; align-items: center; gap: 20px; border-top: 1px solid #11130f; padding-top: 14px; font: 600 11px/1.4 "Spline Sans Mono", monospace; letter-spacing: .04em; text-transform: uppercase; }
+    .bottom .signal { background: #d8ff3f; padding: 3px 7px; }
   </style>
 </head>
 <body>
   <div class="grid"></div>
   <div class="wrap">
-    <div>
+    <div class="top">
       <div class="brand"><span class="mark">B</span> Blazorly</div>
-      <h1>An agentic coding harness you run yourself.</h1>
-      <p>Chat UI, multi-agent swarms, durable sessions, one binary. Linux, macOS, Windows.</p>
+      <span>Change control / local-first</span>
     </div>
-    <div class="meta">
-      <span class="chip ok">MIT · open source</span>
-      <span class="chip">no Docker</span>
-      <span class="chip">no SDK</span>
-      <span class="chip">localhost:5080</span>
+    <div class="content">
+      <div>
+        <h1><span>Proof,</span><span class="shift">not</span><span><span class="markline">promises.</span></span></h1>
+        <p>A local coding harness that leaves a receipt. Captured evidence, sealed to the workspace, and downgraded when the proof goes stale.</p>
+      </div>
+      <div class="receipt" aria-hidden="true">
+        <div class="rh"><strong>Change receipt</strong><span>BLZ-027 / example</span></div>
+        <span class="stamp">PROVEN</span>
+        <div class="line"><strong>All 27 tests pass</strong><code>bash · dotnet test · exit 0</code></div>
+        <div class="line"><strong>Workspace seal</strong><code>6F3A · 9C21 · MATCH</code></div>
+        <div class="line"><strong>Clean verify</strong><code>detached worktree · exit 0</code></div>
+      </div>
+    </div>
+    <div class="bottom">
+      <span>Open source · MIT · no hosted account</span>
+      <span><span class="signal">Proof, not promises.</span></span>
     </div>
   </div>
 </body>

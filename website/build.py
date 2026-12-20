@@ -19,9 +19,9 @@ PAGES = [
     {
         "src": "home.html",
         "path": "",
-        "title": "Agentic Coding Harness for Local AI Agents | Blazorly",
-        "og_title": "Blazorly — an agentic coding harness you run yourself",
-        "description": "Run a local agentic coding harness with a chat UI, multi-agent swarms, durable sessions, and a single binary. Install on Linux, macOS, or Windows.",
+        "title": "Blazorly — proof, not promises. A local coding harness with receipts",
+        "og_title": "Blazorly — proof, not promises.",
+        "description": "Blazorly is a local coding harness that captures evidence, seals it to the workspace, snapshots checkpoints, and tells you when a claim goes stale. Download for macOS or install the CLI.",
         "og_type": "website",
         "nav": "home",
         "priority": "1.0",
@@ -30,9 +30,9 @@ PAGES = [
     {
         "src": "features.html",
         "path": "features/",
-        "title": "Blazorly Features: Chat UI, Swarms, Durable Sessions",
-        "og_title": "Blazorly features",
-        "description": "Chat-first UI, workspace tools, in-chat swarms, durable interruption, permission presets, System One, and a headless CLI — what the binary ships.",
+        "title": "Features — Change Receipts, checkpoints, earned playbooks | Blazorly",
+        "og_title": "Feature dossier — Blazorly",
+        "description": "Change Receipts, workspace checkpoints, earned playbooks, mission budgets, cost per verified change, synchronized compaction, and the rest of the local coding harness.",
         "og_type": "article",
         "nav": "features",
         "priority": "0.9",
@@ -41,9 +41,9 @@ PAGES = [
     {
         "src": "install.html",
         "path": "install/",
-        "title": "Install Blazorly: A Single Binary for Six Platforms",
+        "title": "Install Blazorly — macOS desktop app and cross-platform CLI",
         "og_title": "Install Blazorly",
-        "description": "Install the Blazorly agentic coding harness with one command. Self-contained binary, no SDK or Docker. Configure a provider and open localhost:5080.",
+        "description": "Download the Blazorly Harness desktop app for macOS Apple Silicon, or install the single-binary CLI on Linux, macOS, and Windows. One engine, one session store.",
         "og_type": "article",
         "nav": "install",
         "priority": "0.9",
@@ -52,14 +52,14 @@ PAGES = [
     {
         "src": "compare.html",
         "path": "compare/",
-        "title": "Compare Blazorly with Claude Code, Cursor, OpenCode",
-        "og_title": "Blazorly compared to other coding agents",
-        "description": "Compare Blazorly to Claude Code, Cursor, OpenCode, and Aider on model choice, UI, swarms, durable cancel, CI exit codes, and license. Honest matrix.",
+        "title": "Why Blazorly — proof, checkpoints, and cost per verified change",
+        "og_title": "The difference is what survives “done.”",
+        "description": "Coding agents compete on the model and the chat. Blazorly is different after the turn: receipts, workspace checkpoints, earned playbooks, and budgets that stop the next request.",
         "og_type": "article",
         "nav": "compare",
         "priority": "0.8",
         "schema": "article",
-        "headline": "Blazorly compared to other coding agents",
+        "headline": "Why Blazorly is different",
     },
     {
         "src": "about.html",
@@ -212,11 +212,18 @@ def software() -> dict:
             f"{ORIGIN}/assets/img/ui-cli.png",
         ],
         "featureList": [
+            "Change Receipts with runtime-captured evidence",
+            "Workspace checkpoints with preview and restore",
+            "Earned playbooks gated by a fresh check",
+            "Mission budgets and the Needs-you inbox",
+            "Cost per receipt-proven change",
+            "Synchronized context compaction",
             "Chat-first web UI",
             "Multi-agent swarms and review",
             "Durable session logs",
             "Permission presets",
-            "Headless CLI and ACP",
+            "macOS desktop app",
+            "Headless CLI, JSON-RPC and ACP",
             "Bring-your-own model",
         ],
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
@@ -230,7 +237,7 @@ def website() -> dict:
         "@id": f"{ORIGIN}/#site",
         "url": ORIGIN,
         "name": "Blazorly",
-        "description": "Open-source agentic coding harness with a local chat UI and headless CLI.",
+        "description": "Open-source local coding harness with verifiable change receipts, workspace checkpoints, and a headless CLI.",
         "publisher": {"@id": f"{ORIGIN}/#org"},
         "inLanguage": "en",
     }
@@ -256,15 +263,6 @@ def jsonld_for(page: dict) -> str:
     if kind in {"home", "software"}:
         graph.append(software())
     if kind == "home":
-        graph.append({
-            "@type": "VideoObject",
-            "name": "Blazorly adds a health endpoint",
-            "description": "Product demo: Blazorly reads routing, edits a health endpoint, writes a test, runs the suite, and a reviewer passes.",
-            "thumbnailUrl": f"{ORIGIN}/assets/img/demo-poster.png",
-            "contentUrl": f"{ORIGIN}/assets/video/demo.mp4",
-            "embedUrl": f"{ORIGIN}/#demo",
-            "uploadDate": TODAY,
-        })
         graph.append({
             "@type": "WebPage",
             "@id": url + "#page",
@@ -436,7 +434,7 @@ def copy_static() -> None:
     if assets.exists():
         shutil.rmtree(assets)
     assets.mkdir(parents=True)
-    for name in ("css", "js", "img", "video"):
+    for name in ("css", "js", "img", "video", "fonts"):
         src = STATIC / name
         if src.exists():
             shutil.copytree(src, assets / name)
