@@ -36,6 +36,9 @@ public sealed record ConversationNode
     public TurnEndReason? Reason { get; init; }
     public long? DurationMs { get; init; }
     public double? TokensPerSecond { get; init; }
+    /// <summary>How long the provider spent in its reasoning block for this step: first reasoning
+    /// chunk to the first non-reasoning output (or reasoning block end). Null when there was none.</summary>
+    public long? ReasoningDurationMs { get; init; }
 
     /// <summary>Live elapsed label for in-flight activity (running tool rows, the thinking
     /// placeholder): <c>12s</c>, <c>4m 05s</c>. Recomputed on render; the page ticks while running.</summary>
@@ -289,6 +292,33 @@ public sealed class ConversationFolder
         public readonly HashSet<int> DeltaBlockIndices = [];
         public readonly Queue<(long Time, long Chars)> WindowSamples = [];
         public long WindowChars;
+        public long? ReasoningStartedAt;
+        public long? ReasoningEndedAt;
+
+        /// <summary>Marks the thinking window without changing token accounting. Providers like
+        /// SubQ omit reasoning text, so the start is a bare block-start event; the first later
+        /// text/tool chunk (or a reasoning block-end) closes the window.</summary>
+        public void ObserveReasoning(StreamChunk chunk, long time)
+        {
+            switch (chunk)
+            {
+                case BlockStartChunk { BlockType: "reasoning" }:
+                case ReasoningDeltaChunk:
+                    ReasoningStartedAt ??= time;
+                    break;
+                case BlockEndChunk { Block: ReasoningBlock }:
+                    if (ReasoningStartedAt is not null) ReasoningEndedAt ??= time;
+                    break;
+                case BlockStartChunk { BlockType: not "reasoning" }:
+                case TextDeltaChunk:
+                case ToolCallDeltaChunk:
+                    if (ReasoningStartedAt is not null) ReasoningEndedAt ??= time;
+                    break;
+            }
+        }
+
+        public long? ReasoningDurationMs(long settledAt)
+            => ReasoningStartedAt is { } start ? Math.Max(0, (ReasoningEndedAt ?? settledAt) - start) : null;
 
         public void RecordDelta(long time, long chars, int? deltaBlockIndex = null)
         {
@@ -837,6 +867,7 @@ public sealed class ConversationFolder
                 assembler.Push(payload.Chunk);
                 if (!_stepSpeeds.TryGetValue(key, out var speedTracker))
                     _stepSpeeds[key] = speedTracker = new StepSpeedTracker(e.Time);
+                speedTracker.ObserveReasoning(payload.Chunk, e.Time);
                 switch (payload.Chunk)
                 {
                     case TextDeltaChunk td:
@@ -866,8 +897,10 @@ public sealed class ConversationFolder
                 // of retaining its streamed blocks for the life of the page.
                 _assemblers.Remove(key);
                 double? stepTokensPerSecond = null;
+                long? reasoningDurationMs = null;
                 if (_stepSpeeds.Remove(key, out var speedTracker) || payload.Usage is { OutputTokens: > 0 })
                 {
+                    reasoningDurationMs = speedTracker?.ReasoningDurationMs(e.Time);
                     var outputTokens = payload.Usage is { OutputTokens: > 0 } u
                         ? u.OutputTokens
                         : (speedTracker?.ReportedOutputTokens is { } r and > 0 ? r : EstimateOutputTokens(payload.Message.Content));
@@ -921,6 +954,7 @@ public sealed class ConversationFolder
                         StepStatus = payload.Interrupted == true ? "interrupted" : "settled",
                         Usage = payload.Usage,
                         TokensPerSecond = stepTokensPerSecond,
+                        ReasoningDurationMs = reasoningDurationMs,
                     });
                 }
                 break;

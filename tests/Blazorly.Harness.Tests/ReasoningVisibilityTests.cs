@@ -76,4 +76,41 @@ public class ReasoningVisibilityTests
             r => r.Label == "thought");
         Assert.Equal("I checked the corners.", readable.Detail);
     }
+
+    [Fact]
+    public async Task ReasoningDuration_IsMeasuredFromChunks_AndShownInChatAndTrajectory()
+    {
+        await using var harness = TestHarness.Create();
+        var session = new Session(new SessionHeader { Id = "session-think-time", CreatedAt = 1, Cwd = "/tmp" });
+        const long start = 1_700_000_000_000;
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1),
+            new Session.AppendOptions(Time: start));
+        session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1),
+            new Session.AppendOptions(Time: start));
+        session.Append(SessionEventTypes.AssistantChunk,
+            new SessionPayloads.AssistantChunk(1, 1, new BlockStartChunk(0, "reasoning")),
+            new Session.AppendOptions(Time: start + 100));
+        session.Append(SessionEventTypes.AssistantChunk,
+            new SessionPayloads.AssistantChunk(1, 1, new BlockStartChunk(1, "text")),
+            new Session.AppendOptions(Time: start + 1_120));
+        session.Append(SessionEventTypes.AssistantMessage,
+            new SessionPayloads.AssistantMessage(1, 1,
+                Message.CreateAssistant("SuqQ", "subq-savant-1.5",
+                    [new ReasoningBlock("", EncryptedContent: "rt1.OPAQUE", ProviderItemId: "rs_1")]),
+                new TokenUsage(InputTokens: 20, OutputTokens: 10, ReasoningTokens: 30)),
+            new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append(), Time: start + 1_200));
+        session.Append(SessionEventTypes.StepEnd, new SessionPayloads.StepEnd(1, 1),
+            new Session.AppendOptions(Time: start + 1_200));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()),
+            new Session.AppendOptions(Time: start + 1_200));
+
+        var snapshot = new ConversationAssembler(harness.Tools).Fold(session, agent: null);
+        var assistant = Assert.Single(snapshot.Nodes, n => n.Kind == "assistant");
+        Assert.Equal(1_020, assistant.ReasoningDurationMs);
+
+        var trajectory = TrajectoryBuilder.Build(session.Events);
+        var row = Assert.Single(trajectory.Turns.SelectMany(t => t.Steps).SelectMany(s => s.Rows),
+            r => r.Label == "thought (hidden)");
+        Assert.Equal(1_020, row.DurationMs);
+    }
 }

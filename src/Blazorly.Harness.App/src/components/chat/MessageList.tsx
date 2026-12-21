@@ -394,6 +394,7 @@ function UserRow({ node }: { node: ConversationNode }) {
 function AssistantRow({ node }: { node: ConversationNode }) {
   const blocks = node.blocks ?? [];
   const streaming = node.stepStatus === 'streaming' || node.stepStatus === 'thinking';
+  const reasoningDurationMs = node.reasoningDurationMs ?? null;
 
   // Always show reasoning before visible response text, and drop whitespace-only blocks so
   // thinking-only steps never render phantom spacing or an empty Copy button.
@@ -427,7 +428,12 @@ function AssistantRow({ node }: { node: ConversationNode }) {
   return (
     <div className="space-y-2">
       {reasoningBlocks.map((block, idx) => (
-        <ReasoningBlockView key={`r-${idx}`} text={block.text} active={activeThinking} />
+        <ReasoningBlockView
+          key={`r-${idx}`}
+          text={block.text}
+          active={activeThinking}
+          durationMs={reasoningDurationMs}
+        />
       ))}
 
       {bodyBlocks.length > 0 && (
@@ -449,7 +455,15 @@ function AssistantRow({ node }: { node: ConversationNode }) {
   );
 }
 
-function ReasoningBlockView({ text, active }: { text: string; active: boolean }) {
+function ReasoningBlockView({
+  text,
+  active,
+  durationMs,
+}: {
+  text: string;
+  active: boolean;
+  durationMs?: number | null;
+}) {
   const [open, setOpen] = useState(active);
 
   useEffect(() => {
@@ -469,6 +483,11 @@ function ReasoningBlockView({ text, active }: { text: string; active: boolean })
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         <Brain className="h-3.5 w-3.5" />
         <span>{active ? 'Thinking…' : 'Thought process'}</span>
+        {!active && durationMs != null && (
+          <span className="ml-auto shrink-0 font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
+            {formatDurationMs(durationMs)}
+          </span>
+        )}
       </button>
       {open && (
         <div className="border-t border-neutral-100 px-3 py-2">

@@ -575,6 +575,15 @@ public static class TrajectoryBuilder
                     continue;
                 case SessionEventTypes.StepEnd:
                     continue;
+                case SessionEventTypes.AssistantChunk:
+                    {
+                        if (step is not null)
+                        {
+                            var chunk = SessionJson.FromElement<SessionPayloads.AssistantChunk>(e.Data).Chunk;
+                            step.ObserveChunk(chunk, e.Time);
+                        }
+                        continue;
+                    }
                 case SessionEventTypes.TurnEnd:
                     if (turn is not null)
                     {
@@ -636,8 +645,10 @@ public static class TrajectoryBuilder
                         var payload = SessionEventRead.AssistantMessageOf(e);
                         var reasoningBlocks = payload.Message.Content.OfType<ReasoningBlock>().ToList();
                         var reasoning = string.Join(" ", reasoningBlocks.Select(b => b.Text)).Trim();
+                        var reasoningDurationMs = step?.ReasoningDurationMs(e.Time);
                         if (reasoning.Length > 0)
-                            target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought", OneLine(reasoning)));
+                            target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought", OneLine(reasoning),
+                                DurationMs: reasoningDurationMs is > 0 ? reasoningDurationMs : null));
                         else if (reasoningBlocks.Any(b => !string.IsNullOrEmpty(b.EncryptedContent))
                                  || payload.Usage?.ReasoningTokens is > 0)
                         {
@@ -645,7 +656,8 @@ public static class TrajectoryBuilder
                             target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought (hidden)",
                                 tokens is > 0
                                     ? $"{tokens.Value:N0} reasoning tokens — provider returned no readable thinking text"
-                                    : "provider returned no readable thinking text"));
+                                    : "provider returned no readable thinking text",
+                                DurationMs: reasoningDurationMs is > 0 ? reasoningDurationMs : null));
                         }
                         var text = string.Join("\n", payload.Message.Content.OfType<TextBlock>().Select(b => b.Text)).Trim();
                         if (text.Length > 0 || payload.Interrupted == true)
@@ -797,5 +809,29 @@ public static class TrajectoryBuilder
     {
         public int Step { get; } = step;
         public List<TrajectoryRow> Rows { get; } = [];
+        private long? ReasoningStartedAt { get; set; }
+        private long? ReasoningEndedAt { get; set; }
+
+        public void ObserveChunk(StreamChunk chunk, long time)
+        {
+            switch (chunk)
+            {
+                case BlockStartChunk { BlockType: "reasoning" }:
+                case ReasoningDeltaChunk:
+                    ReasoningStartedAt ??= time;
+                    break;
+                case BlockEndChunk { Block: ReasoningBlock }:
+                    if (ReasoningStartedAt is not null) ReasoningEndedAt ??= time;
+                    break;
+                case BlockStartChunk { BlockType: not "reasoning" }:
+                case TextDeltaChunk:
+                case ToolCallDeltaChunk:
+                    if (ReasoningStartedAt is not null) ReasoningEndedAt ??= time;
+                    break;
+            }
+        }
+
+        public long? ReasoningDurationMs(long settledAt)
+            => ReasoningStartedAt is { } start ? Math.Max(0, (ReasoningEndedAt ?? settledAt) - start) : null;
     }
 }

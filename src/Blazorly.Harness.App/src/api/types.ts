@@ -76,6 +76,7 @@ export interface ConversationNode {
   reason?: TurnEndReason | null;
   durationMs?: number | null;
   tokensPerSecond?: number | null;
+  reasoningDurationMs?: number | null;
   commandName?: string | null;
   commandArgs?: string | null;
   commandText?: string | null;
