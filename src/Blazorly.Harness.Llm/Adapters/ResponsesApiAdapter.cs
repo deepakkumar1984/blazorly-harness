@@ -203,8 +203,21 @@ public sealed class ResponsesApiAdapter : LlmAdapter
                     break;
                 case "assistant":
                 {
-                    // Unsigned reasoning summaries cannot be replayed; encrypted traces are not
-                    // persisted on ReasoningBlock yet. Function calls and visible text are.
+                    // SubQ (and Responses routes generally) ask for opaque reasoning items back
+                    // unchanged in stateless history. They belong before the message/function
+                    // call that followed them. Unsigned summary Text alone is not replayed.
+                    foreach (var reasoning in message.Content.OfType<ReasoningBlock>())
+                    {
+                        if (reasoning.EncryptedContent is not { Length: > 0 } encrypted) continue;
+                        var item = new Dictionary<string, object?>
+                        {
+                            ["type"] = "reasoning",
+                            ["summary"] = Array.Empty<object>(),
+                            ["encrypted_content"] = encrypted,
+                        };
+                        if (reasoning.ProviderItemId is { Length: > 0 } itemId) item["id"] = itemId;
+                        input.Add(item);
+                    }
                     // Visible text goes BEFORE the calls, as the model produced it. Every
                     // function_call_output must follow its function_call with nothing between;
                     // text emitted after the calls landed between them and the outputs and the
@@ -253,6 +266,8 @@ public sealed class ResponsesApiAdapter : LlmAdapter
         private readonly StringBuilder _reasoning = new();
         private bool _textOpened;
         private bool _reasoningOpened;
+        private string? _reasoningEncryptedContent;
+        private string? _reasoningItemId;
 
         public TokenUsage? Usage { get; set; }
         public string? FinishReasonWire { get; set; }
@@ -300,6 +315,7 @@ public sealed class ResponsesApiAdapter : LlmAdapter
                     foreach (var chunk in OpenText()) yield return chunk;
                     break;
                 case "reasoning":
+                    CaptureReasoningItem(item);
                     foreach (var chunk in OpenReasoning()) yield return chunk;
                     break;
                 case "function_call":
@@ -349,6 +365,13 @@ public sealed class ResponsesApiAdapter : LlmAdapter
             if (!root.TryGetProperty("item", out var item) || item.ValueKind != JsonValueKind.Object)
                 yield break;
             var itemType = item.TryGetProperty("type", out var it) && it.ValueKind == JsonValueKind.String ? it.GetString() : null;
+            if (itemType == "reasoning")
+            {
+                // SubQ emits no reasoning text deltas: the completed item carries the opaque
+                // encrypted_content (and for unencrypted routes, the completed summary/content).
+                foreach (var chunk in IngestReasoning(item)) yield return chunk;
+                yield break;
+            }
             if (itemType != "function_call") yield break;
             var wireIndex = OutputIndex(root);
             foreach (var chunk in OpenFunctionCall(item, wireIndex)) yield return chunk;
@@ -430,15 +453,28 @@ public sealed class ResponsesApiAdapter : LlmAdapter
 
         private IEnumerable<StreamChunk> IngestReasoning(JsonElement item)
         {
-            if (!item.TryGetProperty("summary", out var summary) || summary.ValueKind != JsonValueKind.Array)
-                yield break;
-            foreach (var part in summary.EnumerateArray())
+            CaptureReasoningItem(item);
+            // A completed-only response has no output_item.added event to open the block.
+            foreach (var chunk in OpenReasoning()) yield return chunk;
+            foreach (var section in new[] { "summary", "content" })
             {
-                if (part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+                if (!item.TryGetProperty(section, out var parts) || parts.ValueKind != JsonValueKind.Array) continue;
+                foreach (var part in parts.EnumerateArray())
                 {
-                    foreach (var chunk in AppendFullReasoning(text.GetString() ?? "")) yield return chunk;
+                    if (part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+                        foreach (var chunk in AppendFullReasoning(text.GetString() ?? "")) yield return chunk;
                 }
             }
+        }
+
+        private void CaptureReasoningItem(JsonElement item)
+        {
+            if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                && id.GetString() is { Length: > 0 } itemId)
+                _reasoningItemId = itemId;
+            if (item.TryGetProperty("encrypted_content", out var encrypted) && encrypted.ValueKind == JsonValueKind.String
+                && encrypted.GetString() is { Length: > 0 } content)
+                _reasoningEncryptedContent = content;
         }
 
         private IEnumerable<StreamChunk> AppendFullText(string text)
@@ -517,8 +553,13 @@ public sealed class ResponsesApiAdapter : LlmAdapter
                 throw new LlmException(LlmErrorCodes.StreamClosed, "Provider stream ended before a completion was reported.");
             var chunks = new List<StreamChunk>();
             if (Usage is not null) chunks.Add(new UsageChunk(Usage));
-            if (_reasoningOpened && _reasoning.Length > 0)
-                chunks.Add(new BlockEndChunk(ReasoningIndex, new ReasoningBlock(_reasoning.ToString())));
+            if (_reasoningOpened && (_reasoning.Length > 0
+                                     || _reasoningEncryptedContent is { Length: > 0 }
+                                     || _reasoningItemId is { Length: > 0 }))
+                chunks.Add(new BlockEndChunk(ReasoningIndex, new ReasoningBlock(
+                    _reasoning.ToString(),
+                    EncryptedContent: _reasoningEncryptedContent,
+                    ProviderItemId: _reasoningItemId)));
             if (_textOpened && _text.Length > 0)
                 chunks.Add(new BlockEndChunk(TextIndex, new TextBlock(_text.ToString())));
             else if (!_reasoningOpened && _toolIds.Count == 0)

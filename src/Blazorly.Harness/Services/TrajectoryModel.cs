@@ -634,9 +634,19 @@ public static class TrajectoryBuilder
                         var target = step ?? turn?.OpenTail();
                         if (target is null) continue;
                         var payload = SessionEventRead.AssistantMessageOf(e);
-                        var reasoning = string.Join(" ", payload.Message.Content.OfType<ReasoningBlock>().Select(b => b.Text)).Trim();
+                        var reasoningBlocks = payload.Message.Content.OfType<ReasoningBlock>().ToList();
+                        var reasoning = string.Join(" ", reasoningBlocks.Select(b => b.Text)).Trim();
                         if (reasoning.Length > 0)
                             target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought", OneLine(reasoning)));
+                        else if (reasoningBlocks.Any(b => !string.IsNullOrEmpty(b.EncryptedContent))
+                                 || payload.Usage?.ReasoningTokens is > 0)
+                        {
+                            var tokens = payload.Usage?.ReasoningTokens;
+                            target.Rows.Add(new TrajectoryRow("thought", "sparkle", "thought (hidden)",
+                                tokens is > 0
+                                    ? $"{tokens.Value:N0} reasoning tokens — provider returned no readable thinking text"
+                                    : "provider returned no readable thinking text"));
+                        }
                         var text = string.Join("\n", payload.Message.Content.OfType<TextBlock>().Select(b => b.Text)).Trim();
                         if (text.Length > 0 || payload.Interrupted == true)
                         {

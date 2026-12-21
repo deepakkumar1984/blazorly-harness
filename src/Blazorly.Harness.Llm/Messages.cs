@@ -15,9 +15,15 @@ public abstract record ContentBlock;
 public sealed record TextBlock(string Text) : ContentBlock;
 
 /// <summary>Chain-of-thought output, distinct from visible text. <see cref="Signature"/> carries the
-/// provider attestation on routes that refuse to replay an unsigned thinking block (Anthropic);
-/// it is null everywhere else and absent from logs written before signatures were captured.</summary>
-public sealed record ReasoningBlock(string Text, string? Signature = null) : ContentBlock;
+/// provider attestation on routes that refuse to replay an unsigned thinking block (Anthropic).
+/// Responses routes can instead return an opaque reasoning item: <see cref="EncryptedContent"/>
+/// and <see cref="ProviderItemId"/> are that item's replayable payload, while Text stays empty
+/// because the provider exposes no readable thinking text.</summary>
+public sealed record ReasoningBlock(
+    string Text,
+    string? Signature = null,
+    string? EncryptedContent = null,
+    string? ProviderItemId = null) : ContentBlock;
 
 public sealed record ImageBlock(string AttachmentId, string MimeType) : ContentBlock;
 

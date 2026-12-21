@@ -220,6 +220,92 @@ public class ResponsesApiAdapterTests
     }
 
     [Fact]
+    public async Task EncryptedReasoning_IsPreservedAndReplayedWithoutInventingText()
+    {
+        // SubQ Savant's Responses stream: reasoning is announced and completed, but its summary
+        // and content are empty; the only thinking payload is encrypted_content. Replaying that
+        // item on later stateless turns is required by SubQ's API.
+        var sse = string.Join("\n",
+        [
+            """data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_subq","type":"reasoning","status":"in_progress","summary":[],"content":[]}}""",
+            "",
+            """data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_subq","type":"reasoning","status":"completed","summary":[],"encrypted_content":"rt1.OPAQUE"}}""",
+            "",
+            """data: {"type":"response.output_text.delta","output_index":1,"delta":"answer"}""",
+            "",
+            """data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":7,"output_tokens_details":{"reasoning_tokens":5}}}}""",
+            "",
+            "data: [DONE]",
+            "",
+        ]);
+        var http = new StaticHttpHandler(sse);
+        var adapter = new ResponsesApiAdapter("SuqQ", "https://api.subq.ai/v1", "key", [], new HttpClient(http));
+        var options = new GenerateOptions
+        {
+            Provider = "SuqQ",
+            Model = "subq-savant-1.5",
+            ReasoningEffort = "max",
+            Messages = [Message.CreateUserText("go")],
+        };
+        var chunks = new List<StreamChunk>();
+        await foreach (var chunk in adapter.Stream(options)) chunks.Add(chunk);
+
+        var assembled = new BlockAssembler();
+        foreach (var chunk in chunks) assembled.Push(chunk);
+        var blocks = assembled.Blocks();
+        var reasoning = Assert.IsType<ReasoningBlock>(blocks[0]);
+        Assert.Equal("", reasoning.Text); // no provider-supplied readable thinking was invented
+        Assert.Equal("rt1.OPAQUE", reasoning.EncryptedContent);
+        Assert.Equal("rs_subq", reasoning.ProviderItemId);
+        Assert.Equal("answer", Assert.IsType<TextBlock>(blocks[1]).Text);
+        Assert.Equal(5, assembled.Usage!.ReasoningTokens);
+
+        var replay = new GenerateOptions
+        {
+            Provider = "SuqQ",
+            Model = "subq-savant-1.5",
+            ReasoningEffort = "max",
+            Messages =
+            [
+                Message.CreateUserText("go"),
+                Message.CreateAssistant("SuqQ", "subq-savant-1.5", blocks),
+            ],
+        };
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(adapter.BuildWireBody(replay)));
+        var input = doc.RootElement.GetProperty("input").EnumerateArray().ToList();
+        Assert.Equal(["user", "reasoning", "assistant"], input.Select(i =>
+            (i.TryGetProperty("type", out var type) ? type.GetString() : i.GetProperty("role").GetString()) ?? "").ToArray());
+        var reasoningItem = input[1];
+        Assert.Equal("rs_subq", reasoningItem.GetProperty("id").GetString());
+        Assert.Equal("rt1.OPAQUE", reasoningItem.GetProperty("encrypted_content").GetString());
+        Assert.Equal(0, reasoningItem.GetProperty("summary").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task CompletedPayloadWithEncryptedReasoning_KeepsTheOpaqueBlock()
+    {
+        var sse = string.Join("\n",
+        [
+            """data: {"type":"response.completed","response":{"status":"completed","output":[{"id":"rs_1","type":"reasoning","status":"completed","summary":[],"encrypted_content":"rt1.OPAQUE"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}],"usage":{"input_tokens":5,"output_tokens":2,"output_tokens_details":{"reasoning_tokens":1}}}}""",
+            "",
+            "data: [DONE]",
+            "",
+        ]);
+        var http = new StaticHttpHandler(sse);
+        var adapter = new ResponsesApiAdapter("SuqQ", "https://api.subq.ai/v1", "key", [], new HttpClient(http));
+        var chunks = new List<StreamChunk>();
+        await foreach (var chunk in adapter.Stream(Options())) chunks.Add(chunk);
+
+        var assembled = new BlockAssembler();
+        foreach (var chunk in chunks) assembled.Push(chunk);
+        var blocks = assembled.Blocks();
+        var reasoning = Assert.IsType<ReasoningBlock>(blocks[0]);
+        Assert.Equal("rt1.OPAQUE", reasoning.EncryptedContent);
+        Assert.Equal("rs_1", reasoning.ProviderItemId);
+        Assert.Equal("done", Assert.IsType<TextBlock>(blocks[1]).Text);
+    }
+
+    [Fact]
     public async Task WholeFunctionCallChunk_DoesNotDoubleAppend()
     {
         // xAI may return a function call whole in one event rather than streaming arguments.

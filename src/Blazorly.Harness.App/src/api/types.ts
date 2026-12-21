@@ -1,6 +1,6 @@
 export type ContentBlock =
   | { type: 'text'; text: string }
-  | { type: 'reasoning'; text: string; signature?: string | null }
+  | { type: 'reasoning'; text: string; signature?: string | null; encryptedContent?: string | null; providerItemId?: string | null }
   | { type: 'image'; attachmentId: string; mimeType: string }
   | { type: 'tool-call'; id: string; name: string; arguments: string }
   | { type: 'tool-result'; toolCallId: string; content: ContentBlock[]; isError?: boolean | null };
@@ -28,6 +28,7 @@ export interface TokenUsage {
   outputTokens: number;
   cacheReadTokens?: number | null;
   cacheWriteTokens?: number | null;
+  reasoningTokens?: number | null;
 }
 
 export interface FileDiff {

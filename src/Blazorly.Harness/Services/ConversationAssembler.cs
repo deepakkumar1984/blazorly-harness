@@ -604,10 +604,11 @@ public sealed class ConversationFolder
 
     /// <summary>Filters out tool-call and whitespace-only blocks and orders reasoning before
     /// visible response text (preserving relative order within each group).</summary>
-    private static List<ContentBlock> VisibleAssistantBlocks(IEnumerable<ContentBlock> blocks)
+    private static List<ContentBlock> VisibleAssistantBlocks(IEnumerable<ContentBlock> blocks, long? reasoningTokens = null)
     {
         List<ContentBlock>? reasoning = null;
         List<ContentBlock>? other = null;
+        var hasEncryptedReasoning = false;
         foreach (var block in blocks)
         {
             switch (block)
@@ -615,6 +616,7 @@ public sealed class ConversationFolder
                 case ToolCallBlock:
                     continue;
                 case ReasoningBlock r when string.IsNullOrWhiteSpace(r.Text):
+                    hasEncryptedReasoning |= !string.IsNullOrEmpty(r.EncryptedContent);
                     continue;
                 case TextBlock t when string.IsNullOrWhiteSpace(t.Text):
                     continue;
@@ -625,6 +627,18 @@ public sealed class ConversationFolder
                     (other ??= []).Add(block);
                     break;
             }
+        }
+        // SubQ returns only an encrypted reasoning item, and other Responses routes can turn
+        // off readable summaries. Show the fact that thinking happened instead of an empty
+        // bubble. This is display-only (the persisted message has no synthetic text) and is
+        // also what makes already-recorded sessions visible from their usage.reasoningTokens.
+        if (reasoning is null && (hasEncryptedReasoning || reasoningTokens is > 0))
+        {
+            var note = hasEncryptedReasoning
+                ? "This provider returned its thinking encrypted"
+                : "This provider used reasoning tokens but returned no readable thinking text";
+            if (reasoningTokens is > 0) note += $" ({reasoningTokens.Value:N0} reasoning tokens)";
+            reasoning = [new ReasoningBlock(note + " — there is no thought transcript to display.")];
         }
         if (reasoning is null) return other ?? [];
         if (other is null) return reasoning;
@@ -886,7 +900,7 @@ public sealed class ConversationFolder
                 // Tool calls render as their own tool cards; repeating them here is noise.
                 // Also drop whitespace-only blocks and keep reasoning before response text (older
                 // persisted sessions stored TextBlock before ReasoningBlock).
-                var content = VisibleAssistantBlocks(payload.Message.Content);
+                var content = VisibleAssistantBlocks(payload.Message.Content, payload.Usage?.ReasoningTokens);
                 if (payload.Usage is { } usage)
                 {
                     _latestUsage = usage;
