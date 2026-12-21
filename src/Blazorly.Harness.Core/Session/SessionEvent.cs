@@ -30,6 +30,7 @@ public static class SessionEventTypes
     public const string CompactionSummary = "compaction/summary";
     public const string CompactionEnd = "compaction/end";
     public const string CompactionPrune = "compaction/prune";
+    public const string CompactionImagePrune = "compaction/image-prune";
     public const string GoalChange = "goal/change";
     public const string PlanMode = "plan/mode";
     public const string HookInvoked = "hook/invoked";
@@ -55,7 +56,7 @@ public static class SessionEventTypes
         TurnStart, TurnEnd, StepStart, StepEnd, UserMessage, AssistantChunk, AssistantMessage,
         ToolCall, ToolResult, TodoWrite, RequestHeader, RequestContext, AgentInboxSpliced,
         SessionTitle, SessionRoute, SandboxMode, CommandRun, CommandDone,
-        CompactionStart, CompactionSummary, CompactionEnd, CompactionPrune, GoalChange, PlanMode,
+        CompactionStart, CompactionSummary, CompactionEnd, CompactionPrune, CompactionImagePrune, GoalChange, PlanMode,
         HookInvoked, HookResult, LlmRetry, LlmRetryStarted, ScheduleChange,
         TeamMember, TeamTask, TeamMessageQueued, TeamMessageDelivered,
 

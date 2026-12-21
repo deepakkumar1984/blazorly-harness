@@ -317,7 +317,19 @@ internal static class SessionEndpoints
             catch (Exception ex) { return ApiHelpers.MapError(ex); }
         });
 
-        app.MapGet("/api/session.commands", () => Results.Json(new { commands = SlashCommands }));
+        app.MapGet("/api/session.commands", (HarnessBootstrapper harness) =>
+        {
+            var commands = SlashCommands.ToList();
+            if (harness.Context.TryGet<SkillsService>("skills") is { } skills)
+            {
+                commands.AddRange(skills.List()
+                    .Where(skill => !SlashCommands.Any(command =>
+                        string.Equals(command.Name, "/" + skill.Name, StringComparison.OrdinalIgnoreCase)))
+                    .Select(skill => new SlashCommandDescriptor(
+                        "/" + skill.Name, "<request>", skill.Description)));
+            }
+            return Results.Json(new { commands });
+        });
 
         app.MapGet("/api/session.projection", async (string sessionId, string name, HarnessBootstrapper harness) =>
         {

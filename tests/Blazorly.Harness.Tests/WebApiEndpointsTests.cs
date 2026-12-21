@@ -963,6 +963,22 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         }
     }
 
+    [Fact]
+    public async Task CommandsCatalog_ListsInstalledSkillsAsSlashCommands()
+    {
+        var skillDir = Path.Combine(Home, "skills", "crew-audit");
+        Directory.CreateDirectory(skillDir);
+        File.WriteAllText(Path.Combine(skillDir, "SKILL.md"),
+            "---\nname: crew-audit\ndescription: audit the crew interface\n---\n\nbody");
+        await using var host = await StartHostAsync();
+
+        var commands = await ReadJsonAsync(await host.Client.GetAsync("/api/session.commands"));
+        var command = Assert.Single(commands.GetProperty("commands").EnumerateArray(),
+            c => c.GetProperty("name").GetString() == "/crew-audit");
+        Assert.Equal("<request>", command.GetProperty("args").GetString());
+        Assert.Equal("audit the crew interface", command.GetProperty("description").GetString());
+    }
+
     private void CleanupTempDirs()
     {
         foreach (var dir in _tempDirs)

@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.RegularExpressions;
+using Blazorly.Harness.Core.Agent;
 using Blazorly.Harness.Core.Tools;
 using Blazorly.Harness.Kernel;
 using Blazorly.Harness.Llm;
@@ -148,11 +150,25 @@ public sealed class SkillsService(params string[] roots)
             var line = lines[i];
             if (line.Trim() == "---") break;
             if (name is null && line.StartsWith("name:", StringComparison.Ordinal))
-                name = line["name:".Length..].Trim();
+                name = CleanScalar(line["name:".Length..]);
             else if (description is null && line.StartsWith("description:", StringComparison.Ordinal))
-                description = line["description:".Length..].Trim();
+                description = CleanScalar(line["description:".Length..]);
         }
         return (name, description);
+    }
+
+    /// <summary>Frontmatter is a tiny YAML subset here, but skill authors commonly wrap a
+    /// quoted description (especially when it contains a colon). Do not leak those quotes into
+    /// the slash menu or the model's skill search results.</summary>
+    private static string CleanScalar(string value)
+    {
+        value = value.Trim();
+        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+            return value[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal)
+                .Replace("\\\\", "\\", StringComparison.Ordinal);
+        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'')
+            return value[1..^1].Replace("''", "'", StringComparison.Ordinal);
+        return value;
     }
 }
 
@@ -249,6 +265,12 @@ public sealed class SkillTool(SkillsService skills) : ToolDefinition<SkillArgs, 
 /// Both the tool and pointer stay hidden when zero skills are installed.</summary>
 public sealed class SkillPlugin : HarnessPlugin
 {
+    // The same whitespace-bounded `/name` shape the DSH skill gesture uses. A slash plus
+    // non-boundary text (`/usr/bin`, `5/8`) is never a skill invocation.
+    private static readonly Regex SkillGesture = new(
+        @"(^|\s)/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public override string Name => "skills";
     public override string[] Inject { get; } = ["tools", "systemPrompt"];
 
@@ -266,7 +288,56 @@ public sealed class SkillPlugin : HarnessPlugin
         var prompt = ctx.Get<Core.SystemPrompt.SystemPromptService>("systemPrompt");
         var section = prompt.RegisterSection("skills", 108, c => c.HasTool("skill") ? RenderPointer(Skills.List().Count) : "");
         ctx.Effect(section.Dispose);
+        // A user's `/skill-name request` is a deterministic load gesture, not a request that
+        // depends on the model deciding to call the skill tool. This belongs in pre-step (the
+        // same boundary as DSH): the instruction body is appended to the claimed batch for this
+        // step, closest to the answer, so the model receives it exactly once and can act on it.
+        ctx.OnWaterfall<PreStepEvent, List<Message>, PreStepDecision>("agent/pre-step",
+            async (payload, value, next, ct) =>
+            {
+                var decision = await next(value).ConfigureAwait(false);
+                if (decision.Kind != PreStepDecision.EnterKind) return decision;
+                var names = InvokedSkillNames(payload.Messages);
+                if (names.Count == 0) return decision;
+                var injections = new List<Message>(names.Count);
+                foreach (var name in names)
+                {
+                    var summary = Skills.List().FirstOrDefault(s =>
+                        string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+                    if (summary is null) continue; // an unknown gesture stays ordinary prose
+                    var body = Skills.ReadBody(summary.Name);
+                    if (string.IsNullOrWhiteSpace(body)) continue;
+                    injections.Add(new Message(
+                        Ids.NewMessageId(), "user",
+                        [new TextBlock($"<skill_content name=\"{summary.Name}\">\n{body}\n</skill_content>\n\n"
+                            + "The user invoked this skill directly. Follow its instructions for their request; do not call the skill tool to reload it.")],
+                        MessageSource.FromPlugin("skill-invocation", "instructions")));
+                }
+                return injections.Count == 0
+                    ? decision
+                    : decision with { Messages = [.. decision.Messages, .. injections] };
+            });
         return Task.CompletedTask;
+    }
+
+    /// <summary>Direct-user text only, in first-seen order. Plugin/tool messages cannot forge a
+    /// skill gesture. One slash name per whitespace-bounded token, deduplicated by name.</summary>
+    internal static IReadOnlyList<string> InvokedSkillNames(IEnumerable<Message> messages)
+    {
+        var names = new List<string>();
+        foreach (var message in messages)
+        {
+            if (message.Source.Kind != "user") continue;
+            foreach (var block in message.Content.OfType<TextBlock>())
+            {
+                foreach (Match match in SkillGesture.Matches(block.Text))
+                {
+                    var name = match.Groups[2].Value;
+                    if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+                }
+            }
+        }
+        return names;
     }
 
     public static string RenderPointer(int installed)

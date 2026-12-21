@@ -76,4 +76,23 @@ public sealed class SkillRootTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void List_UnquotesQuotedFrontmatterDescription()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "blz-skills-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var dir = Path.Combine(root, "quoted");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "SKILL.md"),
+                "---\nname: quoted\ndescription: \"Use when: the interface needs an audit.\"\n---\n\nbody");
+            var skill = Assert.Single(new SkillsService(root).List());
+            Assert.Equal("Use when: the interface needs an audit.", skill.Description);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

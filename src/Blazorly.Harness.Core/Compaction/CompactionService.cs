@@ -28,6 +28,14 @@ public sealed record CompactionOptions
     /// <summary>Old tool results rendering more than this many chars are pruned to a placeholder.</summary>
     public int PrunerChars { get; init; } = 4_000;
 
+    /// <summary>
+    /// Inline images are limited independently of the token window: OpenAI Responses routes
+    /// reject a request carrying more than 50 image parts before the model ever sees it.
+    /// Keeping a small buffer lets a few new image reads land before the next prune.
+    /// </summary>
+    public int MaxImagesPerRequest { get; init; } = 50;
+    public int ImagePruneBuffer { get; init; } = 5;
+
     public long TriggerTokens => (long)(ContextWindowTokens * Threshold);
     public long KeepTokens => (long)(ContextWindowTokens * KeepRatio);
 }
@@ -231,6 +239,79 @@ public sealed class CompactionService
     public async Task<long> PruneAsync(Agent.Agent agent, CancellationToken ct = default)
         => await RunExclusiveAsync(agent, () => PruneCoreAsync(agent, ct), ct).ConfigureAwait(false);
 
+    /// <summary>
+    /// Model-free guard for providers that cap the number of image parts in one request.
+    /// Token pressure does not catch this: 51 small images can sit far below the compaction
+    /// threshold and still produce a hard 400. Replace the oldest image blocks with a short
+    /// placeholder in place (keeping the transcript and every non-image block), thereby
+    /// staying inside the per-request budget on the next step.
+    /// </summary>
+    public Task<int> EnforceImageBudgetAsync(Agent.Agent agent, CancellationToken ct = default)
+        => RunExclusiveAsync(agent, () => Task.FromResult(PruneImagesCore(agent, ct)), ct);
+
+    private int PruneImagesCore(Agent.Agent agent, CancellationToken ct)
+    {
+        var session = agent.Session;
+        var total = session.DeriveMessages().Sum(m => m.Content.OfType<ImageBlock>().Count());
+        if (total <= _options.MaxImagesPerRequest) return 0;
+
+        var target = Math.Max(0, _options.MaxImagesPerRequest - Math.Max(0, _options.ImagePruneBuffer));
+        var remaining = total - target;
+        var surface = session.SurfaceSeqs.ToList();
+        var events = session.Events.ToDictionary(e => e.Seq);
+        var prunedImages = 0;
+        var prunedSeqs = new List<int>();
+
+        for (var position = 0; position < surface.Count && remaining > 0; position++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!events.TryGetValue(surface[position], out var e) || e.Type != SessionEventTypes.UserMessage) continue;
+            var message = SessionEventRead.MessageOf(e);
+            var imageCount = message.Content.OfType<ImageBlock>().Count();
+            if (imageCount == 0) continue;
+
+            var take = Math.Min(remaining, imageCount);
+            var replaced = 0;
+            var blocks = new List<ContentBlock>(message.Content.Count);
+            foreach (var block in message.Content)
+            {
+                if (block is ImageBlock image && replaced < take)
+                {
+                    replaced++;
+                    blocks.Add(new TextBlock(
+                        $"[Image omitted from the active context because the provider's per-request image limit was reached "
+                        + $"(attachment {image.AttachmentId}, {image.MimeType}). The file remains available — read it again if needed.]"));
+                }
+                else
+                {
+                    blocks.Add(block);
+                }
+            }
+
+            // The replacement is bookkeeping, not human input: a plugin source keeps the
+            // transcript's original image bubble (or hidden tool note) and avoids a duplicate.
+            var replacement = new Message(Ids.NewMessageId(), message.Role, blocks,
+                MessageSource.FromPlugin("compaction", "image-prune"));
+            session.Append(SessionEventTypes.UserMessage, replacement, new Session.AppendOptions(
+                SourceEventSeqs: [e.Seq],
+                SurfaceOp: new SurfaceOp.Replace(position, position)));
+
+            prunedImages += take;
+            remaining -= take;
+            prunedSeqs.Add(e.Seq);
+        }
+
+        if (prunedImages == 0) return 0;
+        session.Append(SessionEventTypes.CompactionImagePrune, new
+        {
+            compactionId = $"imageprune_{Interlocked.Increment(ref _counter)}",
+            prunedImages,
+            prunedSeqs,
+            maxImagesPerRequest = _options.MaxImagesPerRequest,
+        });
+        return prunedImages;
+    }
+
     private async Task<long> PruneCoreAsync(Agent.Agent agent, CancellationToken ct)
     {
         var session = agent.Session;
@@ -295,6 +376,10 @@ public sealed class CompactionService
         // Prune oversized tool results first: it is free, shrinks the summary input, and the
         // 1:1 replacements keep the surface length (positions are re-read below).
         if (pruneFirst) await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+        // A manual `/compact` is also a recovery path for an already-oversized image budget;
+        // trim before choosing the summary boundary so the summarizer request itself stays
+        // under the provider's image cap.
+        PruneImagesCore(agent, ct);
 
         var window = ResolveWindow(agent);
         var keep = keepTokens ?? (long)(window * _options.KeepRatio);

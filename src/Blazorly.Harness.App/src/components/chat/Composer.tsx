@@ -300,7 +300,7 @@ export function Composer({ sessionId, running, compacting, hasModelRoute, onSent
           <div
             role="listbox"
             aria-label="Slash commands"
-            className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-lg)]"
+            className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-lg)]"
           >
             {slashMatches.map((cmd, idx) => (
               <button

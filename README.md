@@ -174,7 +174,7 @@ Skills are reusable instruction packs the model loads when your task matches. Dr
 | `~/.agents/skills/` | the shared convention other agent tools read — one collection serves them all |
 | `<workspace>/.blazorly/skills/` | this project only |
 
-Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt carries only the installed count — never the catalog — so prompt size stays flat as skills grow. When your brief matches one, the model calls `skill` with `query` keywords to discover matches, then `skill` with `name` to load the body, and follows the loaded instructions — you never invoke anything manually.
+Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt carries only the installed count — never the catalog — so prompt size stays flat as skills grow. When your brief matches one, the model calls `skill` with `query` keywords to discover matches, then `skill` with `name` to load the body, and follows the loaded instructions. You can also invoke an installed skill directly by starting a chat message with its name, for example `/impeccable audit the interface`; the slash menu lists installed skills beside the built-in commands. The harness appends that skill's instructions to the same step deterministically — the model does not have to call the `skill` tool first.
 
 ## 🤖 Multi-agent & delegation
 

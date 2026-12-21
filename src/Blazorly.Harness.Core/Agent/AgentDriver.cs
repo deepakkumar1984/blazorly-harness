@@ -161,8 +161,14 @@ public sealed class AgentDriver
             return $"{message} The provider's upstream route failed before the model handled the request. Reasoning effort and max output were not the cause; retry later or select another model.";
         var effort = options.ReasoningEffort;
         var maxTokens = options.MaxTokens;
-        if (effort is null && maxTokens is null) return message;
         var lower = message.ToLowerInvariant();
+        // Image-count cap is independent of the token window and of both tuning knobs below.
+        // Don't let the generic fallback blame reasoning effort or max output for a 400 that
+        // names the image limit.
+        if (lower.Contains("number of images") || lower.Contains("too many images") || lower.Contains("image limit"))
+            return $"{message} The conversation has more image attachments than this route accepts. "
+                + "This is an image-count limit, not a reasoning-effort or max-output problem — run /compact or start a new chat to drop earlier images.";
+        if (effort is null && maxTokens is null) return message;
         // A 404 names the wrong endpoint or model path — never a bad parameter — so it must
         // not speculate about effort/max_tokens (that misdiagnosis hides doubled URL segments).
         // ("Not supported" stays out: effort-unsupported 400s use that phrasing legitimately.)
@@ -244,6 +250,12 @@ public sealed class AgentDriver
             session.Append(SessionEventTypes.UserMessage, message, new Session.AppendOptions(
                 SurfaceOp: new SurfaceOp.Append()));
         }
+
+        // Image caps are independent of the token window. Enforce after the newly claimed
+        // messages enter the surface (a deferred screenshot belongs to this step), before the
+        // request is derived, so a 51st image never reaches a provider with a 50-image cap.
+        if (_ctx.TryGet<CompactionService>(CompactionService.ServiceKey) is { } compaction)
+            await compaction.EnforceImageBudgetAsync(_agent, ct).ConfigureAwait(false);
 
         var system = SystemPromptService.RenderPrompt(assembly);
         var attempts = 0;

@@ -592,6 +592,10 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         var name = (space < 0 ? trimmed : trimmed[..space]).ToLowerInvariant();
         var args = space < 0 ? "" : trimmed[(space + 1)..].Trim();
         var session = GetSession(sessionId);
+        // Installed skills are user-invocable slash commands too: `/impeccable audit the crew
+        // interface` is the skill name plus its request. The built-in switch below still wins on
+        // a name collision, so a skill can never shadow /compact, /review, etc.
+        var skill = FindInstalledSkill(name);
 
         session.Append(SessionEventTypes.CommandRun, new SessionPayloads.CommandRunPayload(name, args.Length > 0 ? args : null));
         try
@@ -602,13 +606,15 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
                 "/model" => CommandModel(sessionId, args),
                 "/effort" => CommandEffort(sessionId, args),
                 "/title" => CommandTitle(sessionId, args),
-                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit", true),
+                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit\n/<skill> [request] — invoke an installed skill (for example /impeccable audit this screen)", true),
                 "/plan" => CommandPlan(sessionId),
                 "/goal" => CommandGoal(sessionId, args),
                 "/compact" => await CommandCompactAsync(sessionId).ConfigureAwait(false),
                 "/review" => CommandReview(sessionId, args),
                 "/security-audit" => CommandSecurityAudit(sessionId, args),
-                _ => ($"unknown command '{name}' — try /help", false),
+                _ => skill is null
+                    ? ($"unknown command '{name}' — try /help", false)
+                    : PrepareSkillCommand(sessionId, skill, args),
             };
             var outcome = new CommandOutcome(name, result.Item2, result.Item1);
             session.Append(SessionEventTypes.CommandDone, new SessionPayloads.CommandDonePayload(outcome.Ok ? "success" : "error", outcome.Text));
@@ -616,6 +622,12 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
             // transcript order is /review → command result → assistant turn (no interleaved nodes).
             if (outcome.Ok && name is "/review" or "/security-audit")
                 QueueCommandPrompt(sessionId, name[1..], name == "/review" ? ReviewPrompt(args) : SecurityAuditPrompt(args));
+            // Send the literal `/skill ...` line as a normal user message after the command card
+            // is logged. SkillPlugin's pre-step listener sees the direct-user gesture and injects
+            // that skill's instructions deterministically, without relying on the model to call
+            // the skill tool itself.
+            if (outcome.Ok && skill is not null)
+                await PromptAsync(sessionId, trimmed, "queue").ConfigureAwait(false);
             return outcome;
         }
         catch (Exception ex)
@@ -636,6 +648,27 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     /// tool, so agents cannot spend time and tokens spawning reviewers on their own.</summary>
     private (string, bool) CommandReview(string sessionId, string args)
         => PrepareCommandTask(sessionId, args, "review", "inspecting the work done in this session (read-only)");
+
+    private SkillSummary? FindInstalledSkill(string commandName)
+    {
+        if (commandName.Length < 2 || !commandName.StartsWith('/')) return null;
+        return harness.Context.TryGet<SkillsService>("skills")?.List()
+            .FirstOrDefault(skill => string.Equals(skill.Name, commandName[1..], StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Validate a skill slash command; Queueing is done after the command card is
+    /// recorded via PromptAsync, exactly like the built-in review commands.</summary>
+    private (string, bool) PrepareSkillCommand(string sessionId, SkillSummary skill, string args)
+    {
+        var session = GetSession(sessionId);
+        var agent = harness.Agents.Get(sessionId) ?? EnsureAgent(session);
+        harness.Workspaces.ThrowIfDeleting(session.Header.Cwd);
+        if (string.IsNullOrWhiteSpace(agent.Options.Provider) || string.IsNullOrWhiteSpace(agent.Options.Model))
+            return ("no model route configured — select a provider and model first", false);
+        var state = agent.Status == AgentStatus.Running ? "queued" : "started";
+        var request = args.Length > 0 ? $" — {args}" : "";
+        return ($"{skill.Name} skill {state}{request}", true);
+    }
 
     /// <summary>/security-audit — queues a full read-only security audit of the project/scope.</summary>
     private (string, bool) CommandSecurityAudit(string sessionId, string args)
