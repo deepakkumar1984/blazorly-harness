@@ -143,6 +143,100 @@ public sealed class SqliteSessionPersistence : ISessionPersistence, IDisposable,
         }, ct);
     }
 
+    public Task<IReadOnlyList<PersistedSessionSummary>> ListSummariesAsync(CancellationToken ct = default)
+    {
+        return WrapIo<IReadOnlyList<PersistedSessionSummary>>(async () =>
+        {
+            var rows = new List<(string Id, long CreatedAt, string? Cwd, string? Parent, int Count, long UpdatedAt)>();
+            using (var cmd = _connection.CreateCommand())
+            {
+                // Metadata only: never materialize the event log for a session-list row.
+                cmd.CommandText = """
+                    SELECT s.id, s.created_at, s.cwd, s.parent_session,
+                           (SELECT COUNT(*) FROM events e WHERE e.session_id = s.id) AS event_count,
+                           (SELECT COALESCE(MAX(e.time), s.created_at) FROM events e WHERE e.session_id = s.id) AS updated_at
+                    FROM sessions s
+                    ORDER BY s.created_at DESC
+                    """;
+                await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    rows.Add((
+                        reader.GetString(0),
+                        reader.GetInt64(1),
+                        reader.IsDBNull(2) ? null : reader.GetString(2),
+                        reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.GetInt32(4),
+                        reader.GetInt64(5)));
+                }
+            }
+
+            var summaries = new List<PersistedSessionSummary>(rows.Count);
+            foreach (var row in rows)
+            {
+                var title = await ReadTitleAsync(row.Id, ct).ConfigureAwait(false)
+                    ?? $"Session {(row.Id.Length > 8 ? row.Id[^8..] : row.Id)}";
+                summaries.Add(new PersistedSessionSummary(
+                    row.Id, title, row.CreatedAt, row.UpdatedAt, row.Cwd, row.Parent, row.Count));
+            }
+            return (IReadOnlyList<PersistedSessionSummary>)summaries;
+        }, ct);
+    }
+
+    private async Task<string?> ReadTitleAsync(string sessionId, CancellationToken ct)
+    {
+        using (var cmd = _connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT data FROM events WHERE session_id = $id AND type = $type ORDER BY seq DESC LIMIT 1";
+            cmd.Parameters.AddWithValue("$id", sessionId);
+            cmd.Parameters.AddWithValue("$type", SessionEventTypes.SessionTitle);
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string data)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(data);
+                    var title = SessionEventRead.TitleOf(new SessionEvent
+                    {
+                        Type = SessionEventTypes.SessionTitle,
+                        Data = doc.RootElement,
+                    });
+                    if (title.Length > 0) return ClipTitle(title);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // A malformed title payload should not hide the rest of the session list.
+                }
+            }
+        }
+
+        using (var cmd = _connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT data FROM events WHERE session_id = $id AND type = $type ORDER BY seq LIMIT 1";
+            cmd.Parameters.AddWithValue("$id", sessionId);
+            cmd.Parameters.AddWithValue("$type", SessionEventTypes.UserMessage);
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string data)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(data);
+                    var text = SessionEventRead.MessageOf(new SessionEvent
+                    {
+                        Type = SessionEventTypes.UserMessage,
+                        Data = doc.RootElement,
+                    }).FlattenText().Replace("\n", " ");
+                    if (text.Length > 0) return ClipTitle(text);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Fall through to the id-based title.
+                }
+            }
+        }
+        return null;
+    }
+
+    private static string ClipTitle(string title) => title.Length > 44 ? title[..44] + "…" : title;
+
     public Task<IReadOnlyList<SessionHeader>> ListAsync(CancellationToken ct = default)
     {
         return WrapIo<IReadOnlyList<SessionHeader>>(async () =>

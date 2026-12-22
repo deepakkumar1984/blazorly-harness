@@ -1,10 +1,12 @@
 using Blazorly.Harness.Cli;
+using Blazorly.Harness.Cli.Tui;
 using Blazorly.Harness;
 
 // blazorly — the product launcher (dsh apps/cli parity).
 //   blazorly                   the UI (same as `serve`)
 //   blazorly serve             the UI, explicitly (--port N, --host IP, --no-open)
 //   blazorly run "job"         one headless task over the invoking directory
+//   blazorly tui               React/Ink terminal UI over the shared session API (alias: chat)
 //   blazorly sessions          list persisted sessions (also: sessions import / sessions seed)
 //   blazorly init              AI-drafted AGENTS.md docs for a workspace (dry run; --write to create)
 //
@@ -22,6 +24,7 @@ return args.Length == 0 ? await ServeAsync([]) : args[0] switch
     "status" => RemoteCliCommands.Status(),
     "relay" => await RemoteCliCommands.RelayAsync(args[1..]),
     "init" => await Blazorly.Harness.Cli.InitCommand.RunAsync(args[1..]),
+    "tui" or "chat" => await TuiCommand.RunAsync(args[1..]),
     "run" => await RunAsync(args[1..]),
     "sessions" => await SessionsAsync(args[1..]),
     "receipt" => await ReceiptCommand.RunAsync(args[1..]),
@@ -76,6 +79,21 @@ static int Help()
                              --timeout <seconds>  cancel the run after N seconds (exit 3)
                              --json               print one JSON envelope instead of the stream
                              --quiet              suppress streamed output
+          tui               React/Ink terminal UI over the shared client and API (alias: chat).
+                           The invoking directory is the workspace;
+                           there is no workspace picker. Inside, /help lists commands:
+                           /new, /resume, /model, /permission, /tasks, /agents, /status.
+                           Flags:
+                             -c, --continue       resume the newest session in this workspace
+                                 --resume <id>    resume a specific session
+                                 --new            start a new session (default)
+                                 --model <p/m>    switch the model route for this session
+                                 --permission <p> read-only | workspace-write | full-access
+                                 --effort <level> reasoning effort for the session model
+                                 --workspace <p>  use this folder instead of the current one
+                                 --url <url>      connect to an already-running Blazorly host
+                                 --token <secret> bearer token for --url
+                                 --no-color       omit color (also honors NO_COLOR)
           sessions         List persisted sessions (newest last). Subcommands:
                             sessions import [--home PATH]   migrate jsonl sessions → sessions.db
                             sessions seed [--turns N] [--persistence sqlite|jsonl] [--home PATH]

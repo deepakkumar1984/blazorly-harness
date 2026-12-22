@@ -11,6 +11,11 @@ OUT="${BLAZORLY_DIST_DIR:-$ROOT/dist}"
 RIDS="${BLAZORLY_RIDS:-linux-arm64 linux-x64 win-x64 win-arm64 osx-x64 osx-arm64}"
 APP_DIR="$ROOT/src/Blazorly.Harness.App"
 
+if ! command -v bun >/dev/null 2>&1; then
+  echo "error: bun is required to compile the Ink terminal sidecar (https://bun.sh)" >&2
+  exit 1
+fi
+
 # Build the React + Tailwind + shadcn/ui SPA once before the multi-RID publish loop.
 if [ "${BLAZORLY_SKIP_FRONTEND_BUILD:-0}" != "1" ] || [ ! -f "$APP_DIR/dist/index.html" ]; then
   echo "==> building React UI ($APP_DIR)"
@@ -49,6 +54,17 @@ for rid in $RIDS; do
   mkdir -p "$stage/wwwroot/app"
   cp -R "$APP_DIR/dist/." "$stage/wwwroot/app/"
   test -f "$stage/wwwroot/app/index.html"
+
+  # The terminal UI is a single-file Ink (React) sidecar built for the same RID.
+  # It shares API/client code with the web app and is launched by `blazorly tui`.
+  echo "==> building Ink terminal sidecar for $rid"
+  case "$rid" in
+    osx-*) tui_target="bun-darwin-${rid#osx-}"; tui_exe="blazorly-tui" ;;
+    win-*) tui_target="bun-windows-${rid#win-}"; tui_exe="blazorly-tui.exe" ;;
+    *) tui_target="bun-$rid"; tui_exe="blazorly-tui" ;;
+  esac
+  bun run "$APP_DIR/tui/build.ts" --target="$tui_target" --outfile="$stage/$tui_exe"
+  test -f "$stage/$tui_exe"
 
   echo "$VERSION" > "$stage/VERSION"
 

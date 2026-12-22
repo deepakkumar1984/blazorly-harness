@@ -36,23 +36,27 @@ public sealed class GoalService
     /// <summary>Folds the goal from goal/change events in order; "clear" empties, latest wins.</summary>
     public static GoalSnapshot? Fold(Session session)
     {
-        GoalSnapshot? goal = null;
-        foreach (var e in session.Events)
+        // Called on every snapshot tick (active-goal banner); avoid copying the whole log.
+        return session.WithEvents(events =>
         {
-            if (e.Type != SessionEventTypes.GoalChange) continue;
-            GoalChangePayload change;
-            try
+            GoalSnapshot? goal = null;
+            foreach (var e in events)
             {
-                change = SessionJson.FromElement<GoalChangePayload>(e.Data);
+                if (e.Type != SessionEventTypes.GoalChange) continue;
+                GoalChangePayload change;
+                try
+                {
+                    change = SessionJson.FromElement<GoalChangePayload>(e.Data);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
+                {
+                    continue; // tolerate malformed or foreign payloads
+                }
+                if (change.Version != PayloadVersion) continue;
+                goal = change.Goal;
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
-            {
-                continue; // tolerate malformed or foreign payloads
-            }
-            if (change.Version != PayloadVersion) continue;
-            goal = change.Goal;
-        }
-        return goal;
+            return goal;
+        });
     }
 
     /// <summary>The goal when its status is active, else null.</summary>

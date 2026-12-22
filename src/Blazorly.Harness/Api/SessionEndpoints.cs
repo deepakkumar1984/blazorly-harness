@@ -36,12 +36,14 @@ internal static class SessionEndpoints
             }));
 
         // Rich sidebar summary list (top-level chats by default; optional workspace filter & child inclusion).
-        app.MapGet("/api/session.summaries", (string? workspaceId, bool? includeChildren, SessionFacade facade) =>
+        app.MapGet("/api/session.summaries", async (string? workspaceId, bool? includeChildren, SessionFacade facade) =>
         {
             var wantChildren = includeChildren ?? false;
             var items = new List<object>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var session in facade.LiveSessions())
             {
+                seen.Add(session.Id);
                 if (!wantChildren && session.Header.ParentSession is not null) continue;
                 var ws = facade.WorkspaceOf(session);
                 var wsId = ws?.Id ?? ApiHelpers.UnfiledWorkspaceId;
@@ -65,6 +67,38 @@ internal static class SessionEndpoints
                     status = agent?.Status ?? AgentStatus.Idle,
                     archived = facade.IsArchived(session.Id),
                     eventCount = session.Seq,
+                });
+            }
+
+            // Cold sessions: show their rows from persistence metadata without opening
+            // (and retaining) every session's complete event log at boot.
+            var coldIds = (await facade.ListPersistedAsync())
+                .Select(header => header.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            coldIds.ExceptWith(seen);
+            if (coldIds.Count == 0) return Results.Json(new { sessions = items });
+            foreach (var row in await facade.ListPersistedSummariesAsync())
+            {
+                if (!coldIds.Contains(row.Id)) continue;
+                if (!wantChildren && row.ParentSession is not null) continue;
+                var ws = facade.WorkspaceOfCwd(row.Cwd);
+                var wsId = ws?.Id ?? ApiHelpers.UnfiledWorkspaceId;
+                if (!string.IsNullOrWhiteSpace(workspaceId) && !string.Equals(wsId, workspaceId.Trim(), StringComparison.Ordinal))
+                    continue;
+                items.Add(new
+                {
+                    id = row.Id,
+                    title = row.Title,
+                    createdAt = row.CreatedAt,
+                    updatedAt = row.UpdatedAt,
+                    cwd = row.Cwd,
+                    workspaceId = wsId,
+                    workspaceName = ws?.Name,
+                    parentSession = row.ParentSession,
+                    running = false,
+                    status = "idle",
+                    archived = facade.IsArchived(row.Id),
+                    eventCount = row.EventCount,
                 });
             }
             return Results.Json(new { sessions = items });

@@ -14,6 +14,7 @@ Site: [Blazorly Harness](https://harness.blazorly.com/) — features, install, a
 ## ✨ Features
 
 - **Chat web UI** — streaming agent turns, live tool cards, tasks, context usage, and delegated agents. The resizable Terminal / Run panel sits below the chat composer
+- **Terminal UI (`blazorly tui`)** — a React/Ink terminal client sharing the web app's TypeScript API client and types, with the same model, task, agent, permission, approval and slash-command state. It opens in the current directory, skips the workspace sidebar, and uses `/new`, `/resume`, `/model`, `/tasks` and `/agents` inside the transcript
 - **Change Receipts** — every coding task can carry a checkable acceptance contract. The runtime captures bash/file evidence automatically, binds it to the current workspace seal, and downgrades `proven` claims that cite missing, failed, or stale evidence. Open **Receipt** in a chat to see the proof, verify the submitted diff in a clean detached worktree, copy a PR-comment receipt, or export JSON/Markdown with `blazorly receipt <session-id> [--verify]`
 - **Workspace checkpoints** — content-addressed snapshots of the whole workspace (not just Git) before and after turns. Compare, restore with an automatic safety checkpoint, or fork the chat from a completed-turn checkpoint
 - **Earned playbooks** — verification commands that passed in receipts become reviewable proposals. Adoption requires a fresh gate run against the current tree; adopted playbooks are scoped to their workspace, injected into future prompt context, and revocable
@@ -32,7 +33,7 @@ Site: [Blazorly Harness](https://harness.blazorly.com/) — features, install, a
 - **Full workspace toolset** — bash, file read/write/edit, grep/glob, web search & fetch, LSP diagnostics, tmux awareness, session search, run_code, and any tool your MCP servers expose
 - **Durable sessions** — every turn, chat, and tool call is saved; sessions survive app restarts, browser closes, and cold-resume of sub-agents days later
 - **Harness profiles and refinement** — portable instruction/skill profiles, repeated eval comparisons, one bounded Propose–Probe–Compose round, and scoped lessons backed by execution evidence. See [commands and examples](eval/README.md)
-- **Single binary, six platforms** — self-contained install (no SDK, no Docker) for Linux, macOS, and Windows on both x64 and arm64
+- **Self-contained install, six platforms** — the release archive contains the `blazorly` launcher and its compiled Ink sidecar; no SDK, Docker, Node runtime, or browser is needed for Linux, macOS, and Windows on both x64 and arm64
 
 ---
 
@@ -76,7 +77,7 @@ powershell -c "irm https://short.do/4Au6Nz | iex"
 
 That puts `blazorly` on your PATH. Run it again to upgrade to the latest release — it verifies the checksum and atomically swaps the binary.
 
-**What you get:** a self-contained `blazorly` binary. Data lives in `~/.blazorly` (Windows: `%USERPROFILE%\.blazorly`), or the directory specified by `BLAZORLY_HOME`. No Docker, no Python, no .NET SDK.
+**What you get:** the self-contained `blazorly` launcher plus `blazorly-tui`, its compiled Ink terminal sidecar. Data lives in `~/.blazorly` (Windows: `%USERPROFILE%\.blazorly`), or the directory specified by `BLAZORLY_HOME`. No Docker, no Python, no .NET SDK, and no Node runtime.
 
 ---
 
@@ -114,6 +115,80 @@ The appearance system is built on a token layer (`wwwroot/appearance.css`) whose
 blazorly run "summarize this repo"      # headless task (current directory becomes the workspace)
 blazorly --version                       # build stamp
 ```
+
+### ⌨️ Terminal UI
+
+For an interactive session that stays in the terminal:
+
+```bash
+blazorly tui                              # new session in the current directory
+blazorly tui --continue                   # resume the newest session here
+blazorly tui --resume <session-id>        # resume a specific session
+blazorly tui --model openai/gpt-5         # switch before the first turn
+```
+
+To run it from source in **any** folder, use the absolute path to the CLI project.
+The folder you are currently in becomes the workspace:
+
+```bash
+# One-time in the checkout (Node 22+ and Bun are needed for source runs)
+(cd /absolute/path/to/blazorly-harness/src/Blazorly.Harness.App && npm ci && npm run tui:build)
+
+cd /path/to/your/project
+dotnet run --project /absolute/path/to/blazorly-harness/src/Blazorly.Harness.Cli -- tui
+
+# Resume from another folder too
+dotnet run --project /absolute/path/to/blazorly-harness/src/Blazorly.Harness.Cli -- tui --continue
+```
+
+The current directory is registered as the workspace — there is no workspace picker or
+left sidebar. Everything session-scoped is a command you can type:
+
+| Command | What it does |
+|---|---|
+| `/new` | Start a new session in this workspace |
+| `/resume` (or `/sessions`) | Pick a saved session in this workspace; `/resume <id>` works too |
+| `/model` | Pick a configured model; `/model <provider>/<model>` switches directly |
+| `/permission` / `/effort` | Pick a preset or reasoning level for this session |
+| `/tasks` / `/agents` | Open the task list or delegated-agent list; `Enter` on an agent opens its child session |
+| `/status` | Session status, context pressure, usage, queue and stats |
+| `/pending` | Answer a pending approval or agent question |
+| `/stop` | Stop the running turn |
+| `/compact`, `/plan`, `/goal`, `/review`, `/security-audit`, `/<skill>` | The same harness commands and installed skills as the web UI |
+
+Keys: `Enter` sends (and toggles the selected transcript card), `Ctrl+J` inserts a newline,
+`Tab` completes slash commands and — with an empty composer — selects the latest thought or
+tool card (`Tab`/`Shift+Tab` or `↑/↓` cycle cards, `Esc` returns to the composer), and `↑/↓`
+moves through menus/history/pickers. `PgUp/PgDn`, `Shift+↑/↓`, or the mouse wheel scrolls
+the transcript (`End` jumps back to the latest; the footer shows how many lines back you are).
+`Ctrl+C` stops a turn (then clears input; twice exits), `Ctrl+O` expands or collapses all
+thought-process blocks (`/thinking` does the same), and `Esc` closes an overlay. The inline menu appears as you type `/`;
+use `/help` inside the TUI for the full command and key reference.
+Thought blocks and tool calls stay compact like the web app's cards: a thought shows its
+duration and a tool shows its name, summary, first result line and duration. Raw output is
+not dumped into the transcript; select a card with `Tab` and press `Enter` to expand it.
+Streaming thoughts keep a one-line header instead of growing or collapsing the transcript.
+Long server commands such as `/compact` continue in the background: the header and
+composer animate with `Running /compact…`, scrolling and `/help`/`/tasks`/`/agents`/`/status`
+stay available, and the result appears when summarizing finishes.
+Long restored sessions are virtualized to the visible rows, so typing and paging through
+history stay responsive even when the transcript contains thousands of lines.
+The embedded host lists saved sessions from persistence metadata and opens only the one you
+choose — it does not preload every session's event log into memory at startup.
+
+`blazorly tui` is an [Ink](https://github.com/vadimdemedes/ink) (React for terminals)
+application. It imports the same session/model/workspace/interaction methods from
+`src/Blazorly.Harness.App/src/api/core-client.ts` and the same TypeScript DTOs used by the
+web app; the web client spreads that shared core client into its existing `api` object.
+Ink cannot render DOM or Tailwind CSS, so the view layer lives separately in
+`src/Blazorly.Harness.App/tui` as terminal React components — the same split used by
+Claude Code-style TUIs. There is no second hand-written C# client.
+
+Release installs run a compiled `blazorly-tui` sidecar, so end users do not need Node.
+From a source checkout, Bun compiles or runs that sidecar after `npm ci`. The launcher
+starts an ephemeral loopback host and passes its URL to Ink. `--url <url>` attaches to an
+already-running host (add `--token` for a non-loopback host); `--workspace <path>` overrides
+the directory. See `blazorly tui --help` for all flags.
 
 ### 🖥️ Desktop app
 
@@ -192,7 +267,10 @@ The system prompt reserves delegation for genuinely large or parallelizable work
 
 ## 🔧 Build from source
 
-Requires .NET SDK 10.0. Linux needs `cc`/`gcc` for the Landlock sandbox helper (auto-compiled on first use); macOS and Windows build and run fine without it — the confining presets just can't jail `bash`/`run_code` there.
+Requires .NET SDK 11.0. The terminal UI also needs Node 22+ and Bun to build its Ink
+sidecar. Linux needs `cc`/`gcc` for the Landlock sandbox helper (auto-compiled on first use);
+macOS and Windows build and run fine without it — the confining presets just can't jail
+`bash`/`run_code` there.
 
 ```bash
 git clone https://github.com/deepakkumar1984/blazorly-harness.git
@@ -203,6 +281,18 @@ dotnet test
 dotnet run --project src/Blazorly.Harness              # API + UI at http://localhost:5080
 dotnet run --project src/Blazorly.Harness.Cli -- run "hello"
 ```
+
+For the terminal UI, build the React/Ink sidecar once and run it from any folder:
+
+```bash
+(cd src/Blazorly.Harness.App && npm ci && npm run tui:build)
+dotnet run --project src/Blazorly.Harness.Cli -- tui
+```
+
+With Bun installed, the launcher also has a source-run fallback that executes the Ink
+entry point directly after `npm ci`. Run the Ink tests with
+`(cd src/Blazorly.Harness.App && bun test tui)` and the typecheck with
+`(cd src/Blazorly.Harness.App && npm run tui:typecheck)`.
 
 Browser appearance logic also has dependency-free JavaScript tests: `node --test tests/web/appearance.test.mjs` (Node.js 18+).
 

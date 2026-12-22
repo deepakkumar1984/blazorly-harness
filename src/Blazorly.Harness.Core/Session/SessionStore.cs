@@ -17,6 +17,13 @@ public interface ISessionPersistence
 
     Task<IReadOnlyList<SessionHeader>> ListAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Lightweight rows for the session picker. Backends should answer this from metadata
+    /// without materializing full Session event logs; the list is shown on cold start.
+    /// </summary>
+    Task<IReadOnlyList<PersistedSessionSummary>> ListSummariesAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<PersistedSessionSummary>>([]);
+
     /// <summary>Permanently removes the persisted log (and any live copy).</summary>
     Task DeleteAsync(string sessionId, CancellationToken ct = default);
 
@@ -25,6 +32,16 @@ public interface ISessionPersistence
 
     Task FlushAllAsync(CancellationToken ct = default);
 }
+
+/// <summary>One session-list row that can be shown without opening the session's event log.</summary>
+public sealed record PersistedSessionSummary(
+    string Id,
+    string Title,
+    long CreatedAt,
+    long UpdatedAt,
+    string? Cwd,
+    string? ParentSession,
+    int EventCount);
 
 public sealed record SessionMeta(string? Cwd = null, string? ParentSession = null, int DelegationDepth = 0, string? AgentPreset = null);
 
@@ -43,19 +60,25 @@ public sealed class SessionStore
     private readonly HarnessContext _ctx;
     private readonly Dictionary<string, Session> _live = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _persistFailures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FileStream> _turnLocks = new(StringComparer.Ordinal);
+    private readonly string _lockDirectory;
     private readonly object _gate = new();
 
-    public SessionStore(HarnessContext ctx, ISessionPersistence? persistence = null)
+    public SessionStore(HarnessContext ctx, ISessionPersistence? persistence = null, string? lockDirectory = null)
     {
         _ctx = ctx;
         Persistence = persistence;
+        _lockDirectory = lockDirectory ?? Path.Combine(Path.GetTempPath(), "blazorly-session-locks");
+        Directory.CreateDirectory(_lockDirectory);
+        ctx.Effect(ReleaseAllTurnLocks);
     }
 
     public ISessionPersistence? Persistence { get; }
 
-    public static SessionStore Mount(HarnessContext ctx, ISessionPersistence? persistence = null)
+    public static SessionStore Mount(
+        HarnessContext ctx, ISessionPersistence? persistence = null, string? lockDirectory = null)
     {
-        var store = new SessionStore(ctx, persistence);
+        var store = new SessionStore(ctx, persistence, lockDirectory);
         ctx.Provide(ServiceKey, store);
         return store;
     }
@@ -86,6 +109,13 @@ public sealed class SessionStore
         {
             if (_live.TryGetValue(sessionId, out var existing)) return existing;
         }
+        // A session with a turn in flight in another process is still being appended to.
+        // Loading it here would run SessionRepair against a non-tail interruption and
+        // inject synthetic end events in the middle of that turn. Refuse instead of
+        // corrupting the log; the lock disappears automatically if that process dies.
+        if (HasTurnInProgress(sessionId))
+            throw new Kernel.HarnessException("SESSION_IN_USE",
+                $"session '{sessionId}' has a turn in progress in another Blazorly process — close it or wait for the turn to finish");
         if (Persistence is null)
             throw new Kernel.HarnessException("NO_PERSISTENCE", "no persistence backend is mounted");
         var (header, events) = await Persistence.LoadAsync(sessionId, ct).ConfigureAwait(false);
@@ -94,6 +124,66 @@ public sealed class SessionStore
         var session = new Session(header, repaired);
         Attach(session, created: false);
         return session;
+    }
+
+    private string TurnLockPath(string sessionId) => Path.Combine(_lockDirectory, sessionId + ".turn.lock");
+
+    /// <summary>True while another process holds this session's in-flight-turn lock.</summary>
+    private bool HasTurnInProgress(string sessionId)
+    {
+        try
+        {
+            using var probe = new FileStream(
+                TurnLockPath(sessionId), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Marks a live turn for the lifetime of one process. Holding the file exclusively means
+    /// another host cannot mistake this mid-turn log for a crashed tail and repair it.
+    /// </summary>
+    private void AcquireTurnLock(string sessionId)
+    {
+        lock (_gate)
+        {
+            if (_turnLocks.ContainsKey(sessionId)) return;
+            try
+            {
+                _turnLocks[sessionId] = new FileStream(
+                    TurnLockPath(sessionId), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException)
+            {
+                throw new Kernel.HarnessException("SESSION_IN_USE",
+                    $"session '{sessionId}' is already running a turn in another Blazorly process");
+            }
+        }
+    }
+
+    private void ReleaseTurnLock(string sessionId)
+    {
+        FileStream? stream = null;
+        lock (_gate)
+        {
+            if (_turnLocks.Remove(sessionId, out var held)) stream = held;
+        }
+        stream?.Dispose();
+    }
+
+    private void ReleaseAllTurnLocks()
+    {
+        FileStream[] held;
+        lock (_gate)
+        {
+            held = [.. _turnLocks.Values];
+            _turnLocks.Clear();
+        }
+        foreach (var stream in held) stream.Dispose();
     }
 
     /// <summary>
@@ -151,11 +241,19 @@ public sealed class SessionStore
     public async Task<IReadOnlyList<SessionHeader>> ListPersistedAsync(CancellationToken ct = default)
         => Persistence is null ? [] : await Persistence.ListAsync(ct).ConfigureAwait(false);
 
+    /// <summary>Session-list rows straight from persistence, with no Session instances opened.</summary>
+    public Task<IReadOnlyList<PersistedSessionSummary>> ListPersistedSummariesAsync(CancellationToken ct = default)
+        => Persistence is null
+            ? Task.FromResult<IReadOnlyList<PersistedSessionSummary>>([])
+            : Persistence.ListSummariesAsync(ct);
+
     private void Attach(Session session, bool created)
     {
         lock (_gate) _live[session.Id] = session;
         session.Subscribe(e =>
         {
+            if (e.Type == SessionEventTypes.TurnStart) AcquireTurnLock(session.Id);
+            else if (e.Type == SessionEventTypes.TurnEnd) ReleaseTurnLock(session.Id);
             if (Persistence is not null)
             {
                 _ = PersistOneAsync(session, e);

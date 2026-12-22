@@ -24,7 +24,10 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     public void RenameWorkspace(string id, string name) => harness.Workspaces.Rename(id, name);
 
     public Workspace? WorkspaceOf(Core.Sessions.Session session)
-        => harness.Workspaces.ForRoot(session.Header.Cwd ?? "");
+        => WorkspaceOfCwd(session.Header.Cwd);
+
+    public Workspace? WorkspaceOfCwd(string? cwd)
+        => harness.Workspaces.ForRoot(cwd ?? "");
 
     // ---- workspace agent config (per-workspace instructions + tools; never global) ----
 
@@ -509,6 +512,10 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     public async Task<IReadOnlyList<SessionHeader>> ListPersistedAsync()
         => await harness.Sessions.ListPersistedAsync();
 
+    /// <summary>Lightweight rows for sessions that are not loaded in memory yet.</summary>
+    public Task<IReadOnlyList<PersistedSessionSummary>> ListPersistedSummariesAsync(CancellationToken ct = default)
+        => harness.Sessions.ListPersistedSummariesAsync(ct);
+
     public async Task FlushAsync(string sessionId)
     {
         if (harness.Sessions.Persistence is not null) await harness.Sessions.Persistence.FlushAsync(sessionId);
@@ -902,16 +909,19 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     {
         var title = session.LatestTitle();
         if (title is { Length: > 0 }) return title.Length > 44 ? title[..44] + "…" : title;
-        var events = session.Events;
-        for (var i = 0; i < events.Count; i++)
+        // Snapshot polling calls this several times a second while a turn streams; taking a
+        // full copy of the append-only log here allocated hundreds of MB of LOH garbage.
+        var first = session.WithEvents(events =>
         {
-            if (events[i].Type == SessionEventTypes.UserMessage)
+            for (var i = 0; i < events.Count; i++)
             {
+                if (events[i].Type != SessionEventTypes.UserMessage) continue;
                 var text = SessionEventRead.MessageOf(events[i]).FlattenText().Replace("\n", " ");
-                if (text.Length > 44) text = text[..44] + "…";
-                return text;
+                return (Found: true, Text: text.Length > 44 ? text[..44] + "…" : text);
             }
-        }
+            return (Found: false, Text: string.Empty);
+        });
+        if (first.Found) return first.Text;
         return $"Session {session.Id[^8..]}";
     }
 

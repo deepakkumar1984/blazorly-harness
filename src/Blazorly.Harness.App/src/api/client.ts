@@ -1,4 +1,5 @@
 import { getActiveEnvironmentTarget, useEnvironmentStore } from '@/stores/environments';
+import { createHarnessCoreClient } from './core-client';
 import type {
   AuthStatusResponse,
   ChangeReceipt,
@@ -21,12 +22,9 @@ import type {
   HostBrowseResponse,
   HostServiceItemDto,
   ManagedServiceConfigDto,
-  InboxResponse,
-  MissionGetResponse,
   MissionState,
   ModelInfoDto,
   PairingInviteResponse,
-  PendingInteraction,
   ProjectCommand,
   RawTrajectoryResponse,
   ReceiptVerifyResult,
@@ -34,14 +32,9 @@ import type {
   RelayEnvironmentsResponse,
   RemoteStatusResponse,
   RunSnapshot,
-  SearchHit,
   ServicesListResponse,
-  SessionSnapshot,
-  SessionSummary,
   SettingsSnapshot,
-  SlashCommand,
   StructuredTrajectoryResponse,
-  SystemInfo,
   TelemetrySnapshot,
   TerminalSnapshot,
   TerminalStatusResponse,
@@ -54,7 +47,6 @@ import type {
   WorkspaceFileDocument,
   WorkspaceFileListResponse,
   WorkspaceFileStat,
-  WorkspaceListResponse,
 } from './types';
 
 type ReceiptVerifyResultPayload = { passed: boolean; error?: string | null; results: ReceiptVerifyResult[] };
@@ -175,22 +167,26 @@ function putJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T
   });
 }
 
+// Session-scoped methods shared with the Ink terminal client. The web transport stays
+// environment-aware (local cookie, remote bearer token); the Ink transport points at
+// the embedded or supplied host URL.
+const core = createHarnessCoreClient({
+  request: (url, init) => requestJson(url, init),
+  post: (url, body, signal) => postJson(url, body, signal),
+});
+
 export const api = {
+  ...core,
+
   // ---- System & Updates ----
-  getSystemInfo: () => requestJson<SystemInfo>('/api/system.info'),
   getUpdateStatus: () => requestJson<UpdateStatus>('/api/update.status'),
   checkUpdates: () => postJson<UpdateStatus>('/api/update.check'),
   installUpdate: () => postJson<UpdateStatus>('/api/update.install'),
   restartApp: () => postJson<{ ok: boolean; error?: string }>('/api/app.restart'),
 
   // ---- Workspaces ----
-  listWorkspaces: () => requestJson<WorkspaceListResponse>('/api/workspace.list'),
-  addWorkspace: (name: string, root: string) =>
-    postJson<{ id: string; name: string; root: string }>('/api/workspace.add', { name, root }),
   renameWorkspace: (id: string, name: string) =>
     postJson<{ ok: boolean; workspace: Workspace }>('/api/workspace.rename', { id, name }),
-  setDefaultWorkspace: (id: string) =>
-    postJson<{ ok: boolean; defaultWorkspaceId: string }>('/api/workspace.setDefault', { id }),
   unlinkWorkspace: (id: string) => postJson<{ ok: boolean }>('/api/workspace.remove', { id }),
   previewWorkspaceDelete: (id: string) =>
     requestJson<WorkspaceDeletePreview>(`/api/workspace.deletePreview?id=${encodeURIComponent(id)}`),
@@ -209,50 +205,9 @@ export const api = {
   listTools: () => requestJson<ToolsListResponse>('/api/tools.list'),
 
   // ---- Sessions ----
-  listSessionSummaries: (workspaceId?: string) =>
-    requestJson<{ sessions: SessionSummary[] }>(
-      workspaceId
-        ? `/api/session.summaries?workspaceId=${encodeURIComponent(workspaceId)}`
-        : '/api/session.summaries',
-    ),
-  createSession: (workspaceId?: string) =>
-    postJson<{ id: string; workspaceId: string; cwd?: string | null }>(
-      '/api/session.create',
-      workspaceId ? { workspaceId } : undefined,
-    ),
-  getSessionSnapshot: (id: string, take = 200) =>
-    requestJson<SessionSnapshot>(
-      `/api/session.snapshot?id=${encodeURIComponent(id)}&take=${encodeURIComponent(take)}`,
-    ),
-  promptSession: (sessionId: string, content: string, mode: 'queue' | 'steer' = 'queue', attachmentIds?: string[]) =>
-    postJson<{ ok: boolean }>('/api/session.prompt', {
-      sessionId,
-      content,
-      mode,
-      attachmentIds: attachmentIds && attachmentIds.length > 0 ? attachmentIds : undefined,
-    }),
-  runCommand: (sessionId: string, content: string) =>
-    postJson<{ name: string; ok: boolean; text: string }>('/api/session.command', { sessionId, content }),
-  cancelSession: (sessionId: string) => postJson<{ ok: boolean }>('/api/session.cancel', { sessionId }),
-  renameSession: (sessionId: string, content: string) =>
-    postJson<{ ok: boolean }>('/api/session.rename', { sessionId, content }),
-  archiveSession: (sessionId: string, archived: boolean) =>
-    postJson<{ ok: boolean }>('/api/session.archive', { sessionId, archived }),
   deleteSession: (sessionId: string) => postJson<{ ok: boolean }>('/api/session.delete', { sessionId }),
   forkSession: (sessionId: string, atSeq?: number) =>
     postJson<{ id: string }>('/api/session.fork', { sessionId, atSeq }),
-  setSessionModel: (sessionId: string, provider: string, model: string, reasoningEffort?: string | null) =>
-    postJson<{ ok: boolean; provider: string; model: string; reasoningEffort?: string | null; maxTokens: number }>(
-      '/api/session.setModel',
-      reasoningEffort === undefined
-        ? { sessionId, provider, model }
-        : { sessionId, provider, model, reasoningEffort },
-    ),
-  setSessionSandbox: (sessionId: string, mode: string) =>
-    postJson<{ ok: boolean; mode: string }>('/api/session.setSandbox', { sessionId, mode }),
-  searchSessions: (q: string) =>
-    requestJson<{ hits: SearchHit[] }>(`/api/session.search?q=${encodeURIComponent(q)}`),
-  listSessionCommands: () => requestJson<{ commands: SlashCommand[] }>('/api/session.commands'),
   listFileCandidates: (sessionId: string, q?: string, signal?: AbortSignal) =>
     requestJson<{ files: FileCandidate[] }>(
       `/api/session.files?sessionId=${encodeURIComponent(sessionId)}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
@@ -264,8 +219,6 @@ export const api = {
     form.append('file', file, file.name || 'pasted-file');
     return requestJson<UploadedFile>('/api/session.uploadFile', { method: 'POST', body: form });
   },
-  clearTodos: (sessionId: string, mode: 'completed' | 'all' = 'completed') =>
-    postJson<{ ok: boolean; cleared: number }>('/api/session.todos.clear', { sessionId, mode }),
   dismissDelegation: (sessionId: string, childSessionId: string) =>
     postJson<{ ok: boolean }>('/api/session.delegations.dismiss', { sessionId, childSessionId }),
   clearDelegations: (sessionId: string, mode: 'settled' | 'all' = 'settled') =>
@@ -280,12 +233,6 @@ export const api = {
     postJson<DocsPreviewResponse>('/api/session.docs-preview', { sessionId, depth }),
   generateDocs: (sessionId: string, depth = 0) =>
     postJson<DocsGenerateResponse>('/api/session.docs-generate', { sessionId, depth }),
-  getPendingInteractions: (sessionId?: string) =>
-    requestJson<{ interactions: PendingInteraction[] }>(
-      sessionId ? `/api/interaction.pending?sessionId=${encodeURIComponent(sessionId)}` : '/api/interaction.pending',
-    ),
-  answerInteraction: (id: string, answer: string) =>
-    postJson<{ ok: boolean }>('/api/interaction.answer', { id, answer }),
 
   // ---- Change Receipts ----
   getReceipt: (sessionId: string) =>
@@ -347,8 +294,6 @@ export const api = {
     postJson<{ playbook: EarnedPlaybook }>('/api/playbooks.reject', { sessionId, id }),
 
   // ---- Missions & inbox ----
-  getMission: (sessionId: string) =>
-    requestJson<MissionGetResponse>(`/api/mission.get?sessionId=${encodeURIComponent(sessionId)}`),
   setMission: (payload: {
     sessionId: string;
     title?: string;
@@ -357,7 +302,6 @@ export const api = {
     maxMinutes?: number | null;
     maxCostUsd?: number | null;
   }) => postJson<{ mission: MissionState }>('/api/mission.set', payload),
-  getInbox: () => requestJson<InboxResponse>('/api/inbox.list'),
 
   // ---- Model portfolio & cost ----
   getPortfolio: () => requestJson<PortfolioSnapshot>('/api/portfolio.get'),
@@ -375,7 +319,6 @@ export const api = {
   }) => putJson<PortfolioSnapshot>('/api/portfolio.set', payload),
 
   // ---- Settings & Providers ----
-  getSettings: () => requestJson<SettingsSnapshot>('/api/settings'),
   updateSettings: (patch: Record<string, unknown>) => putJson<SettingsSnapshot>('/api/settings', patch),
   saveProvider: (payload: {
     isCustom: boolean;

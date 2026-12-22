@@ -104,7 +104,21 @@ public class SessionRobustnessTests
         session.Append(SessionEventTypes.StepStart, new SessionPayloads.StepStart(1, 1));
         await PollAsync(() => persistence.Count("session-repair-tail") == 3, "initial appends to land");
 
+        // While that turn is live, a second host must refuse to open and "repair" the log
+        // instead of inserting synthetic end events into the middle of the stream.
+        await using (var probeCtx = HarnessContext.CreateRoot())
+        {
+            var probeStore = SessionStore.Mount(probeCtx, persistence);
+            var conflict = await Assert.ThrowsAsync<HarnessException>(
+                () => probeStore.OpenAsync("session-repair-tail"));
+            Assert.Equal("SESSION_IN_USE", conflict.Code);
+            Assert.Equal(3, persistence.Count("session-repair-tail"));
+        }
+
         // Simulated restart: a fresh store over the same backend reopens the open tail.
+        // Disposing the old context releases its in-flight-turn lock, as exiting the old
+        // process would. (A second live process must see SESSION_IN_USE instead.)
+        await ctx1.DisposeAsync();
         await using var ctx2 = HarnessContext.CreateRoot();
         var store2 = SessionStore.Mount(ctx2, persistence);
         var reopened = await store2.OpenAsync("session-repair-tail");

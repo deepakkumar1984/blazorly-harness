@@ -390,6 +390,12 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
     /// <summary>Applies per-workspace agent configuration (custom instructions + tool allow-list).</summary>
     public WorkspaceAgentService? WorkspaceAgents { get; private set; }
     public HarnessSettings Settings { get; private set; } = new();
+    /// <summary>
+    /// Reopen persisted sessions during boot so sidebar/search see them on a cold browser start.
+    /// Embedded hosts (the terminal UI) disable this and list sessions from persistence metadata,
+    /// opening only the session the user picks instead of retaining every event log in memory.
+    /// </summary>
+    public bool PreloadSessionsOnStart { get; set; } = true;
 
     private readonly Dictionary<string, IDisposable> _routeEffects = new(StringComparer.Ordinal);
     private IDisposable? _workspaceAgentEvents;
@@ -520,7 +526,7 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         Loop.IdentityOverride = ctx => WorkspaceAgents?.CustomInstructionsFor(ctx.Cwd ?? ctx.Agent?.Session.Header.Cwd);
         Loop.AnswerStyleProvider = _ => Settings.AnswerStyle;
         Loop.TokenSaverProvider = _ => new TokenSaverPromptOptions(Settings.TokenSaverTerseOutput, Settings.TokenSaverMinimalCode);
-        await ReattachPersistedSessionsAsync().ConfigureAwait(false);
+        if (PreloadSessionsOnStart) await ReattachPersistedSessionsAsync().ConfigureAwait(false);
     }
 
     /// <summary>Plugin names in the order they applied; useful diagnostics and tests.</summary>

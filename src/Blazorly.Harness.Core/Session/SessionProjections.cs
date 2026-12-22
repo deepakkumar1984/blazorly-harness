@@ -87,15 +87,20 @@ public sealed class SessionProjectionService
 
     private object Typed<T>(Session session, string name, Func<IReadOnlyList<SessionEvent>, T> fold)
     {
-        var events = session.Events;
-        lock (_gate)
+        // Stats is read on every snapshot tick while a turn streams. session.Events copies
+        // the whole log, which turned a 55K-event session into ~1 GB of LOH garbage in a
+        // few minutes; fold under the session lock instead.
+        var (count, value) = session.WithEvents(events =>
         {
-            if (_cache.TryGetValue((session.Id, name), out var cached) && cached.Count == events.Count)
-                return cached.Value;
-            var value = fold(events)!;
-            _cache[(session.Id, name)] = (events.Count, value);
-            return value;
-        }
+            lock (_gate)
+            {
+                if (_cache.TryGetValue((session.Id, name), out var cached) && cached.Count == events.Count)
+                    return (events.Count, cached.Value);
+            }
+            return (events.Count, (object)fold(events)!);
+        });
+        lock (_gate) _cache[(session.Id, name)] = (count, value);
+        return value;
     }
 
     private async Task<IReadOnlyList<SessionEvent>> LoadPersistedAsync(string sessionId, CancellationToken ct)

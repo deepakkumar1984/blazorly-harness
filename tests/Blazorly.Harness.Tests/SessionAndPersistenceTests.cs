@@ -329,6 +329,39 @@ public class PersistenceTests : IDisposable
         Assert.Contains(listed, h => h.Id == "session-listed");
     }
 
+    [Fact]
+    public async Task SummaryRowsComeFromPersistenceMetadata()
+    {
+        var header = new SessionHeader { Id = "session-summary-12345678", CreatedAt = 7_000, Cwd = "/tmp/proj" };
+        var session = new Session(header);
+        session.Append(SessionEventTypes.TurnStart, new SessionPayloads.TurnStart(1));
+        session.Append(SessionEventTypes.UserMessage, Message.CreateUserText("fix the parser"),
+            new Session.AppendOptions(SurfaceOp: new SurfaceOp.Append()));
+        session.Append(SessionEventTypes.SessionTitle, new SessionPayloads.SessionTitlePayload("Parser fix", [], "user"));
+        session.Append(SessionEventTypes.TurnEnd, new SessionPayloads.TurnEnd(1, new TurnEndReason.Completed()));
+
+        var jsonl = new JsonlSessionPersistence(Path.Combine(_root, "jsonl"));
+        await jsonl.CreateAsync(header);
+        await jsonl.AppendAsync(header.Id, session.Events);
+        var fromJsonl = Assert.Single(await jsonl.ListSummariesAsync());
+        Assert.Equal(header.Id, fromJsonl.Id);
+        Assert.Equal("Parser fix", fromJsonl.Title);
+        Assert.Equal(session.Events.Count, fromJsonl.EventCount);
+        Assert.Equal(session.Events[^1].Time, fromJsonl.UpdatedAt);
+        Assert.Equal(header.Cwd, fromJsonl.Cwd);
+        Assert.Equal(header.ParentSession, fromJsonl.ParentSession);
+
+        using var sqlite = new SqliteSessionPersistence(Path.Combine(_root, "summaries.db"));
+        await sqlite.CreateAsync(header);
+        await sqlite.AppendAsync(header.Id, session.Events);
+        var fromSqlite = Assert.Single(await sqlite.ListSummariesAsync());
+        Assert.Equal(fromJsonl.Id, fromSqlite.Id);
+        Assert.Equal(fromJsonl.Title, fromSqlite.Title);
+        Assert.Equal(fromJsonl.EventCount, fromSqlite.EventCount);
+        Assert.Equal(fromJsonl.UpdatedAt, fromSqlite.UpdatedAt);
+        Assert.Equal(fromJsonl.Cwd, fromSqlite.Cwd);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }

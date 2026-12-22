@@ -80,7 +80,8 @@ public static class UiHost
         UiArgs uiArgs,
         UiAccessGate gate,
         RemoteAccessStore? explicitRemoteStore = null,
-        bool enableAutoUpdateCheck = true)
+        bool enableAutoUpdateCheck = true,
+        bool preloadSessions = true)
     {
         var builder = WebApplication.CreateBuilder(args);
 
@@ -162,6 +163,7 @@ public static class UiHost
 
         // Boot the harness composition before serving anything.
         var bootstrapper = app.Services.GetRequiredService<HarnessBootstrapper>();
+        bootstrapper.PreloadSessionsOnStart = preloadSessions;
         await bootstrapper.StartAsync(default);
         _ = app.Services.GetRequiredService<RemoteAccessStore>(); // ensure attached to gate
         var interactions = app.Services.GetRequiredService<UiInteractions>();

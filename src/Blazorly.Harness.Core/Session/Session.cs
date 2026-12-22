@@ -41,6 +41,16 @@ public sealed class Session
         get { lock (_gate) return [.. _log]; }
     }
 
+    /// <summary>
+    /// Reads the live log under the session lock without copying it. Use for quick folds on
+    /// hot paths (stats, title derivation); the list is only valid inside the callback.
+    /// </summary>
+    public T WithEvents<T>(Func<IReadOnlyList<SessionEvent>, T> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        lock (_gate) return read(_log);
+    }
+
     public IReadOnlyList<SessionEvent> ReadEvents(int startIndex, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(startIndex);

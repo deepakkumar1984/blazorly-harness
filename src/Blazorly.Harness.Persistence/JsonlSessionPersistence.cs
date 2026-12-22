@@ -91,6 +91,77 @@ public sealed class JsonlSessionPersistence : ISessionPersistence
         }, ct);
     }
 
+    public Task<IReadOnlyList<PersistedSessionSummary>> ListSummariesAsync(CancellationToken ct = default)
+    {
+        return WrapIo<IReadOnlyList<PersistedSessionSummary>>(async () =>
+        {
+            var summaries = new List<PersistedSessionSummary>();
+            if (!Directory.Exists(_root)) return (IReadOnlyList<PersistedSessionSummary>)summaries;
+            foreach (var projectDir in Directory.EnumerateDirectories(_root))
+            {
+                foreach (var sessionDir in Directory.EnumerateDirectories(projectDir))
+                {
+                    var file = Path.Combine(sessionDir, "session.jsonl");
+                    if (!File.Exists(file)) continue;
+                    try
+                    {
+                        await using var stream = File.OpenRead(file);
+                        using var reader = new StreamReader(stream, Encoding.UTF8);
+                        var first = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                        if (first is null) continue;
+                        if (JsonSerializer.Deserialize<StorageHeader>(first, EventJson) is not { } record) continue;
+                        var header = record.ToHeader();
+                        var count = 0;
+                        var updatedAt = header.CreatedAt;
+                        string? latestTitle = null;
+                        string? firstUser = null;
+                        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+                        {
+                            if (line.Length == 0) continue;
+                            StorageEvent? stored;
+                            try
+                            {
+                                stored = JsonSerializer.Deserialize<StorageEvent>(line, EventJson);
+                            }
+                            catch (JsonException)
+                            {
+                                break; // torn tail; do not count partial records
+                            }
+                            if (stored is null) continue;
+                            count++;
+                            if (stored.Time > updatedAt) updatedAt = stored.Time;
+                            if (stored.Type == SessionEventTypes.SessionTitle)
+                            {
+                                try { latestTitle = SessionEventRead.TitleOf(stored.ToEvent()); }
+                                catch (Exception ex) when (ex is not OperationCanceledException) { }
+                            }
+                            else if (firstUser is null && stored.Type == SessionEventTypes.UserMessage)
+                            {
+                                try { firstUser = SessionEventRead.MessageOf(stored.ToEvent()).FlattenText().Replace("\n", " "); }
+                                catch (Exception ex) when (ex is not OperationCanceledException) { }
+                            }
+                        }
+                        var title = !string.IsNullOrEmpty(latestTitle)
+                            ? ClipTitle(latestTitle)
+                            : !string.IsNullOrEmpty(firstUser)
+                                ? ClipTitle(firstUser)
+                                : $"Session {(header.Id.Length > 8 ? header.Id[^8..] : header.Id)}";
+                        summaries.Add(new PersistedSessionSummary(
+                            header.Id, title, header.CreatedAt, updatedAt, header.Cwd, header.ParentSession, count));
+                    }
+                    catch (Exception ex) when (ex is IOException or JsonException)
+                    {
+                        // unreadable sessions are skipped in listings
+                    }
+                }
+            }
+            summaries.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
+            return (IReadOnlyList<PersistedSessionSummary>)summaries;
+        }, ct);
+    }
+
+    private static string ClipTitle(string title) => title.Length > 44 ? title[..44] + "…" : title;
+
     /// <summary>All committed lines; a torn final line (file not ending in newline) is discarded.</summary>
     private static async Task<List<string>> ReadCommittedLines(string path, CancellationToken ct)
     {
