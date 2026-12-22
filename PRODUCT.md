@@ -52,9 +52,9 @@ V1 limits that must stay honest: clean verification needs a Git repository and a
 ## Evidence on Hand
 
 - Current product screenshots in `website/static/img/ui-*.webp` and the demo in `website/static/video/`.
-- The shipped feature set and release narrative in `release-notes/v0.27.0.md` and `release-notes/v0.27.1.md`.
+- The shipped feature set and release narrative in `release-notes/v0.27.0.md`, `release-notes/v0.27.1.md`, and `release-notes/v0.28.0.md`.
 - The public repository at `github.com/deepakkumar1984/blazorly-harness`, including tests, installer scripts, and desktop packaging docs.
-- Live release `v0.27.1` with platform archives, checksums, installers, and macOS desktop `.dmg`/`.zip`.
+- Live release `v0.28.0` with platform archives, checksums, installers, and macOS desktop `.dmg`/`.zip`.
 - No customer testimonials, case studies, pricing, or independent benchmarks exist. Do not fabricate them.
 
 ## Product Principles
