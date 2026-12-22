@@ -465,20 +465,40 @@ function ReasoningBlockView({
   durationMs?: number | null;
 }) {
   const [open, setOpen] = useState(active);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followLiveRef = useRef(true);
 
   useEffect(() => {
     setOpen(active);
   }, [active]);
 
+  useEffect(() => {
+    if (active) followLiveRef.current = true;
+  }, [active]);
+
   const trimmed = text.trim();
 
+  // Keep the newest thinking visible while it streams, but only while the reader is at
+  // the bottom of the panel. Scrolling up inside a long thought should hold its position.
+  useLayoutEffect(() => {
+    if (!open || !active || !followLiveRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [active, open, trimmed]);
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (!active) return;
+    const el = e.currentTarget;
+    followLiveRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+  };
+
   return (
-    <div className="rounded-xl border border-neutral-200 bg-neutral-50/70">
+    <div className="flex max-h-[25dvh] flex-col overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50/70">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-xs text-neutral-500 transition-colors hover:text-neutral-900"
+        className="flex w-full shrink-0 cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-xs text-neutral-500 transition-colors hover:text-neutral-900"
       >
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         <Brain className="h-3.5 w-3.5" />
@@ -490,7 +510,16 @@ function ReasoningBlockView({
         )}
       </button>
       {open && (
-        <div className="border-t border-neutral-100 px-3 py-2">
+        <div
+          ref={scrollRef}
+          role="region"
+          aria-label="Thought process details"
+          tabIndex={0}
+          onScroll={handleScroll}
+          // Layout containment keeps the tall markdown scroller's overflow inside this panel
+          // instead of inflating the transcript's scroll height and stranding it in blank space.
+          className="min-h-0 overflow-y-auto overscroll-contain border-t border-neutral-100 px-3 py-2 [contain:layout] [scrollbar-gutter:stable]"
+        >
           <MarkdownView markdown={trimmed} settled={!active} compact />
         </div>
       )}
