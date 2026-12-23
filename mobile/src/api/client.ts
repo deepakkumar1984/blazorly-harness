@@ -68,29 +68,48 @@ export function parseScannedQrPayload(raw: string): {
 } | null {
   try {
     const trimmed = raw.trim();
-    if (trimmed.startsWith('blazorly://pair')) {
+    if (!trimmed) return null;
+
+    if (/^blazorly:\/\//i.test(trimmed)) {
       const parsed = new URL(trimmed);
+      if (parsed.hostname.toLowerCase() !== 'pair') return null;
       const url = parsed.searchParams.get('url');
-      const code = parsed.searchParams.get('code') ?? undefined;
-      const token = parsed.searchParams.get('token') ?? undefined;
-      const name = parsed.searchParams.get('name') ?? undefined;
       if (!url) return null;
-      return { baseUrl: url.replace(/\/+$/, ''), pairingCode: code, token, name };
-    }
-    if (/^https?:\/\//i.test(trimmed)) {
-      const parsed = new URL(trimmed);
-      const pair = parsed.searchParams.get('pair') ?? undefined;
-      const token = parsed.searchParams.get('token') ?? undefined;
       return {
-        baseUrl: `${parsed.protocol}//${parsed.host}`,
-        pairingCode: pair,
-        token,
+        baseUrl: normalizeHttpBase(url),
+        pairingCode: parsed.searchParams.get('code') ?? undefined,
+        token: parsed.searchParams.get('token') ?? undefined,
+        name: parsed.searchParams.get('name') ?? undefined,
       };
     }
-    return null;
+
+    const parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+
+    const nested = parsed.searchParams.get('pair_deeplink');
+    if (nested) {
+      const fromDeepLink = parseScannedQrPayload(nested);
+      if (fromDeepLink) return fromDeepLink;
+    }
+
+    return {
+      baseUrl: normalizeHttpBase(trimmed),
+      pairingCode: parsed.searchParams.get('pair') ?? undefined,
+      token: parsed.searchParams.get('token') ?? undefined,
+    };
   } catch {
     return null;
   }
+}
+
+function normalizeHttpBase(raw: string): string {
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`;
+  const parsed = new URL(withScheme);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Pairing links must use http:// or https://');
+  }
+  const path = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.protocol}//${parsed.host}${path === '/' ? '' : path}`;
 }
 
 export const mobileApi = {

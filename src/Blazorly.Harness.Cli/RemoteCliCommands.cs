@@ -134,6 +134,7 @@ internal static class RemoteCliCommands
             Console.WriteLine($"  Pairing code (10 min):  {code}");
             Console.WriteLine($"  Browser / Mobile URL:   {webPairUrl}");
             Console.WriteLine($"  App deep link:          {deepLink}");
+            Console.WriteLine("  Use one of these once — the code is consumed by the first successful pairing.");
             Console.WriteLine();
             return 0;
         }

@@ -270,7 +270,7 @@ public sealed class RemoteAccessStore
             var invite = _state.PairingInvites.FirstOrDefault(candidate =>
                 FixedEquals(candidate.CodeHash, codeHash));
             if (invite is null)
-                return (false, null, null, "Invalid or expired pairing code. Generate a fresh code and try again.");
+                return (false, null, null, "Pairing code is invalid, already used, or expired. Generate a fresh code and try again.");
 
             _state.PairingInvites.Remove(invite);
             var (token, record) = CreateDeviceLocked(deviceName, platform);

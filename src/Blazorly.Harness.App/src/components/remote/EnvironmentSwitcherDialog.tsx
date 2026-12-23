@@ -19,6 +19,7 @@ import { DepthOutlineButton, SegmentedToggleButton, ThreeDButton } from '@/compo
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { parsePairingInput } from '@/lib/pairing-link';
 import { cn } from '@/lib/utils';
 import { useEnvironmentStore } from '@/stores/environments';
 
@@ -56,6 +57,7 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
   const [directAuthKind, setDirectAuthKind] = useState<'code' | 'token'>('code');
   const [directSecret, setDirectSecret] = useState('');
   const [directBusy, setDirectBusy] = useState(false);
+  const [directError, setDirectError] = useState<string | null>(null);
 
   const syncRelay = useCallback(async () => {
     if (!relayAccount) return;
@@ -121,24 +123,52 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
 
   const handleDirectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!directUrl.trim() || !directSecret.trim()) return;
+    setDirectError(null);
+    const target = parsePairingInput(directUrl);
+    if (!target) {
+      const message = 'Enter a host URL such as http://192.168.1.20:5080, or paste a complete pairing link.';
+      setDirectError(message);
+      toast.error(message);
+      return;
+    }
+
+    let credential = directSecret.trim();
+    let useToken = directAuthKind === 'token';
+    if (!credential) {
+      if (target.pairingCode) {
+        credential = target.pairingCode;
+        useToken = false;
+      } else if (target.token) {
+        credential = target.token;
+        useToken = true;
+      }
+    }
+    if (!credential) {
+      const message = useToken
+        ? 'Paste the access token, or include it in a complete pairing link.'
+        : 'Enter the 6-digit code, or paste a complete pairing link.';
+      setDirectError(message);
+      toast.error(message);
+      return;
+    }
+
     setDirectBusy(true);
     try {
-      let cleanBase = directUrl.trim().replace(/\/+$/, '');
-      if (!/^https?:\/\//i.test(cleanBase)) cleanBase = `http://${cleanBase}`;
-
       const unlocked = await api.unlockHost(
-        directAuthKind === 'code'
-          ? { pairingCode: directSecret.trim(), deviceName: 'Blazorly Client', platform: 'desktop-web' }
-          : { token: directSecret.trim(), deviceName: 'Blazorly Client', platform: 'desktop-web' },
-        cleanBase,
+        useToken
+          ? { token: credential, deviceName: 'Blazorly Client', platform: 'desktop-web' }
+          : { pairingCode: credential, deviceName: 'Blazorly Client', platform: 'desktop-web' },
+        target.baseUrl,
       );
+      if (!unlocked || typeof unlocked.environmentId !== 'string' || typeof unlocked.token !== 'string') {
+        throw new Error('That URL did not return a Blazorly pairing response. Check that it points to the Blazorly host.');
+      }
 
       const envId = `direct:${unlocked.environmentId}`;
       upsertEnvironment({
         id: envId,
-        name: unlocked.machineName || cleanBase,
-        baseUrl: cleanBase,
+        name: unlocked.machineName || target.name || target.baseUrl,
+        baseUrl: target.baseUrl,
         token: unlocked.token,
         platform: unlocked.platform,
         version: unlocked.version,
@@ -150,7 +180,11 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
       setAddMode('none');
       await handleSelectEnvironment(envId);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not pair with remote machine');
+      const message = err instanceof TypeError
+        ? `Could not reach ${target.baseUrl}. Check that it is reachable from this device and Blazorly is running.`
+        : err instanceof Error ? err.message : 'Could not pair with remote machine';
+      setDirectError(message);
+      toast.error(message);
     } finally {
       setDirectBusy(false);
     }
@@ -289,7 +323,13 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
                 <Cloud className="h-3.5 w-3.5" />
                 {relayAccount ? 'Switch Relay Account' : 'Sign in with Relay'}
               </DepthOutlineButton>
-              <ThreeDButton size="sm" onClick={() => setAddMode('direct')}>
+              <ThreeDButton
+                size="sm"
+                onClick={() => {
+                  setDirectError(null);
+                  setAddMode('direct');
+                }}
+              >
                 <Link2 className="h-3.5 w-3.5" />
                 Connect Direct / Tailscale
               </ThreeDButton>
@@ -358,7 +398,10 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
                   aria-label="Direct credential type"
                   size="xs"
                   value={directAuthKind}
-                  onValueChange={(v) => setDirectAuthKind(v as 'code' | 'token')}
+                  onValueChange={(v) => {
+                    setDirectAuthKind(v as 'code' | 'token');
+                    setDirectError(null);
+                  }}
                   options={[
                     { value: 'code', label: '6-digit code' },
                     { value: 'token', label: 'Access token' },
@@ -368,18 +411,34 @@ export function EnvironmentSwitcherDialog({ open, onOpenChange }: EnvironmentSwi
 
               <Input
                 value={directUrl}
-                onChange={(e) => setDirectUrl(e.target.value)}
-                placeholder="http://100.x.y.z:5080"
+                onChange={(e) => {
+                  setDirectUrl(e.target.value);
+                  setDirectError(null);
+                }}
+                placeholder="http://100.x.y.z:5080 or paste a pairing link"
                 required
               />
               <Input
                 type={directAuthKind === 'token' ? 'password' : 'text'}
                 value={directSecret}
-                onChange={(e) => setDirectSecret(e.target.value)}
+                onChange={(e) => {
+                  setDirectSecret(e.target.value);
+                  setDirectError(null);
+                }}
                 placeholder={directAuthKind === 'code' ? '842-910 (from `blazorly pair`)' : 'Paste host or device token'}
                 className="font-mono"
-                required
               />
+              <p className="text-[0.6875rem] leading-relaxed text-neutral-500">
+                A pairing code is single-use. You can leave the code empty after pasting a complete pairing link.
+              </p>
+              {directError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2.5 py-2 text-xs text-[var(--danger-text)]"
+                >
+                  {directError}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2">
                 <DepthOutlineButton size="xs" type="button" onClick={() => setAddMode('none')}>

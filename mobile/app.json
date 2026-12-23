@@ -10,7 +10,12 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.blazorly.harness.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan Blazorly QR codes to pair your phone with your desktop or remote server."
+        "NSCameraUsageDescription": "Scan Blazorly QR codes to pair your phone with your desktop or remote server.",
+        "NSLocalNetworkUsageDescription": "Blazorly connects to your paired computer on your local network or Tailscale.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSAllowsArbitraryLoads": true
+        }
       }
     },
     "android": {
@@ -24,7 +29,15 @@
           "cameraPermission": "Allow Blazorly to scan pairing QR codes."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ]
   }
 }

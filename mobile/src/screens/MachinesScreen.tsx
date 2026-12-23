@@ -156,6 +156,9 @@ export function MachinesScreen({ onConnected }: { onConnected?: () => void }) {
         deviceName: deviceName.trim() || 'Blazorly Mobile',
         platform: Platform.OS,
       });
+      if (!unlocked || typeof unlocked.environmentId !== 'string' || typeof unlocked.token !== 'string') {
+        throw new Error('That URL did not return a Blazorly pairing response. Check that it points to the Blazorly host.');
+      }
       upsertEnvironment(
         {
           id: `direct:${unlocked.environmentId}`,
@@ -179,8 +182,31 @@ export function MachinesScreen({ onConnected }: { onConnected?: () => void }) {
 
   const handleDirectConnect = async () => {
     if (!hostUrl.trim()) return;
-    let cleanBase = hostUrl.trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//i.test(cleanBase)) cleanBase = `http://${cleanBase}`;
+    const target = parseScannedQrPayload(hostUrl);
+    if (!target) {
+      Alert.alert('Invalid Host URL', 'Enter a host URL like http://192.168.1.20:5080, or paste a complete pairing link.');
+      return;
+    }
+    const cleanBase = target.baseUrl;
+
+    let credential = secretInput.trim();
+    let useToken = directMethod === 'token';
+    if (!credential && target.pairingCode) {
+      credential = target.pairingCode;
+      useToken = false;
+    } else if (!credential && target.token) {
+      credential = target.token;
+      useToken = true;
+    }
+    if (directMethod !== 'approve' && !credential) {
+      Alert.alert(
+        'Missing Credential',
+        directMethod === 'code'
+          ? 'Enter the 6-digit code, or paste a complete pairing link.'
+          : 'Paste the access token, or paste a complete pairing link.',
+      );
+      return;
+    }
 
     setDirectBusy(true);
     try {
@@ -198,17 +224,16 @@ export function MachinesScreen({ onConnected }: { onConnected?: () => void }) {
         return;
       }
 
-      if (!secretInput.trim()) return;
       const unlocked = await mobileApi.unlockHost(cleanBase, {
-        pairingCode: directMethod === 'code' ? secretInput.trim() : undefined,
-        token: directMethod === 'token' ? secretInput.trim() : undefined,
+        pairingCode: useToken ? undefined : credential,
+        token: useToken ? credential : undefined,
         deviceName: deviceName.trim() || 'Blazorly Mobile',
         platform: Platform.OS,
       });
       upsertEnvironment(
         {
           id: `direct:${unlocked.environmentId}`,
-          name: unlocked.machineName,
+          name: unlocked.machineName || target.name || target.baseUrl,
           baseUrl: cleanBase,
           token: unlocked.token,
           via: 'direct',
@@ -398,7 +423,7 @@ export function MachinesScreen({ onConnected }: { onConnected?: () => void }) {
         <TextInput
           value={hostUrl}
           onChangeText={setHostUrl}
-          placeholder="Host URL (http://100.x.y.z:5080)"
+          placeholder="Host URL or pairing link (http://100.x.y.z:5080)"
           placeholderTextColor={palette.textMuted}
           autoCapitalize="none"
           style={[styles.input, { color: palette.text, borderColor: palette.border, backgroundColor: palette.surface }]}
