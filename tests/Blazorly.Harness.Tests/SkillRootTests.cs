@@ -95,4 +95,62 @@ public sealed class SkillRootTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void Load_StripsFrontmatter_AndReturnsActualSkillFolderDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "blz-skills-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // Folder name differs from frontmatter name: dir must be the folder containing SKILL.md.
+            var dir = WriteSkill(root, "folder-dir", "folder skill");
+            File.WriteAllText(Path.Combine(dir, "SKILL.md"),
+                "---\nname: frontmatter-name\ndescription: test skill\n---\n\n# Title\r\nRun <skill-base-dir>/scripts/run.sh and read reference/a.md");
+            var loaded = new SkillsService(root).Load("frontmatter-name");
+            Assert.NotNull(loaded);
+            Assert.Equal(Path.GetFullPath(dir), loaded!.Dir);
+            Assert.False(string.IsNullOrEmpty(loaded.Body));
+            Assert.DoesNotContain("description:", loaded.Body);
+            Assert.StartsWith("# Title", loaded.Body);
+            Assert.Contains("<skill-base-dir>/scripts/run.sh", loaded.Body);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WorkspaceRoots_OverrideGlobalAndAreGatedByFlag()
+    {
+        var globalRoot = Path.Combine(Path.GetTempPath(), "blz-global-" + Guid.NewGuid().ToString("N"));
+        var ws = Path.Combine(Path.GetTempPath(), "blz-ws-" + Guid.NewGuid().ToString("N"));
+        var blazorlySkill = Path.Combine(ws, ".blazorly", "skills", "shared-name");
+        var agentsSkill = Path.Combine(ws, ".agents", "skills", "ws-agents-only");
+        try
+        {
+            WriteSkill(globalRoot, "shared-name", "global version");
+            Directory.CreateDirectory(blazorlySkill);
+            File.WriteAllText(Path.Combine(blazorlySkill, "SKILL.md"),
+                "---\nname: shared-name\ndescription: workspace blazorly version\n---\n\nWS-BODY");
+            Directory.CreateDirectory(agentsSkill);
+            File.WriteAllText(Path.Combine(agentsSkill, "SKILL.md"),
+                "---\nname: ws-agents-only\ndescription: workspace agents version\n---\n\nAGENTS-BODY");
+
+            var withWs = new SkillsService([globalRoot], includeWorkspaceRoots: true);
+            Assert.Equal("workspace blazorly version", withWs.Load("shared-name", ws)!.Description);
+            Assert.NotNull(withWs.Load("ws-agents-only", ws));
+            // Without workspaceRoot (or with flag off), workspace skills are invisible.
+            Assert.Equal("global version", withWs.Load("shared-name")!.Description);
+            Assert.Null(withWs.Load("ws-agents-only"));
+            var isolated = new SkillsService([globalRoot], includeWorkspaceRoots: false);
+            Assert.Equal("global version", isolated.Load("shared-name", ws)!.Description);
+            Assert.Null(isolated.Load("ws-agents-only", ws));
+        }
+        finally
+        {
+            Directory.Delete(globalRoot, recursive: true);
+            Directory.Delete(ws, recursive: true);
+        }
+    }
 }

@@ -5,6 +5,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { UnlockGate } from '@/components/remote/UnlockGate';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { CodeGraphPage } from '@/pages/CodeGraphPage';
 import { CodePage } from '@/pages/CodePage';
 import { HomePage } from '@/pages/HomePage';
 import { InboxPage } from '@/pages/InboxPage';
@@ -46,6 +47,7 @@ export function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/session/:sessionId" element={<SessionPage />} />
                 <Route path="/code" element={<CodePage />} />
+                <Route path="/graph" element={<CodeGraphPage />} />
                 <Route path="/inbox" element={<InboxPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

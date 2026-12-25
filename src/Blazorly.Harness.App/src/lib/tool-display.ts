@@ -2,6 +2,7 @@ const TOOL_NAMES: Record<string, string> = {
   ask_user_question: 'Ask a question',
   attachments: 'Attachments',
   bash: 'Run command',
+  code_graph: 'Code graph',
   edit: 'Edit file',
   exit_plan_mode: 'Plan review',
   glob: 'Find files',

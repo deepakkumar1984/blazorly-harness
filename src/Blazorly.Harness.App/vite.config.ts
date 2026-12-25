@@ -30,6 +30,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/mermaid')) return 'mermaid-vendor';
+          if (id.includes('node_modules/three')) return 'three-vendor';
           if (id.includes('node_modules/@codemirror') || id.includes('node_modules/codemirror') || id.includes('node_modules/@lezer')) {
             return 'codemirror-vendor';
           }

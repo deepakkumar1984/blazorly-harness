@@ -52,8 +52,8 @@ export function Composer({ sessionId, running, compacting, hasModelRoute, onSent
   const [mentionIndex, setMentionIndex] = useState(0);
 
   const { data: commandsData } = useQuery({
-    queryKey: ['session-commands'],
-    queryFn: api.listSessionCommands,
+    queryKey: ['session-commands', sessionId],
+    queryFn: () => api.listSessionCommands(sessionId),
     staleTime: 5 * 60_000,
   });
 

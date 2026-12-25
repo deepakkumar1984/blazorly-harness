@@ -74,6 +74,7 @@ public static class ToolGroups
         ["grep"] = Files,
         ["spill_read"] = Files,
         ["lsp"] = Files,
+        ["code_graph"] = Files,
         ["bash"] = Commands,
         ["run_code"] = Commands,
         ["run_remote"] = Commands,

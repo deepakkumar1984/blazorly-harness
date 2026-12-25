@@ -76,7 +76,10 @@ export function createHarnessCoreClient({ request, post }: HarnessCoreTransport)
       ),
     setSessionSandbox: (sessionId: string, mode: string) =>
       post<{ ok: boolean; mode: string }>('/api/session.setSandbox', { sessionId, mode }),
-    listSessionCommands: () => request<{ commands: SlashCommand[] }>('/api/session.commands'),
+    listSessionCommands: (sessionId?: string) =>
+      request<{ commands: SlashCommand[] }>(
+        sessionId ? `/api/session.commands?sessionId=${encodeURIComponent(sessionId)}` : '/api/session.commands',
+      ),
     clearTodos: (sessionId: string, mode: 'completed' | 'all' = 'completed') =>
       post<{ ok: boolean; cleared: number }>('/api/session.todos.clear', { sessionId, mode }),
     archiveSession: (sessionId: string, archived: boolean) =>

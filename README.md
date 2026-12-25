@@ -237,19 +237,30 @@ Everything else (feature toggles, retry policy, MCP servers, custom providers) i
 }
 ```
 
+### Code graph (`code_graph` and `/graph`)
+
+Built-in multi-language code intelligence powered by a local [CodeGraph](https://github.com/colbymchenry/codegraph) sidecar (MIT license). It indexes TypeScript/JavaScript/TSX, Python, PHP, C#, Go, Rust, Java, Kotlin, C/C++, Ruby, Swift and ~20 other languages with tree-sitter + a Rust parsing kernel — functions, classes, calls, inheritance, instantiation, imports and HTTP routes.
+
+- **Agent tool (`code_graph`)** — enabled by default (`enableCodeGraph: true`). `operation: "explore"` is the primary call (symbol/file names or a short question in `query`; returns verbatim current source of relevant symbols plus call paths and blast radius in one call). Also `callers`, `callees`, `impact`, `search`, `node` (symbol body or file read), `files`, and `status`. The first query auto-builds the index; CodeGraph's file watcher keeps it synced as files change.
+- **Visual explorer (`/graph`)** — click **Code graph** in the sidebar footer. A WebGL 3D scene (with optional 2D view) provides orbit/zoom, animated dependency direction, automatic camera framing, and connection highlighting or isolation. Use **⌘/Ctrl+K** or **/** for symbol search, arrow keys to navigate results, and arrow keys on the scene to select nodes (**Enter** expands, **F** fits). Includes Packages → Modules → Symbols drill-down, bounded caller/callee/member subgraphs, edge-kind/depth/direction controls, a multi-framework Routes list, and a source inspector with Open in editor; on phones the inspector opens as a bottom sheet. If your `defaultEnabledTools` is an explicit list, switch `code_graph` on in **Settings → Capabilities → Files & code** (applies immediately) or per workspace in **Agent setup**.
+- **Self-contained sidecar** — on first use (or in a background warm-up when enabled at boot) Blazorly downloads the official pinned CodeGraph release (`codegraph-darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`, `win32-arm64`) into `~/.blazorly/tools/codegraph/<version>/`, verifies its SHA-256 against the release `SHA256SUMS`, and runs the bundled Node + Rust kernel + WASM grammars — no system Node.js or build step required. MCP runs direct-mode (`CODEGRAPH_NO_DAEMON=1`, `--no-telemetry`) as a child process owned by Blazorly, so it leaves no detached daemons behind. You do not need to run `codegraph install`, and it never edits `CLAUDE.md`, `.mcp.json` or `.gitignore`.
+- **Privacy & repo hygiene** — every child process is forced to `CODEGRAPH_TELEMETRY=0` and `DO_NOT_TRACK=1` (CodeGraph's own default is opt-out). Indexes live in `<workspace>/.codegraph/` with CodeGraph's self-contained `.gitignore` (`init -y --local-only`), so `git status` stays clean. The workspace folder must be writable. UI layout positions are stored separately in `~/.blazorly/codegraph/ui-positions.db`, never inside CodeGraph's database.
+- **Overrides** — `codeGraphAutoInstall: false` (or `BLAZORLY_CODEGRAPH_AUTOINSTALL=0`) disables downloads; `codeGraphCommand` / `BLAZORLY_CODEGRAPH` points at your own `codegraph` executable; `BLAZORLY_CODEGRAPH_VERSION` and `BLAZORLY_CODEGRAPH_DOWNLOAD_BASE` (HTTP base URL or local release directory containing `v<version>/SHA256SUMS`) override source. For compiler-exact C#/LSP definitions, references and diagnostics, use the `lsp` tool alongside the graph (tree-sitter is static analysis, not a full type checker). Disabling **Code graph** in Settings → Capabilities stops both the tool and `/graph` indexing on next restart (or after toggling in Capabilities).
+
 ---
 
 ## 🎯 Skills
 
-Skills are reusable instruction packs the model loads when your task matches. Drop a `SKILL.md` folder into any of these — the harness scans **all three**:
+Skills are reusable instruction packs the model loads when your task matches. Drop a `SKILL.md` folder into any of these — the harness scans **all four** (earlier rows win name collisions, so project skills override global ones):
 
 | Location | Scope |
 |---|---|
-| `~/.blazorly/skills/` | global, harness-native (wins name collisions) |
-| `~/.agents/skills/` | the shared convention other agent tools read — one collection serves them all |
-| `<workspace>/.blazorly/skills/` | this project only |
+| `<workspace>/.blazorly/skills/` | this project only, harness-native |
+| `<workspace>/.agents/skills/` | this project only, shared convention |
+| `~/.blazorly/skills/` | global, harness-native |
+| `~/.agents/skills/` | global, the shared convention other agent tools read — one collection serves them all |
 
-Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt carries only the installed count — never the catalog — so prompt size stays flat as skills grow. When your brief matches one, the model calls `skill` with `query` keywords to discover matches, then `skill` with `name` to load the body, and follows the loaded instructions. You can also invoke an installed skill directly by starting a chat message with its name, for example `/impeccable audit the interface`; the slash menu lists installed skills beside the built-in commands. The harness appends that skill's instructions to the same step deterministically — the model does not have to call the `skill` tool first.
+Each skill is a folder with a `SKILL.md`: `name` + `description` frontmatter, markdown body with the instructions. The system prompt lists every skill's name and short description (cached until skill files change), so the model picks by exact name and calls `skill` with `name` — no blind keyword guessing. Keyword `skill` search (`query`) is still available and ranks partial matches. Loading a skill returns its markdown body (frontmatter stripped) plus its **base directory** (`dir` / `<skill-base-dir>`), so relative `reference/...` files and scripts resolve immediately without the model running `find` across your home directory. You can also invoke an installed skill directly by starting a chat message with its name, for example `/impeccable audit the interface`; the slash menu lists installed skills (including the session's workspace skills) beside the built-in commands. The harness appends that skill's instructions to the same step deterministically — the model does not have to call the `skill` tool first. Explicit `SkillRoots` overrides (such as `--isolated-skills` in evals) disable workspace skill roots.
 
 ## 🤖 Multi-agent & delegation
 

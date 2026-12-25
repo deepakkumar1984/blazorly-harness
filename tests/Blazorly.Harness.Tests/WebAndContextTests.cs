@@ -383,8 +383,12 @@ public class SkillToolsTests
             var result = await harness.Tools.Execute(WebAndContextKit.Input("skill", new { name = "beta" }));
             Assert.False(result.IsError);
             Assert.Equal("beta", WebAndContextKit.Json(result).GetProperty("name").GetString());
+            Assert.Equal(Path.GetFullPath(Path.Combine(root, "beta")), WebAndContextKit.Json(result).GetProperty("dir").GetString());
             Assert.Contains("Beta body: check the diff line by line.", WebAndContextKit.Json(result).GetProperty("body").GetString());
+            Assert.DoesNotContain("description:", WebAndContextKit.Json(result).GetProperty("body").GetString());
             Assert.Contains("Beta body", WebAndContextKit.Text(result));
+            Assert.Contains($"<skill_content name=\"beta\" dir=\"{Path.GetFullPath(Path.Combine(root, "beta"))}\">", WebAndContextKit.Text(result));
+            Assert.Contains("Skill base directory", WebAndContextKit.Text(result));
         }
         finally
         {
@@ -431,11 +435,11 @@ public class SkillToolsTests
 
             var section = harness.Prompt.Assemble(null, null).Sections.Single(s => s.Name == "skills");
             Assert.Equal(108, section.Order);
-            // On-demand contract: fixed-size pointer, never the catalog.
-            Assert.Contains("2 skills installed", section.Text);
+            // Catalog contract: names + short descriptions in system prompt so loading is one call.
+            Assert.Contains("2 skills available", section.Text);
             Assert.Contains("skill", section.Text);
-            Assert.DoesNotContain("Alpha skill", section.Text);
-            Assert.DoesNotContain("Beta skill", section.Text);
+            Assert.Contains("- alpha: Alpha skill", section.Text);
+            Assert.Contains("- beta: Beta skill", section.Text);
         }
         finally
         {

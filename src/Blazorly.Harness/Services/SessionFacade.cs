@@ -60,6 +60,9 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         new("lsp", "lsp", "LSP bridge", "Language server diagnostics & symbols (requires BLAZORLY_LSP)",
             Core.Tools.ToolGroups.Files,
             [new("lsp", "Query a configured Language Server (definitions, references, diagnostics).")]),
+        new("codeGraph", "code-graph", "Code graph", "Multi-language symbol & call graph (TypeScript, Python, PHP, C#, Go, Rust, etc.; local index)",
+            Core.Tools.ToolGroups.Files,
+            [new("code_graph", "Query a local multi-language code graph (explore, callers, callees, impact, node, files).")]),
         new("codeMode", "code-mode", "C# scripting", "Run local C# snippets with access to workspace tools",
             Core.Tools.ToolGroups.Commands,
             [new("run_code", "Execute a C# script with tool bindings inside the workspace.")]),
@@ -602,7 +605,7 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         // Installed skills are user-invocable slash commands too: `/impeccable audit the crew
         // interface` is the skill name plus its request. The built-in switch below still wins on
         // a name collision, so a skill can never shadow /compact, /review, etc.
-        var skill = FindInstalledSkill(name);
+        var skill = FindInstalledSkill(name, session.Header.Cwd);
 
         session.Append(SessionEventTypes.CommandRun, new SessionPayloads.CommandRunPayload(name, args.Length > 0 ? args : null));
         try
@@ -656,10 +659,10 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     private (string, bool) CommandReview(string sessionId, string args)
         => PrepareCommandTask(sessionId, args, "review", "inspecting the work done in this session (read-only)");
 
-    private SkillSummary? FindInstalledSkill(string commandName)
+    private SkillSummary? FindInstalledSkill(string commandName, string? workspaceRoot = null)
     {
         if (commandName.Length < 2 || !commandName.StartsWith('/')) return null;
-        return harness.Context.TryGet<SkillsService>("skills")?.List()
+        return harness.Context.TryGet<SkillsService>("skills")?.List(workspaceRoot)
             .FirstOrDefault(skill => string.Equals(skill.Name, commandName[1..], StringComparison.OrdinalIgnoreCase));
     }
 

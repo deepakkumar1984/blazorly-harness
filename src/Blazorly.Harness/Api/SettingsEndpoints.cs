@@ -180,6 +180,7 @@ internal static class SettingsEndpoints
                     if (t.Workflows is { } v10) s.EnableWorkflows = v10;
                     if (t.Teams is { } v11) s.EnableTeams = v11;
                     if (t.Lsp is { } v12) s.EnableLsp = v12;
+                    if (t.CodeGraph is { } vCg) s.EnableCodeGraph = vCg;
                     if (t.Hooks is { } v13) s.EnableHooks = v13;
                     if (t.ProjectInstructions is { } v14) s.EnableProjectInstructions = v14;
                     if (t.AutoTitles is { } v15) s.EnableAutoTitles = v15;
@@ -543,6 +544,7 @@ internal static class SettingsEndpoints
                     workflows = s.EnableWorkflows,
                     teams = s.EnableTeams,
                     lsp = s.EnableLsp,
+                    codeGraph = s.EnableCodeGraph,
                     hooks = s.EnableHooks,
                     projectInstructions = s.EnableProjectInstructions,
                     autoTitles = s.EnableAutoTitles,
@@ -668,7 +670,7 @@ internal static class SettingsEndpoints
         bool? PlanMode, bool? AutoPlan, int? AutoPlanThreshold, bool? CodeMode,
         bool? Terminals, bool? Workflows, bool? Teams, bool? Lsp, bool? Hooks,
         bool? ProjectInstructions, bool? AutoTitles, bool? Spill, bool? Schedule,
-        bool? Mcp, bool? HarnessExperience, bool? Time, bool? Tmux);
+        bool? Mcp, bool? HarnessExperience, bool? Time, bool? Tmux, bool? CodeGraph);
 
     public sealed record CapabilitiesUpdate(
         List<string>? DefaultEnabledTools,

@@ -62,6 +62,7 @@
     <thead><tr><th>Toggle</th><th>What you get</th></tr></thead>
     <tbody>
       <tr><td>Web tools</td><td><code>web_search</code> and <code>web_fetch</code>. Backend: DuckDuckGo (no key), Tavily, or Brave.</td></tr>
+      <tr><td>Code graph</td><td><code>code_graph</code> plus the <code>/graph</code> WebGL explorer (sidebar <strong>Code graph</strong>): multi-language symbol, call, inheritance and HTTP route graph across TypeScript/JavaScript, Python, PHP, C#, Go, Rust and ~20 more languages. Auto-installs the MIT-licensed CodeGraph sidecar (SHA-256 verified, bundled Node, no system Node needed) into <code>~/.blazorly/tools/codegraph/</code>, writes indexes only to <code>.codegraph/</code> (self-gitignored), and forces telemetry off (<code>CODEGRAPH_TELEMETRY=0</code>). If <code>defaultEnabledTools</code> is an explicit list, enable <code>code_graph</code> in Files &amp; code or per-workspace Agent setup.</td></tr>
       <tr><td>Skills</td><td>Load skill instructions into a turn.</td></tr>
       <tr><td>ask_user_question</td><td>The agent can pose multiple-choice questions, with an Other field for a typed answer, and waits 15 minutes for your response; if nobody answers in time the card disappears and the agent continues on its stated defaults. Delegated children answer themselves.</td></tr>
       <tr><td>Session-query</td><td>Search and trace the durable log.</td></tr>

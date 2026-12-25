@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
   Sun,
   Trash2,
+  Waypoints,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -285,6 +286,7 @@ export function Sidebar({
 
   const isSettings = location.pathname.startsWith('/settings');
   const isInbox = location.pathname.startsWith('/inbox');
+  const isGraph = location.pathname.startsWith('/graph');
   const inboxCount = inboxData?.count ?? 0;
   const updateVersionKey = latestUpdateVersion ?? 'available';
   const showUpdateBanner =
@@ -713,6 +715,24 @@ export function Sidebar({
         )}
 
         <div className="space-y-1.5">
+          <Button
+            type="button"
+            onClick={() => {
+              navigate('/graph');
+              onNavigateMobile?.();
+            }}
+            variant={isGraph ? 'outline' : 'ghost'}
+            size="sm"
+            aria-current={isGraph ? 'page' : undefined}
+            title="Open multi-language code graph explorer"
+            className="h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-xs font-medium"
+          >
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <Waypoints className="h-4 w-4 shrink-0" />
+              <span className="truncate">Code graph</span>
+            </span>
+          </Button>
+
           <Button
             type="button"
             onClick={() => {

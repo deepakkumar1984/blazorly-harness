@@ -979,6 +979,29 @@ public class WebApiEndpointsTests : BootstrapperTestBase
         Assert.Equal("audit the crew interface", command.GetProperty("description").GetString());
     }
 
+    [Fact]
+    public async Task CommandsCatalog_WithSessionId_IncludesWorkspaceSkillsOnlyForThatSession()
+    {
+        var wsDir = CreateTempWorkspace("skills");
+        var skillDir = Path.Combine(wsDir, ".blazorly", "skills", "ws-only-skill");
+        Directory.CreateDirectory(skillDir);
+        File.WriteAllText(Path.Combine(skillDir, "SKILL.md"),
+            "---\nname: ws-only-skill\ndescription: workspace-local skill\n---\n\nbody");
+        await using var host = await StartHostAsync();
+
+        var ws = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/workspace.add", new { name = "SkillWs", root = wsDir }));
+        var wsId = ws.GetProperty("id").GetString()!;
+        var created = await ReadJsonAsync(await host.Client.PostAsJsonAsync("/api/session.create", new { workspaceId = wsId }));
+        var sessionId = created.GetProperty("id").GetString()!;
+
+        var scoped = await ReadJsonAsync(await host.Client.GetAsync($"/api/session.commands?sessionId={sessionId}"));
+        Assert.Contains(scoped.GetProperty("commands").EnumerateArray(), c => c.GetProperty("name").GetString() == "/ws-only-skill");
+
+        var unscoped = await ReadJsonAsync(await host.Client.GetAsync("/api/session.commands"));
+        Assert.DoesNotContain(unscoped.GetProperty("commands").EnumerateArray(), c => c.GetProperty("name").GetString() == "/ws-only-skill");
+        CleanupTempDirs();
+    }
+
     private void CleanupTempDirs()
     {
         foreach (var dir in _tempDirs)

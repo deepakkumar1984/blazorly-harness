@@ -351,12 +351,13 @@ internal static class SessionEndpoints
             catch (Exception ex) { return ApiHelpers.MapError(ex); }
         });
 
-        app.MapGet("/api/session.commands", (HarnessBootstrapper harness) =>
+        app.MapGet("/api/session.commands", (string? sessionId, HarnessBootstrapper harness) =>
         {
             var commands = SlashCommands.ToList();
             if (harness.Context.TryGet<SkillsService>("skills") is { } skills)
             {
-                commands.AddRange(skills.List()
+                var workspaceRoot = sessionId is not null ? harness.Sessions.Get(sessionId)?.Header.Cwd : null;
+                commands.AddRange(skills.List(workspaceRoot)
                     .Where(skill => !SlashCommands.Any(command =>
                         string.Equals(command.Name, "/" + skill.Name, StringComparison.OrdinalIgnoreCase)))
                     .Select(skill => new SlashCommandDescriptor(

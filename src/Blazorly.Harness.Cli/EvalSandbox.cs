@@ -68,6 +68,7 @@ public static class EvalSandbox
             EnableWorkflows = true,
             EnableTerminals = true,
             EnableLsp = false,
+            EnableCodeGraph = false,
             EnableHooks = true,
             EnableCodeMode = true,
             // Web fetch would let a solver retrieve a public rubric. Benchmarks do not need it.
@@ -241,6 +242,7 @@ public static class EvalSandbox
     {
         ["teams"] = s.EnableTeams, ["workflows"] = s.EnableWorkflows, ["terminals"] = s.EnableTerminals,
         ["lsp"] = s.EnableLsp, ["hooks"] = s.EnableHooks, ["codeMode"] = s.EnableCodeMode,
+        ["codeGraph"] = s.EnableCodeGraph,
         ["web"] = s.EnableWeb, ["skills"] = s.EnableSkills, ["goals"] = s.EnableGoals,
         ["planMode"] = s.EnablePlanMode, ["autoPlan"] = s.EnableAutoPlan, ["askUser"] = s.EnableAskUser,
         ["sessionQuery"] = s.EnableSessionQuery, ["projectInstructions"] = s.EnableProjectInstructions,

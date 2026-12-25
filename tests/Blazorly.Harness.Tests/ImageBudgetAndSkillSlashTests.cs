@@ -221,6 +221,127 @@ public class SkillSlashCommandTests : BootstrapperTestBase
     }
 
     [Fact]
+    public async Task SkillPromptSection_ToleratesLiteralDoubleBracesInDescription()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "blz-skillsbrace-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "braced"));
+        File.WriteAllText(Path.Combine(root, "braced", "SKILL.md"),
+            "---\nname: braced\ndescription: use {{custom_token}} in templates\n---\n\nBODY-MARKER");
+        try
+        {
+            await using var harness = TestHarness.Create();
+            new SkillPlugin(new SkillsService(root)).Apply(harness.Ctx);
+            var section = harness.Prompt.Assemble(null, null).Sections.Single(s => s.Name == "skills");
+            Assert.Contains("{{custom_token}}", section.Text);
+            Assert.Contains("braced", section.Text);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WorkspaceSkill_OverridesGlobalSkill_AndInjectsItsOwnBaseDirectory()
+    {
+        var wsDir = Path.Combine(Path.GetTempPath(), "blz-wsskill-ws-" + Guid.NewGuid().ToString("N"));
+        var globalDir = Path.Combine(Home, "skills", "ws-rocket-design");
+        var wsSkillDir = Path.Combine(wsDir, ".blazorly", "skills", "ws-rocket-design");
+        var wsAgentsDir = Path.Combine(wsDir, ".agents", "skills", "ws-agents-only");
+        Directory.CreateDirectory(globalDir);
+        File.WriteAllText(Path.Combine(globalDir, "SKILL.md"),
+            "---\nname: ws-rocket-design\ndescription: global decoy design skill\n---\n\nGLOBAL-DECOY-BODY");
+        Directory.CreateDirectory(wsSkillDir);
+        File.WriteAllText(Path.Combine(wsSkillDir, "SKILL.md"),
+            "---\nname: ws-rocket-design\ndescription: workspace rocket design skill\n---\n\nWS-ROCKET-MARKER: run <skill-base-dir>/scripts/build.sh");
+        Directory.CreateDirectory(wsAgentsDir);
+        File.WriteAllText(Path.Combine(wsAgentsDir, "SKILL.md"),
+            "---\nname: ws-agents-only\ndescription: workspace agents skill\n---\n\nWS-AGENTS-MARKER");
+        try
+        {
+            using var llm = new FakeOpenAiServer();
+            ScriptedSettings.WriteFakeRoute(Home, llm.BaseUrl);
+            var bootstrapper = new HarnessBootstrapper(new HarnessBootOptions(HomeDirectory: Home));
+            await bootstrapper.StartAsync(CancellationToken.None);
+            try
+            {
+                bootstrapper.Workspaces.Ensure(Home);
+                var ws = bootstrapper.Workspaces.Ensure(wsDir);
+                var facade = new SessionFacade(bootstrapper, new UiEventBroker());
+                var session = facade.CreateSession(ws.Id);
+                var skills = bootstrapper.Context.Get<SkillsService>("skills");
+
+                Assert.NotNull(skills.Load("ws-agents-only", session.Header.Cwd));
+                Assert.Null(skills.Load("ws-agents-only"));
+
+                var outcome = await facade.TryCommandAsync(session.Id, "/ws-rocket-design build it");
+                Assert.NotNull(outcome);
+                Assert.True(outcome!.Ok, outcome.Text);
+
+                for (var i = 0; i < 200 && session.Events.All(e => e.Type != SessionEventTypes.TurnEnd); i++)
+                    await Task.Delay(50);
+                Assert.Contains(session.Events, e => e.Type == SessionEventTypes.TurnEnd);
+
+                var injectionEvent = Assert.Single(session.Events, e =>
+                    e.Type == SessionEventTypes.UserMessage
+                    && SessionEventRead.MessageOf(e).Source.Plugin == "skill-invocation");
+                var injectionText = SessionEventRead.MessageOf(injectionEvent).FlattenText();
+                Assert.Contains("WS-ROCKET-MARKER", injectionText);
+                Assert.DoesNotContain("GLOBAL-DECOY-BODY", injectionText);
+                Assert.Contains($"dir=\"{Path.Combine(session.Header.Cwd!, ".blazorly", "skills", "ws-rocket-design")}\"", injectionText);
+                Assert.DoesNotContain("description: workspace rocket design skill", injectionText);
+                Assert.Contains("Skill base directory", injectionText);
+            }
+            finally
+            {
+                await bootstrapper.DisposeAsync();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(wsDir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ExplicitSkillRoots_DisableWorkspaceSkillDiscovery()
+    {
+        var explicitRoot = Path.Combine(Path.GetTempPath(), "blz-explicit-skills-" + Guid.NewGuid().ToString("N"));
+        var wsDir = Path.Combine(Path.GetTempPath(), "blz-isolated-ws-" + Guid.NewGuid().ToString("N"));
+        var wsSkillDir = Path.Combine(wsDir, ".blazorly", "skills", "ws-hidden-skill");
+        Directory.CreateDirectory(explicitRoot);
+        Directory.CreateDirectory(wsSkillDir);
+        File.WriteAllText(Path.Combine(wsSkillDir, "SKILL.md"),
+            "---\nname: ws-hidden-skill\ndescription: should not leak into isolated roots\n---\n\nHIDDEN-MARKER");
+        try
+        {
+            var bootstrapper = new HarnessBootstrapper(new HarnessBootOptions(HomeDirectory: Home, SkillRoots: [explicitRoot]));
+            await bootstrapper.StartAsync(CancellationToken.None);
+            try
+            {
+                bootstrapper.Workspaces.Ensure(Home);
+                var ws = bootstrapper.Workspaces.Ensure(wsDir);
+                var facade = new SessionFacade(bootstrapper, new UiEventBroker());
+                var session = facade.CreateSession(ws.Id);
+
+                var outcome = await facade.TryCommandAsync(session.Id, "/ws-hidden-skill go");
+                Assert.NotNull(outcome);
+                Assert.False(outcome!.Ok);
+                Assert.Null(bootstrapper.Context.Get<SkillsService>("skills").Load("ws-hidden-skill", session.Header.Cwd));
+            }
+            finally
+            {
+                await bootstrapper.DisposeAsync();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(explicitRoot, recursive: true); } catch (IOException) { }
+            try { Directory.Delete(wsDir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task SkillSlashCommand_RejectsWhenNoModelRouteIsConfigured()
     {
         var root = Path.Combine(Path.GetTempPath(), "blz-skillslash-" + Guid.NewGuid().ToString("N"));

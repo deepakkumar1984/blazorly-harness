@@ -92,6 +92,9 @@ public sealed class HarnessSettings
     public bool EnableWorkflows { get; set; }
     public bool EnableTerminals { get; set; }
     public bool EnableLsp { get; set; }
+    public bool EnableCodeGraph { get; set; } = true;
+    public bool CodeGraphAutoInstall { get; set; } = true;
+    public string? CodeGraphCommand { get; set; }
     public bool EnableHooks { get; set; } = true;
     public bool EnableCodeMode { get; set; }
     public bool EnableWeb { get; set; } = true;
@@ -527,6 +530,19 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         Loop.AnswerStyleProvider = _ => Settings.AnswerStyle;
         Loop.TokenSaverProvider = _ => new TokenSaverPromptOptions(Settings.TokenSaverTerseOutput, Settings.TokenSaverMinimalCode);
         if (PreloadSessionsOnStart) await ReattachPersistedSessionsAsync().ConfigureAwait(false);
+        if (Settings.EnableCodeGraph && Settings.CodeGraphAutoInstall && CodeGraph is { } cg
+            && string.IsNullOrWhiteSpace(Settings.CodeGraphCommand)
+            && !IsTestHostProcess())
+        {
+            _ = Task.Run(() => cg.WarmupInBackgroundAsync(cg.LifetimeToken));
+        }
+    }
+
+    internal static bool IsTestHostProcess()
+    {
+        var entry = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "";
+        return entry.StartsWith("testhost", StringComparison.OrdinalIgnoreCase)
+            || entry.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Plugin names in the order they applied; useful diagnostics and tests.</summary>
@@ -690,7 +706,8 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         plugins.Add(new SubagentToolsPlugin());
         if (Settings.EnableWeb) plugins.Add(new WebPlugin(BuildWebProvider(Settings), ownsProvider: true));
         if (Settings.EnableSkills) plugins.Add(new SkillPlugin(new SkillsService(
-            (_boot.SkillRoots ?? SkillsService.DefaultRoots(_home)).ToArray())));
+            (_boot.SkillRoots ?? SkillsService.DefaultRoots(_home)).ToArray(),
+            includeWorkspaceRoots: _boot.SkillRoots is null)));
         if (Settings.EnableSessionQuery) plugins.Add(new SessionQueryPlugin());
         if (Settings.EnableGoals) plugins.Add(new GoalPlugin());
         if (Settings.EnablePlanMode) plugins.Add(new PlanModePlugin());
@@ -699,6 +716,11 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         if (Settings.EnableCodeMode) plugins.Add(new CodeModePlugin());
         if (Settings.EnableTerminals) plugins.Add(new TerminalPlugin());
         if (Settings.EnableLsp) plugins.Add(new LspPlugin());
+        if (Settings.EnableCodeGraph)
+        {
+            plugins.Add(new CodeGraphPlugin(new CodeGraphSidecarService(
+                CodeGraphOptions.FromEnvironment(_home, Settings.CodeGraphAutoInstall, Settings.CodeGraphCommand))));
+        }
         if (Settings.EnableWorkflows) plugins.Add(new WorkflowPlugin());
         if (Settings.EnableTeams) plugins.Add(new TeamPlugin());
         if (Settings.EnableE2b && Settings.ResolveE2bApiKey() is { Length: > 0 } e2bKey)
@@ -790,6 +812,7 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
     public Core.Guards.RepeatCallGuard? RepeatGuard { get; private set; }
     public Core.Schedule.ScheduleService? Schedules { get; private set; }
     public Core.Mcp.McpClientService? Mcp { get; private set; }
+    public CodeGraphSidecarService? CodeGraph => Context?.TryGet<CodeGraphSidecarService>(CodeGraphSidecarService.ServiceKey);
     public Core.Tools.ToolPolicyService ToolPolicy { get; private set; } = null!;
     public Core.Telemetry.UsageTelemetryService? Telemetry { get; private set; }
     public Tools.RemoteSandboxTool? RemoteSandbox { get; private set; }

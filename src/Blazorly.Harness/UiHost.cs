@@ -157,6 +157,7 @@ public static class UiHost
         builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<AppRestartService>();
         builder.Services.AddSingleton<WorkspaceDeletionService>();
+        builder.Services.AddSingleton<CodeGraphExplorerService>();
         builder.Services.AddSingleton<UiHostRuntimeInfo>();
 
         var app = builder.Build();
@@ -397,6 +398,7 @@ public static class UiHost
         app.MapSystemEndpoints();
         app.MapRemoteAndAuthEndpoints();
         app.MapServicesEndpoints();
+        app.MapCodeGraphEndpoints();
 
         // ---- Live WebSocket event stream ----
         app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade, IHostApplicationLifetime lifetime) =>
