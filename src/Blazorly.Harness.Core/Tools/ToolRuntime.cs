@@ -98,6 +98,9 @@ public sealed class ToolRuntime
     private readonly ToolSearchTool _toolSearch;
     private readonly ToolInvokeTool _toolInvoke;
 
+    /// <summary>Resolves a scope key (typically an Agent instance) to its workspace folder for workspace-scoped tools.</summary>
+    public Func<object?, string?> ScopeCwdResolver { get; set; } = scopeKey => (scopeKey as Agent.Agent)?.Session.Header.Cwd;
+
     public ToolRuntime(HarnessContext ctx, SystemPrompt.SystemPromptService systemPrompt)
     {
         _ctx = ctx;
@@ -297,6 +300,20 @@ public sealed class ToolRuntime
             if (own is not null)
             {
                 foreach (var (name, tool) in own.Tools.Items) result[name] = tool;
+            }
+        }
+
+        // Workspace-scoped tools (project-scoped MCP servers and brokers) filter by session cwd.
+        // Unscoped views (scopeKey == null, e.g. global Settings tool picker) list every registered tool.
+        if (scopeKey is not null)
+        {
+            string? cwd = null;
+            var cwdResolved = false;
+            foreach (var (name, tool) in result.ToList())
+            {
+                if (tool is not IWorkspaceScopedTool wsTool) continue;
+                if (!cwdResolved) { cwd = ScopeCwdResolver(scopeKey); cwdResolved = true; }
+                if (!wsTool.IsVisibleForWorkspace(cwd)) result.Remove(name);
             }
         }
         return result;

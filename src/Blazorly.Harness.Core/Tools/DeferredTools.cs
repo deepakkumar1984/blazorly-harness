@@ -163,8 +163,15 @@ public sealed class ToolInvokeTool(ToolRuntime runtime) : ToolDefinition<ToolInv
     {
         if (string.IsNullOrWhiteSpace(args.Name) || args.Name is ToolName or ToolSearchTool.ToolName)
             return false;
-        var target = runtime.Get(args.Name);
+        var target = runtime.Get(args.Name, null);
         return target is not null && target.IsConcurrencySafe(args.Arguments ?? EmptyArgs);
+    }
+
+    public override bool IsConcurrencySafe(JsonElement args)
+    {
+        // The caller's workspace decides which project-scoped target runs; without scope info,
+        // execute exclusively so a parallel batch never races a stateful MCP server.
+        return false;
     }
 
     protected override async Task<ToolInvokeOutput> ExecuteTyped(ToolInvokeArgs args, ToolRunContext exec)

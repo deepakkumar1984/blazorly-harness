@@ -242,6 +242,7 @@ public class PlanModeTests
             PlanModeService.Toggle(agent.Session, true);
             Assert.True(planMode.IsActive(agent.Session));
             Assert.Contains(harness.Prompt.Assemble(agent, null).Sections, s => s.Name == "plan-mode" && s.Text.Contains("PLAN MODE ACTIVE"));
+            Assert.Contains(harness.Prompt.Assemble(agent, null).Sections, s => s.Name == "plan-mode" && s.Text.Contains("read, glob and grep"));
 
             var denied = await harness.Tools.Execute(Input(agent, "write", new { file_path = "guarded.txt", content = "nope" }));
             Assert.True(denied.IsError);

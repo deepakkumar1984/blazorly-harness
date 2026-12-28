@@ -228,7 +228,7 @@ See [desktop/README.md](desktop/README.md) for flags, packaging, and
 
 Saved keys take precedence over the provider's own environment variable (for example `OPENAI_API_KEY` for OpenAI and `DEEPSEEK_API_KEY` for DeepSeek). Custom gateways use their saved key or explicitly named `apiKeyEnv`. An environment key authenticates an explicitly configured route; it does not add a provider automatically.
 
-Everything else (feature toggles, retry policy, MCP servers, custom providers) is on the Settings page and in `settings.json`. Enable features by name and disable plugins you don't need:
+Everything else (feature toggles, retry policy, custom providers) is on the Settings page and in `settings.json`. MCP servers live in **Settings → MCP servers**, `<home>/mcp.json` (global), `<workspace>/.blazorly/mcp.json` (per-project), `blazorly mcp`, or `/mcp` inside a chat. Enable features by name and disable plugins you don't need:
 
 ```json
 {
@@ -236,6 +236,25 @@ Everything else (feature toggles, retry policy, MCP servers, custom providers) i
   "disabledPlugins": ["terminals", "lsp"]
 }
 ```
+
+### MCP servers (Model Context Protocol)
+
+Connect external tools — local servers run as child processes (`npx`, `uvx`, `python3`, …) over stdio, remote servers over Streamable HTTP or SSE. Changes apply **live without restarting** Blazorly.
+
+- **Settings → MCP servers** — quick-add presets (Filesystem, Fetch, GitHub, Playwright, Postgres, Context7, Linear, Sentry), a simple form for command/arguments/env or URL/headers, JSON import for Claude/Codex `{"mcpServers": {...}}` blocks, **Test connection** before saving, per-server on/off switches, reconnect, and logs. Add servers at **Global** scope (`~/.blazorly/mcp.json`, all workspaces) or **Project** scope (`<workspace>/.blazorly/mcp.json`, that workspace only; a same-named project server overrides the global one inside that project).
+- **Remote auth** — choose **None**, **Bearer token** (saved token, `${ENV_VAR}` reference, or saved credential name), or **OAuth** for browser sign-in (Linear, Sentry, etc.). OAuth tokens are cached privately under `~/.blazorly/mcp-oauth/` (`0600`); if the browser runs on another machine, paste the redirect URL back into the sign-in card.
+- **CLI** — manage servers from the terminal (`blazorly mcp --help` lists every flag):
+  ```bash
+  blazorly mcp add filesystem -- npx -y @modelcontextprotocol/server-filesystem ~/code
+  blazorly mcp add context7 --url https://mcp.context7.com/mcp
+  blazorly mcp add linear --url https://mcp.linear.app/mcp --auth oauth
+  blazorly mcp list                  # live status and tool counts
+  blazorly mcp disable context7      # stops it immediately; mcp enable turns it back on
+  blazorly mcp test context7         # connect without saving and print discovered tools
+  blazorly mcp remove filesystem
+  ```
+- **In chat** — run `/mcp` to list configured servers and their status, or `/mcp enable|disable|restart <name>`.
+- **Tool discovery & safety** — MCP tools are named `mcp__<server>__<tool>`. By default they load on demand via `tool_search` + `tool_invoke` so large servers do not bloat the tool prefix (turn off **Defer loading** per server if you prefer direct wire tools). `readOnlyHint` marks tools safe for parallel execution; in `read-only` permission mode, non-read-only MCP tools ask for confirmation, and plan mode blocks non-read-only MCP tools until the plan is approved. Set a server's **Tool approval** to *Always ask* to confirm every call. Tools can still be filtered per workspace or in **Settings → Capabilities**.
 
 ### Code graph (`code_graph` and `/graph`)
 

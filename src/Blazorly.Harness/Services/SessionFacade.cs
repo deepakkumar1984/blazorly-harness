@@ -106,7 +106,7 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
         new("askUser", "ask-user", "Ask user tool", "Pause and ask structured inline questions",
             Core.Tools.ToolGroups.Questions,
             [new("ask_user_question", "Pause and ask the user a structured question with suggested options or a typed answer.")]),
-        new("mcp", "mcp", "MCP servers", "External tool servers from ~/.blazorly/mcp.json",
+        new("mcp", "mcp", "MCP servers", "External tool servers configured in Settings → MCP servers",
             Core.Tools.ToolGroups.Extensions,
             [],
             ToolPrefix: "mcp__"),
@@ -616,12 +616,13 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
                 "/model" => CommandModel(sessionId, args),
                 "/effort" => CommandEffort(sessionId, args),
                 "/title" => CommandTitle(sessionId, args),
-                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit\n/<skill> [request] — invoke an installed skill (for example /impeccable audit this screen)", true),
+                "/help" => ("/help — show commands\n/permission <read-only|workspace-write|full-access> — switch this session's sandbox preset\n/model <provider>/<model> — switch the model route\n/effort <off|low|high|max|…> — set reasoning effort for this session's model\n/title <text> — rename this session\n/plan — toggle plan mode (restricts mutations until a plan is approved)\n/goal <objective> — set a persistent goal that auto-continues across turns\n/compact — summarize older context now, keeping the recent tail verbatim\n/mcp — show configured MCP servers and their status\n/review [focus] — review the work done in this session (read-only)\n/security-audit [scope] — run a full read-only security audit\n/<skill> [request] — invoke an installed skill (for example /impeccable audit this screen)", true),
                 "/plan" => CommandPlan(sessionId),
                 "/goal" => CommandGoal(sessionId, args),
                 "/compact" => await CommandCompactAsync(sessionId).ConfigureAwait(false),
                 "/review" => CommandReview(sessionId, args),
                 "/security-audit" => CommandSecurityAudit(sessionId, args),
+                "/mcp" => await CommandMcpAsync(sessionId, args).ConfigureAwait(false),
                 _ => skill is null
                     ? ($"unknown command '{name}' — try /help", false)
                     : PrepareSkillCommand(sessionId, skill, args),
@@ -652,6 +653,60 @@ public sealed class SessionFacade(HarnessBootstrapper harness, UiEventBroker bro
     /// <see cref="TryCommandAsync"/>.</summary>
     public CommandOutcome? TryCommand(string sessionId, string input)
         => TryCommandAsync(sessionId, input).GetAwaiter().GetResult();
+
+    /// <summary>/mcp — shows MCP server status, or toggles one (/mcp enable|disable &lt;name&gt;).</summary>
+    private async Task<(string, bool)> CommandMcpAsync(string sessionId, string args)
+    {
+        var session = GetSession(sessionId);
+        var mcp = harness.Mcp;
+        if (mcp is null) return ("MCP service is not available", false);
+
+        var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var verb = parts.Length > 0 ? parts[0].ToLowerInvariant() : "";
+        if (verb is "enable" or "disable" or "restart" && parts.Length >= 2)
+        {
+            var name = parts[1];
+            var statuses = await mcp.ListStatusesAsync(session.Header.Cwd).ConfigureAwait(false);
+            var target = statuses.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (target is null) return ($"unknown MCP server '{name}' — run /mcp to see configured servers", false);
+            if (verb == "restart")
+            {
+                await mcp.RestartAsync(target.Name, target.Scope, target.ProjectRoot).ConfigureAwait(false);
+                return ($"reconnecting MCP server '{target.Name}'…", true);
+            }
+            await mcp.SetEnabledAsync(target.Name, verb == "enable", target.Scope, target.ProjectRoot).ConfigureAwait(false);
+            if (string.Equals(target.Scope, Core.Mcp.McpServerScope.Global, StringComparison.Ordinal))
+            {
+                harness.Settings.EnableMcp = true;
+                harness.SaveSettings();
+            }
+            WorkspaceRefresh();
+            return ($"{(verb == "enable" ? "enabled" : "disabled")} MCP server '{target.Name}'", true);
+        }
+
+        var list = await mcp.ListStatusesAsync(session.Header.Cwd).ConfigureAwait(false);
+        if (list.Count == 0)
+            return ("no MCP servers configured — add them in Settings → MCP servers or with `blazorly mcp add`.", true);
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append("MCP servers (").Append(harness.Settings.EnableMcp ? "enabled" : "paused globally").AppendLine("):");
+        foreach (var s in list.OrderBy(x => x.Scope).ThenBy(x => x.Name, StringComparer.Ordinal))
+        {
+            var detail = s.Transport == "stdio"
+                ? string.Join(' ', new[] { s.Command ?? "" }.Concat(s.Args).Where(x => !string.IsNullOrEmpty(x)))
+                : s.Url ?? "";
+            var stateText = !s.Enabled ? "disabled" : s.State;
+            sb.Append("  ").Append(s.Name).Append(" [").Append(s.Scope).Append("] — ")
+              .Append(stateText);
+            if (s.State == "ready") sb.Append(" (").Append(s.ToolCount).Append(" tools)");
+            if (s.LastError is { Length: > 0 } err && s.Enabled) sb.Append(" — ").Append(err);
+            sb.Append("\n    ").Append(detail.Length > 120 ? detail[..120] + "…" : detail).Append('\n');
+        }
+        sb.Append("Manage: Settings → MCP servers, `/mcp enable|disable|restart <name>`, or `blazorly mcp --help`.");
+        return (sb.ToString(), true);
+    }
+
+    private void WorkspaceRefresh() => harness.WorkspaceAgents?.RefreshAll();
 
     /// <summary>/review — queues a read-only review of the work done in this session on demand.
     /// Reviews are user-triggered via slash command instead of being exposed to the model as a

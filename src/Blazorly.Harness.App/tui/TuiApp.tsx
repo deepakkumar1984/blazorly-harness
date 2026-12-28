@@ -856,7 +856,7 @@ export function TuiApp({client, options, onSessionMeta}: TuiAppProps) {
         .then(async outcome => {
           if (sessionIdRef.current === current.id) await refreshSnapshot();
           if (!outcome.ok) showFlash(outcome.text, 'danger', 7000);
-          else if (outcome.name === '/compact' || outcome.name === '/title' || outcome.name === '/plan') {
+          else if (outcome.name === '/compact' || outcome.name === '/title' || outcome.name === '/plan' || outcome.name === '/mcp') {
             showFlash(outcome.text, 'success');
           }
         })

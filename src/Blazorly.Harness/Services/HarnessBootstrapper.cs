@@ -694,12 +694,25 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
             plugins.Add(MountPlugin.Sync("schedule", [ToolRuntime.ServiceKey], ctx =>
                 Schedules = Core.Schedule.ScheduleService.Mount(ctx)));
         }
-        if (Settings.EnableMcp)
+        // MCP client service is always mounted (like token-saver-output); EnableMcp gates live
+        // connection lifetime so the Settings switch and MCP server CRUD apply without restart.
+        plugins.Add(MountPlugin.Sync("mcp", [ToolRuntime.ServiceKey], ctx =>
         {
-            plugins.Add(MountPlugin.Sync("mcp", [ToolRuntime.ServiceKey], ctx =>
-                Mcp = Core.Mcp.McpClientService.Mount(ctx,
-                    new Core.Mcp.McpOptions { ConfigPath = Path.Combine(_home, "mcp.json") })));
-        }
+            Mcp = Core.Mcp.McpClientService.Mount(ctx, new Core.Mcp.McpOptions
+            {
+                ConfigPath = Path.Combine(_home, "mcp.json"),
+                HomeDirectory = _home,
+                StartEnabled = Settings.EnableMcp,
+                DefaultSandboxMode = Settings.SandboxMode,
+                AllowInteractiveOAuth = true,
+                ResolveSecret = name => ctx.TryGet<Core.Credentials.CredentialsService>(Core.Credentials.CredentialsService.ServiceKey)?.Resolve(name)?.Value,
+                OAuthAuthorizeAsync = OpenMcpOAuthBrowserAsync,
+            });
+            Mcp.KnownProjectRoots = () => (Workspaces?.List() ?? [])
+                .Select(w => w.Root)
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .ToList();
+        }));
 
         plugins.Add(new JobsPlugin());
         if (Settings.EnableAskUser) plugins.Add(new AskUserPlugin());
@@ -812,6 +825,42 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
     public Core.Guards.RepeatCallGuard? RepeatGuard { get; private set; }
     public Core.Schedule.ScheduleService? Schedules { get; private set; }
     public Core.Mcp.McpClientService? Mcp { get; private set; }
+
+    /// <summary>Applies EnableMcp and sandbox default changes to the live MCP client service without restart.</summary>
+    public async Task ApplyMcpSettingsAsync(CancellationToken ct = default)
+    {
+        if (Mcp is null) return;
+        Mcp.DefaultSandboxMode = Settings.SandboxMode;
+        if (Mcp.IsGloballyEnabled != Settings.EnableMcp)
+            await Mcp.SetGlobalEnabledAsync(Settings.EnableMcp, ct).ConfigureAwait(false);
+        Mcp.KnownProjectRoots = () => (Workspaces?.List() ?? [])
+            .Select(w => w.Root)
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .ToList();
+        WorkspaceAgents?.RefreshAll();
+    }
+
+    /// <summary>Opens the host machine's browser for an OAuth authorization URL (best effort).</summary>
+    private static Task<ModelContextProtocol.Authentication.AuthorizationResult?> OpenMcpOAuthBrowserAsync(
+        Core.Mcp.McpOAuthContext context, CancellationToken ct)
+    {
+        try
+        {
+            var url = context.AuthorizationUri.ToString();
+            if (OperatingSystem.IsWindows())
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c start {url}") { CreateNoWindow = true });
+            else if (OperatingSystem.IsMacOS())
+                System.Diagnostics.Process.Start("open", url);
+            else
+                System.Diagnostics.Process.Start("xdg-open", url);
+        }
+        catch
+        {
+            // Headless host or no browser opener: UI still shows the URL + manual paste field.
+        }
+        // Return null: McpClientService's loopback receiver (and SubmitOAuthInput) completes the flow.
+        return Task.FromResult<ModelContextProtocol.Authentication.AuthorizationResult?>(null);
+    }
     public CodeGraphSidecarService? CodeGraph => Context?.TryGet<CodeGraphSidecarService>(CodeGraphSidecarService.ServiceKey);
     public Core.Tools.ToolPolicyService ToolPolicy { get; private set; } = null!;
     public Core.Telemetry.UsageTelemetryService? Telemetry { get; private set; }
@@ -1324,6 +1373,11 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
         // Workspaces are registered explicitly by the user or the CLI. Startup must
         // never turn the harness installation/working directory into a workspace.
         Workspaces ??= new WorkspaceRegistry(_home);
+        if (Mcp is { } mcp)
+        {
+            mcp.KnownProjectRoots = () => Workspaces.List().Select(w => w.Root).ToList();
+            mcp.TopologyChanged += () => WorkspaceAgents?.RefreshAll();
+        }
     }
 
     public void SaveSettings()

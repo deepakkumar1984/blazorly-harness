@@ -23,6 +23,7 @@ internal static class SessionEndpoints
         new("/compact", "", "summarize older context, keep the recent tail"),
         new("/review", "[focus]", "review the work done in this session (read-only)"),
         new("/security-audit", "[scope]", "run a full read-only security audit"),
+        new("/mcp", "[enable|disable|restart <name>]", "show MCP server status or toggle a server"),
         new("/help", "", "list commands"),
     ];
 

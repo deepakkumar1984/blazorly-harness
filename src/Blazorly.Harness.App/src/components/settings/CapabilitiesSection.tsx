@@ -536,9 +536,9 @@ export function CapabilitiesSection({ settings, draft, onChange }: CapabilitiesS
                     <p className="mt-2.5 text-[0.6875rem] text-muted-foreground">
                       {mcpEnabled
                         ? mcpModule.loaded
-                          ? 'Enabled — no MCP tools are currently registered.'
-                          : 'Enabled — save & restart to connect configured MCP servers.'
-                        : 'Disabled — servers in ~/.blazorly/mcp.json will not load.'}
+                          ? 'Enabled — no MCP tools are connected yet. Add servers in Settings → MCP servers.'
+                          : 'Enabled — manage servers in Settings → MCP servers.'
+                        : 'Disabled — turn MCP on to connect servers from Settings → MCP servers.'}
                     </p>
                   </div>
                 )}

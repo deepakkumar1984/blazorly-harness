@@ -239,6 +239,11 @@ internal static class SettingsEndpoints
             }
             harness.ApplyDefaultSelection();
             harness.ApplyTokenSaver();
+            if (body.Capabilities?.Toggles?.Mcp is not null || body.Sandbox?.Mode is not null)
+            {
+                try { await harness.ApplyMcpSettingsAsync(http.RequestAborted); }
+                catch (Exception ex) { Console.Error.WriteLine($"[mcp] apply settings failed: {ex.Message}"); }
+            }
             harness.SaveSettings();
             harness.WorkspaceAgents?.RefreshAll();
             cache.InvalidateContext();

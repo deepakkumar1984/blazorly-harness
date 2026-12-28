@@ -22,6 +22,9 @@ import type {
   HostBrowseResponse,
   HostServiceItemDto,
   ManagedServiceConfigDto,
+  McpServerConfigDto,
+  McpSnapshotDto,
+  McpProbeResponseDto,
   MissionState,
   ModelInfoDto,
   PairingInviteResponse,
@@ -540,6 +543,43 @@ export const api = {
     postJson<{ ok: boolean; services: HostServiceItemDto[] }>('/api/services.remove', { id }),
   updateCliTool: (toolId: string) =>
     postJson<{ ok: boolean; output: string; cliTools: CliToolStatusDto[] }>('/api/services.tool.update', { toolId }),
+
+  // ---- MCP servers ----
+  listMcpServers: (projectRoot?: string | null) =>
+    requestJson<McpSnapshotDto>(
+      `/api/mcp.list${projectRoot ? `?projectRoot=${encodeURIComponent(projectRoot)}` : ''}`,
+    ),
+  saveMcpServer: (payload: {
+    server: McpServerConfigDto;
+    scope?: 'global' | 'project';
+    projectRoot?: string | null;
+    previousName?: string | null;
+  }) => postJson<{ ok: boolean; snapshot: McpSnapshotDto }>('/api/mcp.save', payload),
+  removeMcpServer: (payload: { name: string; scope?: string; projectRoot?: string | null }) =>
+    postJson<{ ok: boolean; removed: boolean; snapshot: McpSnapshotDto }>('/api/mcp.remove', payload),
+  setMcpServerEnabled: (payload: { name: string; enabled: boolean; scope?: string; projectRoot?: string | null }) =>
+    postJson<{ ok: boolean; snapshot: McpSnapshotDto }>('/api/mcp.enable', payload),
+  restartMcpServer: (payload: { name: string; scope?: string; projectRoot?: string | null }) =>
+    postJson<{ ok: boolean; snapshot: McpSnapshotDto }>('/api/mcp.restart', payload),
+  testMcpServer: (payload: {
+    server: McpServerConfigDto;
+    scope?: string;
+    projectRoot?: string | null;
+    previousName?: string | null;
+    allowOAuth?: boolean;
+  }) => postJson<McpProbeResponseDto>('/api/mcp.test', payload),
+  importMcpServers: (payload: { json: string; scope?: string; projectRoot?: string | null }) =>
+    postJson<{ ok: boolean; imported: number; snapshot: McpSnapshotDto }>('/api/mcp.import', payload),
+  setMcpGlobalEnabled: (enabled: boolean) =>
+    postJson<{ ok: boolean; enableMcp: boolean; snapshot: McpSnapshotDto }>('/api/mcp.global', { enabled }),
+  submitMcpOAuthInput: (payload: { server: string; scope?: string; projectRoot?: string | null; input: string }) =>
+    postJson<{ ok: boolean }>('/api/mcp.oauth.input', payload),
+  signInMcpServer: (payload: { name: string; scope?: string; projectRoot?: string | null }) =>
+    postJson<{ ok: boolean; error?: string | null; pendingOAuth?: McpSnapshotDto['pendingOAuth']; snapshot?: McpSnapshotDto }>(
+      '/api/mcp.signin',
+      payload,
+    ),
+  cancelMcpOAuth: (key: string) => postJson<{ ok: boolean }>('/api/mcp.oauth.cancel', { key }),
 
   // ---- Server Domain, HTTPS Tunnel & Self-Hosted Relay Service ----
   getDomainStatus: () => requestJson<DomainStatusDto>('/api/domain.status'),

@@ -1089,3 +1089,83 @@ export interface PortfolioSnapshot {
   unpricedModels: string[];
   generatedAt: number;
 }
+
+export type McpTransportType = 'stdio' | 'http' | 'sse';
+export type McpAuthType = 'none' | 'bearer' | 'oauth';
+export type McpApprovalMode = 'default' | 'always' | 'never';
+export type McpScope = 'global' | 'project';
+
+export interface McpServerConfigDto {
+  name: string;
+  enabled?: boolean | null;
+  transport: McpTransportType | string;
+  command?: string | null;
+  args: string[];
+  env?: Record<string, string> | null;
+  workingDirectory?: string | null;
+  url?: string | null;
+  headers?: Record<string, string> | null;
+  authType?: McpAuthType | string;
+  bearerToken?: string | null;
+  bearerTokenEnv?: string | null;
+  approval?: McpApprovalMode | string;
+  callTimeoutMs?: number | null;
+  deferLoading?: boolean | null;
+}
+
+export interface McpServerStatusDto {
+  name: string;
+  scope: McpScope | string;
+  projectRoot?: string | null;
+  enabled: boolean;
+  transport: string;
+  state: 'starting' | 'ready' | 'reconnecting' | 'failed' | 'authorizing' | 'disabled' | string;
+  command?: string | null;
+  args: string[];
+  workingDirectory?: string | null;
+  url?: string | null;
+  authType?: string | null;
+  bearerTokenEnv?: string | null;
+  hasBearerToken: boolean;
+  envKeys: string[];
+  envHints: Record<string, string>;
+  headerKeys: string[];
+  headerHints: Record<string, string>;
+  approval: string;
+  callTimeoutMs?: number | null;
+  deferLoading?: boolean | null;
+  hasOAuthToken: boolean;
+  needsOAuth: boolean;
+  toolCount: number;
+  tools: string[];
+  lastError?: string | null;
+  recentLogs: string[];
+  configFile: string;
+  configPath: string;
+}
+
+export interface McpPendingOAuthDto {
+  key: string;
+  server: string;
+  scope: string;
+  projectRoot?: string | null;
+  authorizationUrl: string;
+  redirectUri: string;
+  startedAtUnixMs: number;
+}
+
+export interface McpSnapshotDto {
+  enableMcp: boolean;
+  globalConfigPath: string;
+  workspaces: { id: string; name: string; root: string }[];
+  servers: McpServerStatusDto[];
+  pendingOAuth: McpPendingOAuthDto[];
+}
+
+export interface McpProbeResponseDto {
+  ok: boolean;
+  error?: string | null;
+  needsOAuth?: boolean;
+  tools?: { name: string; description: string }[];
+  pendingOAuth?: McpPendingOAuthDto[];
+}

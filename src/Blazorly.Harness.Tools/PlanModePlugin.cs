@@ -180,7 +180,9 @@ public sealed class PlanModePlugin : HarnessPlugin
         {
             if (context.Agent is null || !context.HasTool("exit_plan_mode")) return "";
             return service.IsActive(context.Agent.Session)
-                ? "PLAN MODE ACTIVE: do not mutate anything; investigate, then present the complete plan via exit_plan_mode."
+                ? "PLAN MODE ACTIVE: do not mutate anything. The mutation guard denies bash, run_code, write and edit "
+                    + "until the plan is approved — inspect with read, glob and grep (or terminal list/read), then "
+                    + "present the complete plan via exit_plan_mode."
                 : "exit_plan_mode is available for plan-first workflows.";
         });
         ctx.Effect(section.Dispose);

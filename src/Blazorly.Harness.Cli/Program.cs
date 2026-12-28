@@ -28,6 +28,7 @@ return args.Length == 0 ? await ServeAsync([]) : args[0] switch
     "run" => await RunAsync(args[1..]),
     "sessions" => await SessionsAsync(args[1..]),
     "receipt" => await ReceiptCommand.RunAsync(args[1..]),
+    "mcp" => await McpCliCommand.RunAsync(args[1..]),
     "eval" => await EvalAsync(args[1..]),
     "profiles" => HarnessingCommand.Profiles(args[1..]),
     "experience" => HarnessingCommand.Experience(args[1..]),
@@ -94,6 +95,9 @@ static int Help()
                                  --url <url>      connect to an already-running Blazorly host
                                  --token <secret> bearer token for --url
                                  --no-color       omit color (also honors NO_COLOR)
+          mcp              Add, configure, and manage MCP servers (stdio, HTTP, SSE, OAuth).
+                           Subcommands: list, get, add, add-json, remove, enable, disable,
+                           restart, test, import. Run `blazorly mcp --help` for flags and examples.
           sessions         List persisted sessions (newest last). Subcommands:
                             sessions import [--home PATH]   migrate jsonl sessions → sessions.db
                             sessions seed [--turns N] [--persistence sqlite|jsonl] [--home PATH]

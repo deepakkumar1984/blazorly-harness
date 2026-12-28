@@ -399,6 +399,7 @@ public static class UiHost
         app.MapRemoteAndAuthEndpoints();
         app.MapServicesEndpoints();
         app.MapCodeGraphEndpoints();
+        app.MapMcpEndpoints();
 
         // ---- Live WebSocket event stream ----
         app.MapGet("/api/events", async (HttpContext http, UiEventBroker brokerRef, SessionFacade facade, IHostApplicationLifetime lifetime) =>

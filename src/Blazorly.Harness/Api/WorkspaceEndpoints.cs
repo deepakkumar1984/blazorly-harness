@@ -182,7 +182,7 @@ internal static class WorkspaceEndpoints
                 groupHint = m.Group.Hint,
                 groupOrder = m.Group.Order,
                 toolPrefix = m.ToolPrefix,
-                loaded = appliedPlugins.Contains(m.PluginName),
+                loaded = appliedPlugins.Contains(m.PluginName) && (m.FeatureKey != "mcp" || facade.Harness.Settings.EnableMcp),
                 tools = m.Tools.Select(t => new
                 {
                     name = t.Name,

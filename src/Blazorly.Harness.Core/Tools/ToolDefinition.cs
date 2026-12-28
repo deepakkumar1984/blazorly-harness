@@ -70,6 +70,15 @@ public sealed class ToolRunContext
 }
 
 /// <summary>
+/// Optional contract for tools whose visibility depends on the owning session's workspace folder
+/// (e.g. project-scoped MCP servers). Checked by <see cref="ToolRuntime"/> on lookup and schema listing.
+/// </summary>
+public interface IWorkspaceScopedTool
+{
+    bool IsVisibleForWorkspace(string? cwd);
+}
+
+/// <summary>
 /// A registered tool. Execute returns only the canonical JSON value; model-facing content is
 /// derived through the output contract (schema + render) and validated against the schema.
 /// </summary>

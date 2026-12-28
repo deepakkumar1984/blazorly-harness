@@ -16,6 +16,7 @@ import {
   Server,
   Shield,
   Wrench,
+  Plug,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -30,6 +31,7 @@ import { ProvidersSection } from '@/components/settings/ProvidersSection';
 import { RemoteSection } from '@/components/settings/RemoteSection';
 import { SandboxSection, type SandboxDraft } from '@/components/settings/SandboxSection';
 import { ServicesSection } from '@/components/settings/ServicesSection';
+import { McpSection } from '@/components/settings/McpSection';
 import { TokenSaverSection, type TokenSaverDraft } from '@/components/settings/TokenSaverSection';
 import { UpdatesSection } from '@/components/settings/UpdatesSection';
 import { PortfolioSection } from '@/components/settings/PortfolioSection';
@@ -47,6 +49,7 @@ type SettingsTabId =
   | 'tokensaver'
   | 'context'
   | 'capabilities'
+  | 'mcp'
   | 'sandbox'
   | 'appearance'
   | 'portfolio'
@@ -60,6 +63,7 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: typeof Cpu }[] = 
   { id: 'tokensaver', label: 'Token saver', icon: Zap },
   { id: 'context', label: 'Sessions & context', icon: Database },
   { id: 'capabilities', label: 'Capabilities', icon: Wrench },
+  { id: 'mcp', label: 'MCP servers', icon: Plug },
   { id: 'sandbox', label: 'Permissions & sandbox', icon: Shield },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'portfolio', label: 'Portfolio & cost', icon: CircleDollarSign },
@@ -496,6 +500,8 @@ export function SettingsPage() {
                 }
                 onJumpToProviders={() => selectTab('providers')}
               />
+            ) : activeTab === 'mcp' ? (
+              <McpSection />
             ) : activeTab === 'capabilities' ? (
               <CapabilitiesSection
                 settings={settings}
