@@ -1,0 +1,63 @@
+name: release desktop auto-retry
+
+# GitHub-hosted macOS runners intermittently fail to acquire a runner for ~15 minutes
+# and auto-cancel the queued job ("The job was not acquired by Runner of type hosted",
+# 0 steps executed — see v0.29.0 and v0.31.0 releases). This listener waits for the
+# release workflow to finish, then re-runs failed jobs ONLY when `desktop` was
+# cancelled before executing any steps and attempt budget remains.
+on:
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  retry-cancelled-desktop:
+    if: >-
+      ${{
+        github.event.workflow_run.head_branch != '' &&
+        startsWith(github.event.workflow_run.head_branch, 'v') &&
+        (github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure')
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run desktop when cancelled by runner queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          readarray -t lines < <(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name == "desktop") | "\(.conclusion // "null") \(.steps | length)"')
+          if [ "${#lines[@]}" -eq 0 ]; then
+            echo "No desktop job found for run ${RUN_ID} — skipping."
+            exit 0
+          fi
+
+          read -r conclusion step_count <<< "${lines[0]}"
+          echo "desktop job: conclusion=${conclusion}, steps=${step_count}, attempt=${RUN_ATTEMPT}"
+
+          if [ "${conclusion}" = "success" ]; then
+            echo "desktop succeeded — nothing to retry."
+            exit 0
+          fi
+
+          if [ "${conclusion}" != "cancelled" ] || [ "${step_count}" != "0" ]; then
+            echo "desktop did not fail from runner queue acquisition (conclusion=${conclusion}, steps=${step_count}); not auto-retrying."
+            exit 0
+          fi
+
+          if [ "${RUN_ATTEMPT}" -ge 5 ]; then
+            echo "::warning::desktop was cancelled before starting ${RUN_ATTEMPT} times (GitHub macOS runner capacity); giving up automatic retries. Re-run manually or build locally."
+            exit 0
+          fi
+
+          echo "Re-running failed jobs (desktop) for release run ${RUN_ID}, attempt $((RUN_ATTEMPT + 1))…"
+          gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun-failed-jobs"
