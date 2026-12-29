@@ -126,7 +126,27 @@ const PRESETS: Preset[] = [
     url: 'https://mcp.sentry.dev/mcp',
     authType: 'oauth',
   },
+  {
+    id: 'elevenlabs',
+    label: 'ElevenLabs',
+    tagline: 'Agents and voices via hosted MCP (OAuth only — API keys are rejected).',
+    transport: 'http',
+    url: 'https://api.elevenlabs.io/v1/mcp',
+    authType: 'oauth',
+  },
 ];
+
+function oauthOnlyProviderHint(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === 'elevenlabs.io' || host.endsWith('.elevenlabs.io')) {
+      return 'ElevenLabs hosted MCP accepts only OAuth sign-in. Its endpoint rejects API keys and static Bearer tokens.';
+    }
+  } catch {
+    // not a complete URL yet
+  }
+  return null;
+}
 
 interface EditorState {
   previousName?: string | null;
@@ -257,7 +277,9 @@ export function McpSection() {
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['mcp-servers'],
     queryFn: () => api.listMcpServers(),
-    refetchInterval: 5_000,
+    // While an OAuth prompt is open, poll faster so submitting the redirect clears the
+    // card and flips the server to Connected without a long "stuck" delay.
+    refetchInterval: (query) => ((query.state.data?.pendingOAuth?.length ?? 0) > 0 ? 1_500 : 5_000),
   });
 
   const [editorOpen, setEditorOpen] = useState(false);
@@ -394,6 +416,7 @@ export function McpSection() {
         toast.error(pending.error || `Sign-in to ${name} did not complete. Try again.`);
       }
       await refetch();
+      window.setTimeout(() => void refetch(), 1_200);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {
@@ -481,6 +504,8 @@ export function McpSection() {
     try {
       await api.submitMcpOAuthInput({ server: srv, scope, projectRoot: projectRoot ?? null, input });
       toast.success('Callback received — completing sign-in…');
+      await refetch();
+      window.setTimeout(() => void refetch(), 800);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not use that redirect URL');
     }
@@ -817,6 +842,11 @@ export function McpSection() {
                     <option value="bearer">Bearer token / API key</option>
                     <option value="oauth">OAuth — sign in with browser</option>
                   </select>
+                  {ed.authType === 'bearer' && oauthOnlyProviderHint(ed.url) && (
+                    <p className="mt-1.5 text-[0.6875rem] leading-snug text-amber-700">
+                      {oauthOnlyProviderHint(ed.url)}
+                    </p>
+                  )}
                 </div>
                 {ed.authType === 'bearer' && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1169,6 +1199,8 @@ function StatusBadge({ server: s }: { server: McpServerStatusDto }) {
     );
   if (s.state === 'authorizing')
     return <Badge variant="warning" className="text-[0.625rem] font-normal">Signing in…</Badge>;
+  if (s.needsOAuth && s.authType === 'oauth')
+    return <Badge variant="warning" className="text-[0.625rem] font-normal">Sign-in needed</Badge>;
   if (s.state === 'starting' || s.state === 'reconnecting')
     return (
       <Badge variant="warning" className="gap-1 text-[0.625rem] font-normal">

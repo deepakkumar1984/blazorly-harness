@@ -1,0 +1,15 @@
+{
+  "client_id": "https://harness.blazorly.com/oauth/mcp-client.json",
+  "client_name": "Blazorly Harness",
+  "redirect_uris": [
+    "http://127.0.0.1:33418/callback",
+    "http://127.0.0.1:33419/callback",
+    "http://127.0.0.1:33420/callback",
+    "http://127.0.0.1:33421/callback",
+    "http://127.0.0.1:33422/callback"
+  ],
+  "application_type": "native",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

@@ -844,6 +844,11 @@ public sealed class HarnessBootstrapper : IHostedService, IAsyncDisposable
     private static Task<ModelContextProtocol.Authentication.AuthorizationResult?> OpenMcpOAuthBrowserAsync(
         Core.Mcp.McpOAuthContext context, CancellationToken ct)
     {
+        // Automated tests and headless deployments can suppress host-side browser launch; the
+        // Settings UI still shows the authorization URL and accepts a pasted redirect.
+        var suppress = Environment.GetEnvironmentVariable("BLAZORLY_MCP_NO_BROWSER");
+        if (string.Equals(suppress, "1", StringComparison.Ordinal) || string.Equals(suppress, "true", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult<ModelContextProtocol.Authentication.AuthorizationResult?>(null);
         try
         {
             var url = context.AuthorizationUri.ToString();

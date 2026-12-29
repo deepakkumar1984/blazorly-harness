@@ -42,6 +42,13 @@ public sealed record McpOptions
 
     /// <summary>Whether background connections may run interactive OAuth prompts (false for headless runs).</summary>
     public bool AllowInteractiveOAuth { get; init; } = true;
+
+    /// <summary>
+    /// How long an interactive OAuth sign-in may wait for the browser round-trip (or a manually
+    /// pasted redirect URL). This is intentionally much longer than the RPC timeout: a person has
+    /// to open the authorization page, approve access, and copy the redirect back.
+    /// </summary>
+    public int OAuthInteractiveTimeoutMs { get; init; } = 300_000;
 }
 
 public sealed record McpOAuthContext(string ServerName, string Scope, string? ProjectRoot, Uri AuthorizationUri, Uri RedirectUri);
@@ -103,6 +110,7 @@ public sealed partial class McpClientService : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ServerConnection> _connections = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _extraProjectRoots = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (McpPendingOAuth Info, McpOAuthLoopback Loopback, Uri AuthUri)> _pendingOAuth = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _interactiveProbeGates = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly Lock _slotGate = new();
     private readonly Dictionary<string, McpToolSlot> _slots = new(StringComparer.Ordinal);
@@ -410,7 +418,12 @@ public sealed partial class McpClientService : IAsyncDisposable
     /// Connects to a draft server configuration without saving it or registering its tools into
     /// ToolRuntime. Used by the "Test connection" button before saving.
     /// </summary>
-    public async Task<McpProbeResult> ProbeAsync(McpServerConfig draft, bool allowOAuth = false, CancellationToken ct = default)
+    public async Task<McpProbeResult> ProbeAsync(
+        McpServerConfig draft,
+        bool allowOAuth = false,
+        CancellationToken ct = default,
+        string? scope = null,
+        string? projectRoot = null)
     {
         McpServerConfig norm;
         try
@@ -423,35 +436,63 @@ public sealed partial class McpClientService : IAsyncDisposable
             return McpProbeResult.Fail(ex.Message);
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        linked.CancelAfter(TimeSpan.FromSeconds(allowOAuth ? 150 : 20));
+        var normScope = McpServerScope.Normalize(scope);
+        var normRoot = normScope == McpServerScope.Project && !string.IsNullOrWhiteSpace(projectRoot)
+            ? Path.GetFullPath(projectRoot.Trim())
+            : null;
+        var interactive = allowOAuth && _options.AllowInteractiveOAuth;
 
-        var probe = new ServerConnection(norm, _tools, _options, _log, registerTools: false, null)
+        // Only one interactive sign-in per server/scope may own a loopback listener at a time.
+        // A second Sign in click joins the queue and will connect from the token cache once the
+        // first flow finishes instead of spawning a competing authorization request.
+        SemaphoreSlim? gate = null;
+        if (interactive)
         {
-            Scope = McpServerScope.Global,
-            OwnerManager = this,
-            OAuthPromptSink = async (prompt, token) => await HandleOAuthPromptAsync(prompt, token).ConfigureAwait(false),
-            AllowInteractiveOAuth = allowOAuth,
-        };
+            gate = _interactiveProbeGates.GetOrAdd(OAuthKey(norm.Name, normScope, normRoot), _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+        }
+
         try
         {
-            return await probe.ProbeAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return McpProbeResult.Fail("Cancelled.");
-        }
-        catch (OperationCanceledException)
-        {
-            return McpProbeResult.Fail("Connection timed out after 20 seconds. Check command, arguments, or URL.");
-        }
-        catch (Exception ex)
-        {
-            return McpProbeResult.Fail(FormatError(ex));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(TimeSpan.FromMilliseconds(interactive
+                ? Math.Max(_options.OAuthInteractiveTimeoutMs, _options.ControlTimeoutMs) + 90_000
+                : 20_000));
+
+            var probe = new ServerConnection(norm, _tools, _options, _log, registerTools: false, null)
+            {
+                Scope = normScope,
+                ProjectRoot = normRoot,
+                OwnerManager = this,
+                OAuthPromptSink = async (prompt, token) => await HandleOAuthPromptAsync(prompt, token).ConfigureAwait(false),
+                AllowInteractiveOAuth = interactive,
+            };
+            try
+            {
+                return await probe.ProbeAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return McpProbeResult.Fail("Cancelled.");
+            }
+            catch (OperationCanceledException)
+            {
+                return McpProbeResult.Fail(interactive
+                    ? "Sign-in timed out. Start sign-in again and finish authorizing in your browser (or paste the redirect URL)."
+                    : "Connection timed out after 20 seconds. Check command, arguments, or URL.");
+            }
+            catch (Exception ex)
+            {
+                return McpProbeResult.Fail(FormatError(ex));
+            }
+            finally
+            {
+                await probe.DisposeAsync().ConfigureAwait(false);
+            }
         }
         finally
         {
-            await probe.DisposeAsync().ConfigureAwait(false);
+            gate?.Release();
         }
     }
 
@@ -684,7 +725,10 @@ public sealed partial class McpClientService : IAsyncDisposable
             Persisted = true,
             OwnerManager = this,
             OAuthPromptSink = HandleOAuthPromptAsync,
-            AllowInteractiveOAuth = _options.AllowInteractiveOAuth,
+            // Persisted connections never start browser auth on their own: a failed token must
+            // surface as "sign-in needed" instead of opening a new flow (and a new prompt card)
+            // every time the reconnect loop runs. The explicit /api/mcp.signin probe owns OAuth.
+            AllowInteractiveOAuth = false,
         };
         conn.ToolsChanged += () => OnConnectionToolsChanged(conn);
         _connections[key] = conn;
@@ -827,6 +871,8 @@ public sealed partial class McpClientService : IAsyncDisposable
     internal static string FormatError(Exception ex)
     {
         var msg = ex.GetBaseException()?.Message ?? ex.Message;
+        if (msg.Contains("OAuth bearer token required", StringComparison.OrdinalIgnoreCase))
+            return $"This server requires OAuth sign-in; its hosted MCP endpoint does not accept API keys or static Bearer tokens. Change Authentication to OAuth, save, then click Sign in. ({msg})";
         if (ex.Message.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
             || ex.Message.Contains("401", StringComparison.Ordinal))
             return $"Authentication required (HTTP 401). Set an API key / Bearer token or use OAuth sign-in. ({msg})";
@@ -1062,9 +1108,15 @@ public sealed partial class McpClientService : IAsyncDisposable
         private async Task<McpClient> ConnectClientAsync(CancellationToken ct, bool interactive)
         {
             var transport = CreateTransport(out var oauthPrompts);
+            // InitializationTimeout also governs OAuth token acquisition. For an interactive
+            // sign-in that timeout must cover the human browser round-trip; for background
+            // connections (which never prompt) keep the short RPC timeout.
+            var initTimeoutMs = interactive && _config.AuthType == "oauth"
+                ? Math.Max(_options.OAuthInteractiveTimeoutMs, _options.ControlTimeoutMs) + 60_000
+                : _options.ControlTimeoutMs;
             var clientOptions = new McpClientOptions
             {
-                InitializationTimeout = TimeSpan.FromMilliseconds(_options.ControlTimeoutMs),
+                InitializationTimeout = TimeSpan.FromMilliseconds(initTimeoutMs),
                 // SDK 2.x probes server/discover first; keep that probe short so classic stdio
                 // servers that ignore unknown methods fall back to initialize quickly.
                 DiscoverProbeTimeout = TimeSpan.FromMilliseconds(
@@ -1096,7 +1148,7 @@ public sealed partial class McpClientService : IAsyncDisposable
                 clientOptions = new McpClientOptions
                 {
                     ProtocolVersion = "2024-11-05",
-                    InitializationTimeout = TimeSpan.FromMilliseconds(_options.ControlTimeoutMs),
+                    InitializationTimeout = TimeSpan.FromMilliseconds(initTimeoutMs),
                     DiscoverProbeTimeout = TimeSpan.FromMilliseconds(1000),
                     Handlers = clientOptions.Handlers,
                 };
@@ -1204,9 +1256,25 @@ public sealed partial class McpClientService : IAsyncDisposable
                 {
                     RedirectUri = redirectUri,
                     TokenCache = cache,
+                    // Providers such as ElevenLabs publish CIMD support and no DCR endpoint.
+                    // The SDK uses this HTTPS document as client_id when the authorization server
+                    // advertises client_id_metadata_document_supported, and falls back to DCR
+                    // for servers that only support dynamic registration.
+                    ClientMetadataDocumentUri = new Uri(McpOAuthClient.MetadataDocumentUrl),
                     DynamicClientRegistration = new DynamicClientRegistrationOptions { ClientName = "Blazorly Harness" },
                     AuthorizationCallbackHandler = async (context, token) =>
                     {
+                        if (!AllowInteractiveOAuth)
+                        {
+                            // A saved server reconnecting in the background must not pop up a
+                            // browser or create a second pending prompt. Surface it as needing
+                            // sign-in; the explicit Sign in action owns the interactive flow.
+                            NeedsOAuth = true;
+                            State = "failed";
+                            throw new UnauthorizedAccessException(
+                                $"OAuth sign-in is required for MCP server '{Name}'. Open Settings → MCP servers and click Sign in.");
+                        }
+
                         State = "authorizing";
                         AppendLog("waiting for OAuth sign-in…");
                         NeedsOAuth = true;
@@ -1238,7 +1306,8 @@ public sealed partial class McpClientService : IAsyncDisposable
                             }
 
                             using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(flowCts.Token);
-                            waitCts.CancelAfter(TimeSpan.FromSeconds(180));
+                            waitCts.CancelAfter(TimeSpan.FromMilliseconds(
+                                Math.Max(_options.OAuthInteractiveTimeoutMs, _options.ControlTimeoutMs)));
                             var result = await loopback.Result.WaitAsync(waitCts.Token).ConfigureAwait(false);
                             NeedsOAuth = false;
                             State = "starting";
@@ -1273,11 +1342,28 @@ public sealed partial class McpClientService : IAsyncDisposable
 
         private static Uri ResolveRedirectUri()
         {
+            // CIMD authorization servers validate redirect_uri exactly against the public
+            // metadata document, so prefer the stable loopback ports listed there. Keep a
+            // random-port fallback for DCR-only servers if every fixed port is occupied.
+            foreach (var candidate in McpOAuthClient.CallbackPorts)
+            {
+                try
+                {
+                    var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, candidate);
+                    listener.Start();
+                    listener.Stop();
+                    return new Uri($"http://127.0.0.1:{candidate}{McpOAuthClient.CallbackPath}");
+                }
+                catch (System.Net.Sockets.SocketException)
+                {
+                    // occupied — try the next documented port
+                }
+            }
             var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
             probe.Start();
             var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
-            return new Uri($"http://127.0.0.1:{port}/callback");
+            return new Uri($"http://127.0.0.1:{port}{McpOAuthClient.CallbackPath}");
         }
 
         private string GetOAuthDir()

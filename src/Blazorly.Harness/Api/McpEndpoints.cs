@@ -100,7 +100,7 @@ internal static class McpEndpoints
                     return Results.Json(new McpProbeResult(false, "This server uses OAuth. Click Save & Sign in to authorize it in your browser.", [], NeedsOAuth: true));
 
                 var probe = facade.Harness.Mcp is { } mcp
-                    ? await mcp.ProbeAsync(merged, body.AllowOAuth == true, http.RequestAborted)
+                    ? await mcp.ProbeAsync(merged, body.AllowOAuth == true, http.RequestAborted, scope, projectRoot)
                     : McpProbeResult.Fail("MCP client service is unavailable.");
                 return Results.Json(new
                 {
@@ -129,8 +129,11 @@ internal static class McpEndpoints
 
                 var signInCfg = cfg.Clone();
                 signInCfg.AuthType = "oauth";
-                var probe = await mcp.ProbeAsync(signInCfg, allowOAuth: true, http.RequestAborted);
-                if (probe.Ok && scope == McpServerScope.Global)
+                // Keep the probe in the server's real scope so the tokens land under the same
+                // cache key the persistent connection uses (project-scoped sign-in previously
+                // cached under "global" and could never reconnect).
+                var probe = await mcp.ProbeAsync(signInCfg, allowOAuth: true, http.RequestAborted, scope, projectRoot);
+                if (probe.Ok)
                     await mcp.RestartAsync(body.Name.Trim(), scope, projectRoot, http.RequestAborted);
 
                 return Results.Json(new

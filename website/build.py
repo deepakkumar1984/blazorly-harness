@@ -441,6 +441,9 @@ def copy_static() -> None:
     fav = STATIC / "favicon.svg"
     if fav.exists():
         shutil.copy2(fav, PUBLIC / "favicon.svg")
+    oauth = STATIC / "oauth"
+    if oauth.exists():
+        shutil.copytree(oauth, PUBLIC / "oauth")
     for extra in ("llms.txt", "llms-full.txt"):
         src = STATIC / extra
         if src.exists():

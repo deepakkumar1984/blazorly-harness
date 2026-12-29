@@ -8,6 +8,19 @@ using ModelContextProtocol.Authentication;
 
 namespace Blazorly.Harness.Core.Mcp;
 
+/// <summary>
+/// Public OAuth client identity for providers that use Client ID Metadata Documents (CIMD)
+/// instead of dynamic client registration, such as the ElevenLabs hosted MCP server. The
+/// document is served by the product website; its redirect_uris must stay in sync with
+/// <see cref="CallbackPorts"/>.
+/// </summary>
+public static class McpOAuthClient
+{
+    public const string MetadataDocumentUrl = "https://harness.blazorly.com/oauth/mcp-client.json";
+    public const string CallbackPath = "/callback";
+    public static readonly IReadOnlyList<int> CallbackPorts = [33418, 33419, 33420, 33421, 33422];
+}
+
 /// <summary>Persistent per-server OAuth token cache on disk (0600 on Unix, atomic writes).</summary>
 public sealed class McpFileTokenCache(string directory, string serverKey) : ITokenCache
 {
