@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Blazorly.Harness.Core.Agent;
+using Blazorly.Harness.Core.Attachments;
 using Blazorly.Harness.Core.Sessions;
 using Blazorly.Harness.Core.SystemPrompt;
 using Blazorly.Harness.Kernel;
@@ -35,6 +36,16 @@ public sealed record CompactionOptions
     /// </summary>
     public int MaxImagesPerRequest { get; init; } = 50;
     public int ImagePruneBuffer { get; init; } = 5;
+
+    /// <summary>
+    /// Inline image bytes are capped as well as image count. A few large screenshots can push a
+    /// request past a provider's 20 MB body limit while both the image count and the token
+    /// window look comfortable. This budget is measured in base64-encoded image payload bytes
+    /// (the exact bytes the adapters add to the JSON request) and leaves room for text, tools
+    /// and JSON overhead.
+    /// </summary>
+    public long MaxImageBytesPerRequest { get; init; } = 12L * 1024 * 1024;
+    public long ImageBytePruneBuffer { get; init; } = 2L * 1024 * 1024;
 
     public long TriggerTokens => (long)(ContextWindowTokens * Threshold);
     public long KeepTokens => (long)(ContextWindowTokens * KeepRatio);
@@ -102,6 +113,11 @@ public sealed class CompactionService
                 if (payload.Failure.Code == LlmErrorCodes.ContextWindowExceeded)
                 {
                     await service.CompactForOverflowAsync(payload.Agent, ct).ConfigureAwait(false);
+                    return RequestErrorAction.Retry();
+                }
+                if (payload.Failure.Code == LlmErrorCodes.PayloadTooLarge && payload.Attempts < 3
+                    && await service.RecoverOversizedRequestAsync(payload.Agent, ct).ConfigureAwait(false))
+                {
                     return RequestErrorAction.Retry();
                 }
                 return await next(value).ConfigureAwait(false);
@@ -249,37 +265,122 @@ public sealed class CompactionService
     public Task<int> EnforceImageBudgetAsync(Agent.Agent agent, CancellationToken ct = default)
         => RunExclusiveAsync(agent, () => Task.FromResult(PruneImagesCore(agent, ct)), ct);
 
+    /// <summary>
+    /// Recovery for providers that still reject the request body as too large (413) despite the
+    /// proactive image-size budget: prune old tool output and then cut the oldest image bytes
+    /// until a retry has meaningfully less payload. Bounded by the caller's attempt count.
+    /// </summary>
+    public Task<bool> RecoverOversizedRequestAsync(Agent.Agent agent, CancellationToken ct = default)
+        => RunExclusiveAsync(agent, async () =>
+        {
+            var prunedTokens = await PruneCoreAsync(agent, ct).ConfigureAwait(false);
+            var prunedImages = PruneImagesForOverflowCore(agent, ct);
+            return prunedTokens > 0 || prunedImages > 0;
+        }, ct);
+
     private int PruneImagesCore(Agent.Agent agent, CancellationToken ct)
     {
-        var session = agent.Session;
-        var total = session.DeriveMessages().Sum(m => m.Content.OfType<ImageBlock>().Count());
-        if (total <= _options.MaxImagesPerRequest) return 0;
+        // Cheap path for the common case: DeriveMessages is already cached by the surface
+        // manager, so checking the budget here avoids walking the durable log on every step.
+        var count = 0;
+        long bytes = 0;
+        foreach (var message in agent.Session.DeriveMessages())
+        {
+            foreach (var image in message.Content.OfType<ImageBlock>())
+            {
+                count++;
+                bytes += EncodedImageBytes(image);
+            }
+        }
+        var overCount = count > _options.MaxImagesPerRequest;
+        var overBytes = bytes > _options.MaxImageBytesPerRequest;
+        if (!overCount && !overBytes) return 0;
 
-        var target = Math.Max(0, _options.MaxImagesPerRequest - Math.Max(0, _options.ImagePruneBuffer));
-        var remaining = total - target;
-        var surface = session.SurfaceSeqs.ToList();
-        var events = session.Events.ToDictionary(e => e.Seq);
+        var stats = ScanSurfaceImages(agent);
+        var targetCount = overCount
+            ? Math.Max(0, _options.MaxImagesPerRequest - Math.Max(0, _options.ImagePruneBuffer))
+            : _options.MaxImagesPerRequest;
+        var targetBytes = overBytes
+            ? Math.Max(0, _options.MaxImageBytesPerRequest - Math.Max(0, _options.ImageBytePruneBuffer))
+            : _options.MaxImageBytesPerRequest;
+        var reason = overCount && overBytes ? "count-and-bytes" : overCount ? "image-count" : "image-bytes";
+        return PruneImagesOnSurface(agent, stats, targetCount, targetBytes, reason, ct);
+    }
+
+    private int PruneImagesForOverflowCore(Agent.Agent agent, CancellationToken ct)
+    {
+        var stats = ScanSurfaceImages(agent);
+        if (stats.Count == 0) return 0;
+        var targetCount = Math.Max(0, stats.Count - 1);
+        var cut = Math.Max(4L * 1024 * 1024, stats.Bytes / 4);
+        var targetBytes = Math.Max(0, stats.Bytes - cut);
+        return PruneImagesOnSurface(agent, stats, targetCount, targetBytes, "payload-too-large", ct);
+    }
+
+    private sealed record SurfaceImageMessage(int Position, int Seq, Message Message);
+    private sealed record SurfaceImageStats(IReadOnlyList<SurfaceImageMessage> Messages, int Count, long Bytes);
+
+    private SurfaceImageStats ScanSurfaceImages(Agent.Agent agent)
+    {
+        var session = agent.Session;
+        var surface = session.SurfaceSeqs;
+        var messages = new List<SurfaceImageMessage>();
+        var count = 0;
+        long bytes = 0;
+        session.WithEvents(events =>
+        {
+            for (var position = 0; position < surface.Count; position++)
+            {
+                var seq = surface[position];
+                if (seq < 0 || seq >= events.Count) continue;
+                var e = events[seq];
+                if (e.Type != SessionEventTypes.UserMessage) continue;
+                var message = SessionEventRead.MessageOf(e);
+                var images = message.Content.OfType<ImageBlock>().ToList();
+                if (images.Count == 0) continue;
+                messages.Add(new SurfaceImageMessage(position, e.Seq, message));
+                count += images.Count;
+                foreach (var image in images) bytes += EncodedImageBytes(image);
+            }
+            return 0;
+        });
+        return new SurfaceImageStats(messages, count, bytes);
+    }
+
+    private long EncodedImageBytes(ImageBlock image)
+    {
+        var size = _ctx.TryGet<AttachmentService>(AttachmentService.ServiceKey)?.GetMeta(image.AttachmentId)?.Size ?? 0;
+        return size <= 0 ? 0 : ((long)size + 2) / 3 * 4; // exact base64 length
+    }
+
+    private int PruneImagesOnSurface(
+        Agent.Agent agent, SurfaceImageStats stats, int targetCount, long targetBytes, string reason, CancellationToken ct)
+    {
+        var session = agent.Session;
+        var remainingImages = stats.Count;
+        long remainingBytes = stats.Bytes;
         var prunedImages = 0;
+        long prunedImageBytes = 0;
         var prunedSeqs = new List<int>();
 
-        for (var position = 0; position < surface.Count && remaining > 0; position++)
+        foreach (var entry in stats.Messages)
         {
             ct.ThrowIfCancellationRequested();
-            if (!events.TryGetValue(surface[position], out var e) || e.Type != SessionEventTypes.UserMessage) continue;
-            var message = SessionEventRead.MessageOf(e);
-            var imageCount = message.Content.OfType<ImageBlock>().Count();
-            if (imageCount == 0) continue;
-
-            var take = Math.Min(remaining, imageCount);
+            if (remainingImages <= targetCount && remainingBytes <= targetBytes) break;
+            var blocks = new List<ContentBlock>(entry.Message.Content.Count);
             var replaced = 0;
-            var blocks = new List<ContentBlock>(message.Content.Count);
-            foreach (var block in message.Content)
+            foreach (var block in entry.Message.Content)
             {
-                if (block is ImageBlock image && replaced < take)
+                if (block is ImageBlock image && (remainingImages > targetCount || remainingBytes > targetBytes))
                 {
+                    var size = EncodedImageBytes(image);
+                    remainingImages--;
+                    remainingBytes = Math.Max(0, remainingBytes - size);
+                    prunedImages++;
+                    prunedImageBytes += size;
                     replaced++;
                     blocks.Add(new TextBlock(
-                        $"[Image omitted from the active context because the provider's per-request image limit was reached "
+                        "[Image omitted from the active context to stay within the provider's request limits "
                         + $"(attachment {image.AttachmentId}, {image.MimeType}). The file remains available — read it again if needed.]"));
                 }
                 else
@@ -287,18 +388,16 @@ public sealed class CompactionService
                     blocks.Add(block);
                 }
             }
+            if (replaced == 0) continue;
 
             // The replacement is bookkeeping, not human input: a plugin source keeps the
             // transcript's original image bubble (or hidden tool note) and avoids a duplicate.
-            var replacement = new Message(Ids.NewMessageId(), message.Role, blocks,
+            var replacement = new Message(Ids.NewMessageId(), entry.Message.Role, blocks,
                 MessageSource.FromPlugin("compaction", "image-prune"));
             session.Append(SessionEventTypes.UserMessage, replacement, new Session.AppendOptions(
-                SourceEventSeqs: [e.Seq],
-                SurfaceOp: new SurfaceOp.Replace(position, position)));
-
-            prunedImages += take;
-            remaining -= take;
-            prunedSeqs.Add(e.Seq);
+                SourceEventSeqs: [entry.Seq],
+                SurfaceOp: new SurfaceOp.Replace(entry.Position, entry.Position)));
+            prunedSeqs.Add(entry.Seq);
         }
 
         if (prunedImages == 0) return 0;
@@ -306,8 +405,11 @@ public sealed class CompactionService
         {
             compactionId = $"imageprune_{Interlocked.Increment(ref _counter)}",
             prunedImages,
+            prunedImageBytes,
             prunedSeqs,
+            reason,
             maxImagesPerRequest = _options.MaxImagesPerRequest,
+            maxImageBytesPerRequest = _options.MaxImageBytesPerRequest,
         });
         return prunedImages;
     }

@@ -81,6 +81,12 @@ public sealed class AttachmentService
         }
     }
 
+    public AttachmentMeta? GetMeta(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        lock (_indexGate) return Index().GetValueOrDefault(id);
+    }
+
     public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(sessionId) || sessionId is "." or ".."

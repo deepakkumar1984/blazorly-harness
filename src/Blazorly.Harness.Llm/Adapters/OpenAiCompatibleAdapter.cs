@@ -460,6 +460,9 @@ public sealed class OpenAiCompatibleAdapter : LlmAdapter
         if (status == 429) return ClassifyTooManyRequests(status, errorCode, errorMessage, detail);
         if (status is 400 or 413 && (text.Contains("context length") || text.Contains("maximum context") || text.Contains("too long")))
             return Failure(LlmErrorCodes.ContextWindowExceeded, $"request exceeds context window ({detail})", status);
+        if (status == 413 || (status is 400 or 413
+                && (text.Contains("request body exceeds") || text.Contains("payload too large") || text.Contains("body too large"))))
+            return Failure(LlmErrorCodes.PayloadTooLarge, $"request body exceeds the provider's byte limit ({detail})", status);
         if (status >= 500) return Failure(LlmErrorCodes.Server, $"provider server error ({detail})", status);
         if (string.IsNullOrWhiteSpace(errorMessage))
             return Failure(LlmErrorCodes.InvalidRequest, $"provider rejected request ({status}): {Truncate(body.Trim(), 400)}", status);

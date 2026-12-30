@@ -123,7 +123,8 @@ public sealed class AgentDriver
         catch (LlmException ex)
         {
             turnEnds = new TurnEndReason.Error(
-                ex.Code == LlmErrorCodes.InvalidRequest ? WithInvalidRequestHint(ex.Message, _agent.Options) : ex.Message,
+                ex.Code is LlmErrorCodes.InvalidRequest or LlmErrorCodes.PayloadTooLarge
+                    ? WithInvalidRequestHint(ex.Message, _agent.Options) : ex.Message,
                 ex.Code);
             throw;
         }
@@ -168,6 +169,10 @@ public sealed class AgentDriver
         if (lower.Contains("number of images") || lower.Contains("too many images") || lower.Contains("image limit"))
             return $"{message} The conversation has more image attachments than this route accepts. "
                 + "This is an image-count limit, not a reasoning-effort or max-output problem — run /compact or start a new chat to drop earlier images.";
+        if (lower.Contains("413") || lower.Contains("request body exceeds") || lower.Contains("payload too large") || lower.Contains("body too large"))
+            return $"{message} The request body exceeded the provider's byte limit. Large inline images are the usual cause; "
+                + "older images are pruned automatically from the active context, and /compact or a new chat drops more history. "
+                + "This is not a reasoning-effort or max-output problem.";
         if (effort is null && maxTokens is null) return message;
         // A 404 names the wrong endpoint or model path — never a bad parameter — so it must
         // not speculate about effort/max_tokens (that misdiagnosis hides doubled URL segments).

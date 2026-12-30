@@ -126,7 +126,7 @@ public sealed partial class RetryService
         // willing to sleep delegates to downstream recovery in normal mode (always mode uses
         // local backoff instead of stalling on an unbounded wait).
         var providerDelay = payload.Failure.ProviderRetryAfterMs;
-        if (payload.Failure.Code == LlmErrorCodes.ContextWindowExceeded) return null;
+        if (payload.Failure.Code is LlmErrorCodes.ContextWindowExceeded or LlmErrorCodes.PayloadTooLarge) return null;
         if (providerDelay is { } ask && ask > RetryAfterCap(policy) && policy.Mode != "always") return null;
 
         // When the provider blames the reasoning field, prefer stepping down to the highest

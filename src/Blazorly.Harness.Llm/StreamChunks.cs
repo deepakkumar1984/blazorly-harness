@@ -70,6 +70,9 @@ public static class LlmErrorCodes
     public const string Auth = "AUTH";
     public const string RateLimit = "RATE_LIMIT";
     public const string InvalidRequest = "INVALID_REQUEST";
+    /// <summary>The provider rejected the request body itself as too large (HTTP 413), usually
+    /// from inline image bytes. Context-window overflow is a separate, token-based case.</summary>
+    public const string PayloadTooLarge = "PAYLOAD_TOO_LARGE";
     public const string Server = "SERVER";
     public const string Transport = "TRANSPORT";
     public const string Timeout = "TIMEOUT";
